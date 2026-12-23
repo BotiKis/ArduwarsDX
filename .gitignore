@@ -23,3 +23,5 @@ $RECYCLE.BIN/
 build/
 local.env
 __pycache__/
+# Arduwars DX: the card file, made by tools/dxcard.py
+ArduwarsDX/sdcard/

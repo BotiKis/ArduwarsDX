@@ -1,0 +1,142 @@
+#pragma once
+// Only in the simulator: counts what a picture costs, and script commands for tests (say ... in a script).
+//   A n seed   an army of n units around the middle of the view, as many different pictures as there are
+//   X          power off and on, on the map: the match is lost but the save stays
+//   H side h   the health of a side's first unit
+//   G x y      the camera jumps by x, y
+//   F n        fog off (0) or on every other tile (1)
+//   Y LABEL    prints the state of the match: money, units, buildings
+//   R          the next picture is drawn from scratch
+//   M LABEL    prints the counts since the last M: per picture on average and the most
+#if defined(CHSIM) || defined(AWCYCLES)   // AWCYCLES: a board build for spikes/step3-out/cycles
+#ifdef CHSIM
+#include <stdlib.h>
+#include <stdio.h>
+struct AWCost { double reads, draw, all; };
+static AWCost costSum, costMax;
+static AWCount countMax;
+static uint32_t shot, slow;
+static AWCount before;
+// Microseconds per unit of each count, see below.
+constexpr double CostMap = 0.8, CostRestore = 0.05, CostSpan = 1.5, CostPiece = 20, CostPixel = 0.5, CostFixed = 1500, FlushTime = 8400;
+// Microseconds from the counts. The numbers come from running the device build's code (spikes/step3-out/cycles).
+static AWCost costOf(const AWCount &c) {
+  double draw = c.map * CostMap + c.restored * CostRestore + c.spans * CostSpan + c.pieces * CostPiece + c.pixels * CostPixel;
+  return { c.reads * 1000.0, draw, 0 };
+}
+void countPicture() {
+  AWCount d = { count.reads - before.reads, count.map - before.map, count.restored - before.restored, count.spans - before.spans, count.pieces - before.pieces, count.pixels - before.pixels };
+  before = count;
+  AWCost c = costOf(d);
+  c.draw += CostFixed;
+  c.all = c.reads + c.draw + FlushTime;
+  if (c.all > 33333) slow++;
+  if (c.all > costMax.all) countMax = d;
+  costSum.reads += c.reads; costSum.draw += c.draw; costSum.all += c.all;
+  costMax.reads = max(costMax.reads, c.reads); costMax.draw = max(costMax.draw, c.draw); costMax.all = max(costMax.all, c.all);
+  shot++;
+}
+#endif
+#ifdef CHSIM
+static bool powerOff;
+#endif
+static int number(const char *&s) {   // atoi brings 300 bytes of RAM
+  while (*s == ' ') s++;
+  bool minus = *s == '-';
+  int v = 0;
+  for (s += minus; *s >= '0' && *s <= '9'; s++) v = v * 10 + *s - '0';
+  return minus ? -v : v;
+}
+static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
+#ifdef CHSIM
+  if (cmd == 'M') {
+    double n = shot ? shot : 1;
+    char s[400];
+    snprintf(s, sizeof s, "%s: %u pictures, reads avg %.2f max %.0f, draw avg %.1f max %.1f ms, picture avg %.1f max %.1f ms, over 33 ms: %u | worst: map %u restored %u spans %u pieces %u box pixels %u\n",
+             args, shot, costSum.reads / n / 1000, costMax.reads / 1000, costSum.draw / n / 1000, costMax.draw / 1000, costSum.all / n / 1000, costMax.all / 1000, slow,
+             countMax.map, countMax.restored, countMax.spans, countMax.pieces, countMax.pixels);
+    if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) { fputs(s, f); fclose(f); }
+    costSum = costMax = {}; countMax = {}; shot = slow = 0;
+    return true;
+  }
+#endif
+#ifdef CHSIM
+  if (cmd == 'Y') {   // Y LABEL  prints the state of the match
+    if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) {
+      fprintf(f, "%s: day %d side %d winner %d turn %d cursor %d,%d money %d %d\n", args, match.day, match.side, winner, (int)turn, cursorC, cursorR, match.money[0], match.money[1]);
+      for (int s = 0; s < 2; s++) { fprintf(f, "  units %d:", s + 1); for (int i = 0; i < match.unitCount[s]; i++) { AWUnit &u = match.units[s][i]; fprintf(f, " k%d@%d,%d h%d%s", u.kind(), u.c, u.r, u.health, u.moved ? "*" : ""); } fputc('\n', f); }
+      fprintf(f, "  buildings:"); for (int i = 0; i < buildingCount; i++) { readBuilding(i); fprintf(f, " %d:k%d@%d,%d o%d c%d", i, bldKind, bldC, bldR, match.buildings[i].owner, match.buildings[i].capture); } fputc('\n', f);
+      fclose(f);
+    }
+    return true;
+  }
+#endif
+#ifdef CHSIM
+  if (cmd == 'X') return powerOff = true;
+#endif
+#ifdef CHSIM
+  if (cmd == 'C') {   // C 1 starts the check, C LABEL prints and restarts it
+    if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) { fprintf(f, "%-22s compared %4u pictures, wrong %3u (%u pixels), marching pixels %u, not compared (work left) %u\n", args, checked, wrongPictures, wrongPixels, marching, skipped); fclose(f); }
+    checking = true; checked = skipped = wrongPictures = wrongPixels = marching = 0;
+    return true;
+  }
+#endif
+  if (cmd == 'R') { drawAll = true; return true; }
+  int a = number(args), b = number(args);
+  if (cmd == 'H') { match.units[a & 1][0].health = b; mapChanged = true; return true; }
+  if (cmd == 'G') { camX += a; camY += b; return true; }
+  if (cmd == 'F') { for (uint16_t i = 0; i < mapH * 4; i++) fogBits[i] = a ? (i >> 2 & 1 ? 0xAA : 0x55) : 0; mapChanged = true; return true; }
+  if (cmd == 'A') {
+    match.unitCount[0] = match.unitCount[1] = 0;
+    uint32_t rnd = b;
+    for (int i = 0, dist = 0; i < a && dist < 30; dist++)   // rings around the cursor
+      for (int c = 0; c < mapW && i < a; c++)
+        for (int r = 0; r < mapH && i < a; r++) {
+          if (abs(c - cursorC) + abs(r - cursorR) != dist) continue;
+          uint8_t side = i & 1;
+          AWUnit &u = match.units[side][match.unitCount[side]++];
+          memset(&u, 0, sizeof u);
+          rnd = rnd * 1103515245 + 12345;
+          u.c = c; u.r = r; u.type = (i / 2 + (rnd >> 16 & 1) * 7) % KindCount; u.facing = i / 4 & 3;
+          u.health = i % 5 ? 10 : 6; u.fortified = i % 7 == 0;
+          i++;
+        }
+    mapChanged = true;
+    return true;
+  }
+  return false;
+}
+#ifdef AWCYCLES
+// Instead of the game: map 0 with armies, moved by the script of the instruction counter.
+// AWCYCLES=2: the fog around the cursor also changes all the time. AWCYCLES=3: a unit is selected, range and arrow show.
+static void measure() {
+  memset(&match, 0, sizeof match);
+  match.aiSide = NoAI;
+  loadMap(0);
+  match.day = 1;
+  camX = match.viewX[0];
+  camY = match.viewY[0];
+  updateMapView();
+  while (true) {
+    drawMap();
+#if AWCYCLES == 2
+    if (!work.fog.jobs && !some(later)) { memset(fogBits, 0xFF, mapH * 4); refog(cursorC, cursorR); }
+    fogWork();
+#endif
+    nextPicture();
+    uint8_t c = cursorC, r = cursorR;
+    panCamera();
+    if (buttonsNow & START_BUTTON) testCommand('A', "12 3");
+    if (buttonsNow & SELECT_BUTTON) testCommand('A', "48 7");
+    if (buttonsNow == B_BUTTON) testCommand('G', camX < 0 ? "200 0" : "-200 0");
+    if (buttonsNow == (B_BUTTON | A_BUTTON)) testCommand('F', "1");
+    updateMapView();
+#if AWCYCLES == 3
+    if (buttonsNow & (START_BUTTON | SELECT_BUTTON)) { selSide = 0; selUnit = 3; floodRange(); turn = AWTurn::Selected; arrowOn = false; }
+    if (turn == AWTurn::Selected && (cursorC != c || cursorR != r)) { newPath(); prepareCursor(); }
+#endif
+    (void)c; (void)r;
+  }
+}
+#endif
+#endif

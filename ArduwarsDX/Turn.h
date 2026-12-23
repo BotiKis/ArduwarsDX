@@ -1,0 +1,895 @@
+#pragma once
+// A turn, hot seat for 2 players on one device. Buttons: B confirms, A goes back.
+// - Free cursor: B on an own unit that can still act selects it, B anywhere else opens End Turn.
+// - Selected: the range and the arrow show. B on a tile in range walks there (or stays), then the unit
+//   menu: Wait ends the unit's turn, Cancel (or A in the menu) puts it back and drops the selection. On the map A held pans faster.
+// - End Turn: "N LEFT" jumps to a unit that can still act. END TURN wipes the map out, shows the
+//   next player on black, and wipes in that player's view.
+// Boxes, the walk and the wipe run their own loops: draw a picture, send it, think.
+// Carried over from Arduwars FX. Not here yet: the AI (its hooks stay), the story, the music.
+
+enum class AWTurn : uint8_t { Free, Selected };
+AWTurn turn = AWTurn::Free;
+// What boxes and the wipe draw behind them: the map, black or the battle scene (Battle.h).
+enum class AWScene : uint8_t { Map, Black, Battle };
+AWScene scene;
+static void drawBattle();
+
+// Sends the picture just drawn. It returns at the start of the next one, with the buttons read: then think.
+static bool nextPicture() {
+  sendPicture();
+  pictureCount++;
+  return true;
+}
+
+// ponytail: beeps from the CHGame library, a pitch and a length each. The FX game's tunes and effects come with the music.
+enum : uint8_t { SoundConfirm, SoundBack, SoundHit, SoundDestroyed, SoundThump, SoundCaptured };
+static void playSound(uint8_t s) {
+  static const uint16_t beeps[][2] = { { 880, 40 }, { 440, 40 }, { 220, 60 }, { 110, 250 }, { 150, 40 }, { 1320, 200 } };
+  audio::blip(beeps[s][0], beeps[s][1]);
+}
+
+// ---- Text and boxes ----
+
+// A text is a 16-bit number in the code: its place in the card's data part, TX(LOCA_name). 0 is no text.
+typedef uint16_t AWText;
+constexpr uint24_t TextBase = mapText - 1;
+#define TX(a) AWText((a) - TextBase)
+static __attribute__((noinline)) void seekText(AWText t) { FX::seekData(TextBase + t); }
+
+// A text from the SD card (fxdata/loca.txt) at x, y.
+static void printAt(uint8_t x, uint8_t y, AWText text) {
+  printX = x;
+  printY = y;
+  seekText(text);
+  char c;
+  while ((c = FX::readPendingUInt8()) != 0) printChar(c);
+  FX::readEnd();
+}
+
+static uint8_t textLength(AWText text) {
+  seekText(text);
+  uint8_t n = 0;
+  while (FX::readPendingUInt8()) n++;
+  FX::readEnd();
+  return n;
+}
+
+// A text's width in pixels (5 per letter) plus `more`.
+static __attribute__((noinline)) uint8_t textWidth(AWText text, uint8_t more) { return textLength(text) * 5 + more; }
+
+// The digits of n into p, at least `digits` of them. Returns the place after the last one.
+static char *copyNumber(char *p, uint16_t n) {
+  if (n > 9) p = copyNumber(p, n / 10);
+  *p++ = '0' + n % 10;
+  return p;
+}
+
+static void printNumber(uint8_t x, uint8_t y, uint16_t n) {
+  printX = x;
+  printY = y;
+  char digits[5];
+  char *end = copyNumber(digits, n);
+  for (char *p = digits; p < end; p++) printChar(*p);
+}
+
+// B (confirm) or A (back) was pressed in this picture, with its beep. The chosen line after up and down, round the list.
+static __attribute__((noinline)) bool confirmed() {
+  if (!justPressed(B_BUTTON)) return false;
+  playSound(SoundConfirm);
+  return true;
+}
+static __attribute__((noinline)) bool backed() {
+  if (!justPressed(A_BUTTON)) return false;
+  playSound(SoundBack);
+  return true;
+}
+static __attribute__((noinline)) int8_t stepChoice(int8_t chosen, uint8_t count) {
+  if (justPressed(DOWN_BUTTON) && uint8_t(++chosen) == count) chosen = 0;
+  if (justPressed(UP_BUTTON)) chosen = chosen ? chosen - 1 : count - 1;
+  return chosen;
+}
+
+// The look of every box in the match: a white panel with a black outline, 1 pixel round corners and
+// the top right corner cut. A title sits white in a black tab on top, the panel starts 5 rows lower.
+// Returns the panel's top row. The tab starts tabX to the right of the box (story mode: on the speaker's side).
+constexpr uint8_t Notch = 5;
+constexpr uint8_t MenuBoxX = 1, MenuBoxY = 10;   // the place of every box: top left, under the top bar
+static uint8_t drawBox(uint8_t x, uint8_t y, uint8_t w, uint8_t h, AWText title, uint8_t tabX = 0) {
+  if (title) {
+    uint8_t tab = textWidth(title, 6), tx = x + tabX;
+    fillRect(tx + 1, y, tab - 1, 7, Black);
+    fillRect(tx, y + 1, 1, 6, Black);
+    for (uint8_t i = 0; i < 4; i++) fillRect(tx + tab + i, y + i, 1, 7 - i, Black);   // slope
+    textWhite = true;
+    printAt(tx + 3, y + 1, title);
+    textWhite = false;
+    y += 5;
+    h -= 5;
+  }
+  uint8_t right = x + w - Notch;
+  fillRect(x + 1, y, right - x - 1, h, Black);
+  fillRect(x, y + 1, 1, h - 2, Black);
+  fillRect(x + 1, y + 1, right - x - 1, h - 2, White);
+  for (uint8_t i = 0; i < Notch; i++) {   // the cut corner and the right edge, a column each
+    fillRect(right + i, y + i, 1, h - i - (i == Notch - 1), Black);
+    if (i < Notch - 1) fillRect(right + i, y + i + 1, 1, h - i - 2, White);
+  }
+  return y;
+}
+
+// The bar under the chosen line: light gray, 6 rows, 1 pixel round corners, the top right corner cut like
+// the box's (3 pixels).
+static void drawBar(uint8_t x, uint8_t y, uint8_t w) {
+  fillRect(x + 1, y, w - 5, 6, Light);
+  fillRect(x, y + 1, 1, 4, Light);
+  for (uint8_t i = 0; i < 4; i++) fillRect(x + w - 4 + i, y + i, 1, 6 - i - (i == 3), Light);
+}
+
+static void drawScene() {
+  gfx_wait();   // the last picture is on the wire until here
+  if (scene == AWScene::Map) drawMap();
+  else if (scene == AWScene::Black) fillRect(0, 0, WIDTH, HEIGHT, Black);
+  else drawBattle();
+}
+
+// Every box sits at the top left, 10 rows down, on every screen (user, 2026-11-30): MenuBoxX, MenuBoxY.
+// A list of options with a title, B picks one, A returns -1: the same as the leaving line (BACK, RETURN, NO). A question ends in ? and answers NO, YES.
+// The chosen option sits on a light gray bar (drawBar), 1 pixel to the right. `number` goes in front of the first option.
+// The options are the texts of `list` (a list in flash) whose bit is set in `shown`, bit 0 for the first. Returns the chosen
+// text's place in that list, -1 when A closed the box. Lists built in RAM and compared as texts cost 316 bytes more.
+static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0) {
+  uint8_t w = textWidth(title, 16), count = 0;   // a long title (ABANDON BATTLE?) or option (START MISSION) widens the box
+  if (w < 56) w = 56;
+  for (uint8_t i = 0, bits = shown; bits; i++, bits >>= 1) {
+    if (!(bits & 1)) continue;
+    count++;
+    uint8_t l = textWidth(pgm_read_word(list + i), 16);
+    if (l > w) w = l;
+  }
+  int8_t chosen = 0;
+  while (true) {
+    drawScene();
+    uint8_t ty = drawBox(MenuBoxX, MenuBoxY, w, 12 + count * 7, title) + 5;
+    int8_t line = 0, pick = 0;
+    for (uint8_t i = 0, bits = shown; bits; i++, bits >>= 1) {
+      if (!(bits & 1)) continue;
+      bool bar = line == chosen;
+      uint8_t tx = MenuBoxX + 6 + bar;
+      if (bar) { pick = i; drawBar(MenuBoxX + 2, ty - 1, w - 4); }
+      if (line == 0 && number) { printNumber(tx, ty, number); tx = printX; }
+      printAt(tx, ty, pgm_read_word(list + i));
+      line++;
+      ty += 7;
+    }
+    if (!nextPicture()) continue;
+    if (confirmed()) return pick;
+    if (backed()) return -1;   // A: what the leaving line does (BACK, RETURN, NO)
+    chosen = stepChoice(chosen, count);
+  }
+}
+// The answers of every question, and the ORDERS box's lines with their places (unitMenu).
+const AWText noYes[] PROGMEM = { TX(LOCA_no), TX(LOCA_yes), TX(LOCA_no) };   // noYes + 1: YES, NO (the buy box)
+const AWText orders[] PROGMEM = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture), TX(LOCA_unload), TX(LOCA_fortify), TX(LOCA_skipTurn), TX(LOCA_moveOrder), TX(LOCA_return) };
+enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OReturn };
+
+// One line in a box without a title, in the boxes' place, B or A closes it (user, 2026-12-01).
+static void dialog(AWText text) {
+  uint8_t w = textWidth(text, 14);
+  do {
+    drawScene();
+    printAt(MenuBoxX + 7, drawBox(MenuBoxX, MenuBoxY, w, 14, 0) + 5, text);
+    if (fogSweeping) fogSweep(FogPerBox);   // YOUR TURN on the map: the fog is worked out under the box
+  } while (!nextPicture() || !(confirmed() || backed()));
+}
+
+// The wipe: black bars close in from the top and the bottom, about 6 rows each per picture (12 pictures, 0.24 s).
+// Out: they meet in the middle. In: they open from black.
+static void wipe(bool in) {
+  bool map = scene == AWScene::Map;
+  for (uint8_t step = 0; step < 12; step++) {
+    uint8_t shift = in ? 66 - 6 * step : 6 * (step + 1);   // rows covered on each side
+    gfx_wait();
+    if (map) {   // closing: the bars alone. Opening: only the rows that come free
+      if (in && shift < HEIGHT / 2) { openMap(shift); nextPicture(); continue; }
+    } else if (shift < HEIGHT / 2) drawScene();   // all black: no time spent on a scene nobody sees
+    if (shift > HEIGHT / 2) shift = HEIGHT / 2;
+    fillRect(0, 0, WIDTH, shift, Black);
+    fillRect(0, HEIGHT - shift, WIDTH, shift, Black);
+    nextPicture();
+  }
+  if (map && in) { openMap(0); over = { 0, HEIGHT, 0, HEIGHT }; }
+}
+
+// ---- The turn ----
+
+uint8_t winner;           // 1 player 1, 2 player 2, 3 a draw, Quit: the match is over
+constexpr uint8_t Quit = 4;
+
+static uint8_t readyUnits(uint8_t side) {
+  uint8_t n = 0;
+  AWUnit *u = &unitOf(side, 0);
+  for (uint8_t i = match.unitCount[side]; i; i--, u++) n += !u->moved;
+  return n;
+}
+
+// The top bar over the map: player, day, a pawn and the units that can still act (none: no pawn), CASH
+// right-aligned. Its letters are found when the map changes (prepareTopBar, from updateMapView): 5 pixels per letter from x = 1.
+constexpr uint8_t BarLetters = 25;
+// The battle scene (Battle.h) keeps its state in the same bytes: the map's top bar is not drawn while it shows,
+// and fight() remakes the bar after it (refreshMap).
+struct AWFighter {
+  uint8_t side, kind, health;
+  uint8_t shields;    // cover of its tile + Fortify, 0 for planes (as in damage())
+  int8_t dx;          // recoil and shake, toward the middle
+};
+struct AWBattle {
+  AWFighter fighters[2];        // 0 left (attacker), 1 right (defender)
+  uint8_t shotX;                // the shot in flight (255: none)
+  uint8_t boomHalf, boomTime;   // a lost figure flickering out
+};
+static union {
+  char barText[BarLetters];
+  AWBattle arena;
+};
+static_assert(sizeof(AWBattle) <= BarLetters, "the battle state must fit into the top bar's bytes");
+
+static char *copyText(char *p, AWText text) {
+  seekText(text);
+  char c;
+  while ((c = FX::readPendingUInt8()) != 0) *p++ = c;
+  FX::readEnd();
+  return p;
+}
+
+static void prepareTopBar() {
+  uint8_t side = viewer;
+  memset(barText, ' ', BarLetters);
+  char *p = copyText(barText, match.aiSide != NoAI ? TX(LOCA_you) : side ? TX(LOCA_p2) : TX(LOCA_p1)) + 1;   // YOU against the AI
+  p = copyNumber(copyText(p, TX(LOCA_day)), match.day) + 1;
+  uint8_t ready = readyUnits(side);   // units that can still act: a pawn and how many (user, 2026-12-01)
+  if (ready) { *p++ = '^'; copyNumber(p, ready); }
+  char money[11];   // CASH 99900
+  uint16_t cash = match.money[side];
+  p = copyNumber(copyText(money, TX(LOCA_money)), cash);
+  if (cash) p = copyText(p, TX(LOCA_hundreds));
+  memcpy(barText + BarLetters - (p - money), money, p - money);
+}
+
+// Rows 0-5 white, row 6 black. The letters sit on row 1.
+static void drawTopBar() {
+  fillRect(0, 0, WIDTH, 6, White);
+  fillRect(0, 6, WIDTH, 1, Black);
+  printX = printY = 1;
+  for (uint8_t i = 0; i < BarLetters; i++) printChar(barText[i]);
+}
+
+static __attribute__((noinline)) void heal(AWUnit &u, uint8_t hp) {
+  hp += u.health;
+  u.health = hp > FullHealth ? FullHealth : hp;
+}
+
+// At the start of a turn, from Arduwars 1.1: a capture with nobody on the building starts over,
+// each own city pays 2000, a unit on an own building of its kind heals 2 (planes at airports, ships at
+// shipyards, land units at the others), each own Assist heals the own units next to it by 1.
+static void upkeep() {
+  uint8_t side = match.side, me = side + 1;
+  for (uint8_t i = 0; i < buildingCount; i++) {
+    readBuilding(i);
+    AWBuilding &b = match.buildings[i];
+    if (!unitOn(bldC, bldR)) b.capture = fullCapture(bldKind);
+    if (b.owner != me) continue;
+    if (bldKind == 1) { uint16_t &m = match.money[side]; m += 20; if (m > 999) m = 999; }
+    uint8_t u = unitAt(side, bldC, bldR);
+    if (u == 255) continue;
+    AWUnit &on = unitOf(side, u);
+    uint8_t kind = on.kind();
+    uint8_t port = kind < FirstShip ? 3 : 4;   // planes heal at airports, ships at shipyards
+    if (kind < FirstPlane || kind == Bulwark ? bldKind != 3 && bldKind != 4 : bldKind == port) heal(on, 2);
+  }
+  for (uint8_t a = 0; a < match.unitCount[side]; a++) {
+    AWUnit &as = unitOf(side, a);
+    if (as.kind() != Assist) continue;
+    AWUnit *o = &unitOf(side, 0);
+    for (uint8_t i = match.unitCount[side]; i; i--, o++)
+      if (distance(as, *o) == 1) heal(*o, 1);
+  }
+}
+
+// The map's reinforcements whose day has come arrive as the day starts (after the map's tiles, tools/mapconv.py:
+// a count, then per unit its day, its side and the AWUnit). A taken tile or a full army: that one stays away.
+// Side 2: that day the player 2 unit holding this tile stops holding (a dead one's tile is empty or free to move).
+static void reinforce() {
+  FX::seekData(mapGrid + mapW * mapH);
+  for (uint8_t n = FX::readPendingUInt8(); n; n--) {
+    struct { uint8_t day, side; AWUnit u; } r;   // as the record lies on the SD card
+    fxReadBytes((uint8_t *)&r, sizeof(r));
+    if (r.day != match.day) continue;
+    uint8_t s = r.side;
+    if (s > 1) {
+      uint8_t i = unitAt(1, r.u.c, r.u.r);
+      if (i != 255) unitOf(1, i).seen = 0;
+    } else if (match.unitCount[s] < MaxUnits && !unitOn(r.u.c, r.u.r)) unitOf(s, match.unitCount[s]++) = r.u;
+  }
+  FX::readEnd();
+}
+
+// On black: the PLAYER box (YOUR TURN or ENEMY TURN in 1 PLAYER), upkeep, the fog of the shown side,
+// for the AI the enemy units it sees, then the shown side's view wipes in.
+static void aiLook() {}   // ponytail: no AI yet. It marks the enemy units it sees.
+static void saveMatch();
+static void startTurn() {
+  // As in Arduwars 1.1: after the AI's turn the map stays (endTurn did not wipe) and YOUR TURN pops up on it.
+  // Every other turn starts on black.
+  bool onMap = scene == AWScene::Map;
+  if (!onMap) scene = AWScene::Black;
+  uint8_t side = match.side, ai = match.aiSide, shown = ai ^ 1;   // shown: the side whose view shows
+  bool hotSeat = ai == NoAI;
+  if (hotSeat) shown = side;
+  aiTurn = false;
+  if (side == ai) aiTurn = true;
+  viewer = shown;
+  saveMatch();   // the match as the turn starts
+  upkeep();
+  labCheck();
+  if (!side) reinforce();   // as the day starts, before YOUR TURN
+  if (onMap) {
+    cursorShown = true;
+    refreshMap();   // the top bar shows the new day under the card
+    fogSweepStart();
+    refreshMap();   // the units stand ready again, the top bar shows the new day and money
+  }
+  dialog(hotSeat ? (side ? TX(LOCA_player2) : TX(LOCA_player1)) : aiTurn ? TX(LOCA_enemyTurn) : TX(LOCA_yourTurn));
+  randomState += pictureCount;   // the damage roll depends on when B was pressed
+  if (onMap) return;
+  computeFog();
+  if (aiTurn) {
+    selSide = side;
+    AWUnit *u = &unitOf(shown, 0);
+    for (uint8_t i = match.unitCount[shown]; i; i--, u++) u->seen = 0;
+    aiLook();
+  }
+  cursorShown = true;
+  if (aiTurn) cursorShown = false;
+  int16_t *view = match.viewX + shown;   // viewY follows viewX (Match.h)
+  camX = view[0];
+  camY = view[2];
+  updateMapView();
+  scene = AWScene::Map;
+  wipe(true);
+}
+
+static void endTurn() {
+  if (match.side && match.day == 255) { winner = 3; return; }   // after 255 days: a draw
+  // The units that acted stand ready again, so the other player sees them as usual. Units inside a carrier
+  // stay done: they do not count as ready.
+  for (uint8_t i = 0; i < match.unitCount[match.side]; i++) unitOf(match.side, i).moved = inside(match.side, i);
+  mapChanged = true;
+  if (!aiTurn) {   // after the AI's turn the map stays, see startTurn
+    match.viewX[match.side] = camX;
+    match.viewY[match.side] = camY;
+    wipe(false);
+    scene = AWScene::Black;
+  }
+  match.side ^= 1;
+  if (match.side == 0) match.day++;
+  if (match.goal[0] == GoalDays && match.day >= match.goal[1]) { winner = 1; return; }   // a story mission: held out
+  startTurn();
+}
+
+static __attribute__((noinline)) void centerOnUnit(AWUnit &u) { centerOn(u.c, u.r); }
+static __attribute__((noinline)) void refogUnit(AWUnit &u) { refog(u.c, u.r); }
+static void dropSelection() {
+  turn = AWTurn::Free;
+  rangeOn = arrowOn = false;
+  cursorShown = true;
+  prepareCursor();
+}
+
+// The units inside the selected carrier come along from (c0, r0) to its tile.
+static void moveCargo(uint8_t c0, uint8_t r0) {
+  AWUnit &u = selected();
+  for (uint8_t k = 0; (k = cargoAt(selSide, c0, r0, k)) != 255; k++) {
+    AWUnit &in = unitOf(selSide, k);
+    in.c = u.c;
+    in.r = u.r;
+  }
+}
+
+// A camera axis moves a quarter of the way to `to`.
+static __attribute__((noinline)) void follow(int16_t &cam, int16_t to) { cam += (to - cam) >> 2; }
+
+// The selected unit walks along the arrow, 6 pictures per tile, the camera glides after it.
+static void walkPath() {
+  AWUnit &u = selected();
+  walking = true;
+  rangeOn = arrowOn = cursorShown = false;
+  mapChanged = true;
+  for (uint8_t i = 0; i < pathLength; i++) {   // a tile at a time, 6 pictures each
+    uint8_t d = pathDir[i];
+    u.facing = d;
+    uint16_t step = pgm_read_word(dirCR[d]);
+    int8_t dc = step, dr = step >> 8;
+    uint8_t nc = u.c + dc, nr = u.r + dr;
+    // drawn in the depth of whichever tile is further in front
+    uint8_t wc = u.c, wr = u.r;
+    if (d < 2) { wc = nc; wr = nr; }
+    walkC = wc;
+    walkR = wr;
+    int8_t sx = dc - dr, sy = dc + dr;
+    int16_t x0 = tileX(u.c, u.r) + 12, y0 = tileY(u.c, u.r) + 10;
+    uint8_t l0 = liftAt(u.c, u.r), rise = liftAt(nc, nr) - l0, lift6 = l0 * 6;   // onto a bridge, hill or mountain: up bit by bit through the step, a 6th each picture
+    for (uint8_t t = 1; t < 7;) {
+      drawMap();
+      if (!nextPicture()) continue;
+      walkX = x0 + int8_t(sx * 4) * int8_t(t);
+      lift6 += rise;
+      walkY = y0 + int8_t(sy * 2) * int8_t(t) - lift6 / 6;
+      if (t++ == 6) { u.c = nc; u.r = nr; }
+      follow(camX, walkX + 12 - WIDTH / 2);
+      follow(camY, walkY + 18 - CenterY);
+      updateMapView();
+    }
+  }
+  walking = false;
+  u.fortified = 0;   // walking leaves the sandbags behind
+  setHigh(u);
+  if (!unloading) moveCargo(startC, startR);   // out of a carrier: the other unit inside stays
+  centerOnUnit(u);
+  refreshMap();
+}
+
+// ---- Fights ----
+
+#include "Battle.h"
+
+// The camera glides a quarter of the way to tile (c, r) each picture.
+static __attribute__((noinline)) void glideAxis(int16_t &cam, int16_t to) {
+  int16_t d = to - cam;
+  if (uint16_t(d + 3) > 6) to = cam + (d >> 2);   // 4 pixels or more away
+  cam = to;
+}
+static void glideTo(uint8_t c, uint8_t r) {
+  glideAxis(camX, centerX(c, r));
+  glideAxis(camY, centerY(c, r));
+  updateMapView();
+}
+
+// Unit i of a side leaves the map (it blew up in the battle scene).
+// The units inside a carrier go down with it.
+static void removeUnit(uint8_t side, uint8_t i) {
+  if (!(side | i) && match.goal[0] == GoalEscort) winner = 2;   // the escorted unit (player 1's first) is gone, also inside a carrier
+  uint8_t last = --match.unitCount[side];
+  unitOf(side, i) = unitOf(side, last);
+  moveBit(match.cargo[side], i, last);
+}
+static void destroyUnit(uint8_t side, uint8_t i) {
+  AWUnit &u = unitOf(side, i);
+  uint8_t c = u.c, r = u.r;
+  removeUnit(side, i);
+  for (uint8_t k; (k = cargoAt(side, c, r, 0)) != 255;) removeUnit(side, k);
+  // the last unit is gone: the other side wins. Not in an escort mission: only the escort's arrival wins there.
+  if (!match.unitCount[side] && match.goal[0] != GoalEscort) winner = 2 - side;
+  refog(c, r);   // its sight is gone, or it no longer blocks the view
+  refreshMap();
+}
+
+// Unit u turns toward tile (c, r), along the longer of the two grid distances (facing order of pathDir).
+static void face(AWUnit &u, uint8_t c, uint8_t r) {
+  int8_t dc = c - u.c, dr = r - u.r;
+  uint8_t f = 0;
+  if (dc < 0) { dc = -dc; f = 2; }
+  if (dr < 0) { dr = -dr; if (dr > dc) f = 3; }
+  else if (dr > dc) f = 1;
+  u.facing = f;
+}
+
+// The selected unit attacks enemy unit t. Units with reach 1 next to each other: a defender that lives
+// hits back. The hits are rolled first, then the battle scene shows them, then lost units leave the map.
+static __attribute__((noinline)) void hurt(AWUnit &u, uint8_t hit) { u.health = hit >= u.health ? 0 : u.health - hit; }
+static void fight(uint8_t t) {
+  uint8_t enemy = selSide ^ 1;
+  AWUnit &a = selected(), &d = unitOf(enemy, t);
+  face(a, d.c, d.r);
+  d.facing = a.facing ^ 2;   // the other way
+  a.moved = 1;
+  rangeOn = cursorShown = false;
+  setFighter(0, selSide, a);
+  setFighter(1, enemy, d);
+  uint8_t hit = rollDamage(damage(a, d));
+  hurt(d, hit);
+  if (d.health && distance(a, d) == 1 && unitReach(a.kind()) == 1 && unitReach(d.kind()) == 1 && (hit = damage(d, a)))
+    hurt(a, rollDamage(hit));
+  battle(a.health, d.health);
+  if (!d.health) destroyUnit(enemy, t);
+  if (!a.health) destroyUnit(selSide, selUnit);
+  refreshMap();
+}
+
+// The next target from enemy unit `from` in direction dir (1 or -1), round the list.
+static uint8_t nextTarget(uint8_t from, int8_t dir) {
+  uint8_t n = enemyCount();
+  for (uint8_t k = 0; k < n; k++) {
+    from += dir;
+    if (from >= n) from = dir > 0 ? 0 : n - 1;
+    if (isTarget(from)) return from;
+  }
+  return from;
+}
+
+// The targets show like the move range, the camera glides to the chosen one. The D-pad steps through
+// them (right and down forward, left and up back), B attacks, A goes back to the menu (returns false).
+static bool chooseTarget() {
+  uint8_t t = nextTarget(enemyCount() - 1, 1);
+  rangeOn = cursorShown = true;
+  prepareCursor();
+  while (true) {
+    drawMap();
+    if (!nextPicture()) continue;
+    AWUnit &e = enemy(t);
+    glideTo(e.c, e.r);
+    if (confirmed()) { fight(t); return true; }
+    if (backed()) {
+      centerOnUnit(selected());
+      updateMapView();
+      return false;
+    }
+    if (justPressed(RIGHT_BUTTON | DOWN_BUTTON)) t = nextTarget(t, 1);
+    if (justPressed(LEFT_BUTTON | UP_BUTTON)) t = nextTarget(t, -1);
+  }
+}
+
+// Infantry on a building that is not its side's: the building loses the unit's health in capture
+// points. At 0 it changes owner, the HQ ends the match. The unit hops on its tile meanwhile.
+// A story mission: the selected unit is player 1's and stands on the goal building of a goal of this kind.
+static __attribute__((noinline)) bool onGoal(uint8_t kind) {
+  AWUnit &u = selected();
+  return !selSide && match.goal[0] == kind && !dist(u.c, u.r, match.goal[1], match.goal[2]);
+}
+
+static void capture(uint8_t b) {
+  static const uint8_t hop[12] PROGMEM = { 0, 2, 4, 5, 6, 6, 5, 4, 2, 0, 0, 0 };
+  AWUnit &u = selected();
+  u.moved = 1;
+  walking = true;
+  uint8_t c = u.c, r = u.r;
+  walkC = c;
+  walkR = r;
+  walkX = tileX(c, r) + 12;
+  int16_t y0 = tileY(c, r) + 10 - liftAt(c, r);
+  mapChanged = true;   // the first picture makes the draw list again
+  for (uint8_t f = aiTurn && isFog(c, r) ? 36 : 0; f < 36;) {   // the AI in the fog: no hop
+    drawMap();
+    if (!nextPicture()) continue;
+    if (f % 12 == 9) playSound(SoundThump);   // lands
+    walkY = y0 - pgm_read_byte(&hop[f++ % 12]);
+    updateMapView();
+  }
+  walking = false;
+  mapChanged = true;
+  AWBuilding &bd = match.buildings[b];
+  if (u.health < bd.capture) { bd.capture -= u.health; return; }
+  readBuilding(b);
+  bd.owner = selSide + 1;
+  bd.capture = fullCapture(bldKind);
+  if ((!bldKind && (selSide || match.goal[0] != GoalEscort)) || onGoal(GoalTake)) { winner = selSide + 1; return; }
+  refogUnit(u);
+  if (aiTurn) { aiLook(); return; }
+  updateMapView();
+  playSound(SoundCaptured);
+  dialog(TX(LOCA_captured));
+}
+
+// UNLOAD: the next unit inside the carrier on (c, r) gets out, a move of one tile (unloading, see floodRange).
+// The one after it follows at once. B on the carrier or A puts a unit back in and ends it. Returns false when nobody is left inside.
+static bool unloadFrom(uint8_t c, uint8_t r) {
+  uint8_t k = cargoAt(selSide, c, r, 0);
+  if (k == 255) return false;
+  clearBit(match.cargo[selSide], k);
+  selUnit = k;
+  startFortified = false;
+  unloading = true;
+  floodRange();
+  turn = AWTurn::Selected;
+  arrowOn = false;
+  cursorShown = true;
+  prepareCursor();
+  refreshMap();
+  return true;
+}
+
+// After the walk (or staying): ATTACK when a target is in reach, CAPTURE for infantry on a building
+// of another owner, UNLOAD for a carrier with units inside, WAIT (FORTIFY for a land unit that stayed
+// and has no sandbags yet), UNDO (takes the move back). On an own carrier: LOAD, UNDO. A unit that got out of a carrier: WAIT.
+// After an ambush: no CAPTURE, no UNDO. No UNDO either when the walk
+// uncovered an enemy.
+static __attribute__((noinline)) void unitMenu(bool ambushed) {
+  AWUnit &u = selected();
+  uint8_t carrier = match.unitCount[selSide];   // the own carrier the unit walked onto, 255 none
+  while (carrier-- && (carrier == selUnit || inside(selSide, carrier) || distance(u, unitOf(selSide, carrier))));
+  bool boarding = carrier != 255;
+  bool canFortify = !boarding && !unloading && !dist(u.c, u.r, startC, startR) && (u.kind() < FirstPlane || u.kind() == Bulwark) && !u.fortified;
+  uint8_t b = buildingAt(u.c, u.r);
+  bool canCapture = !boarding && !unloading && !ambushed && isFoot(u.kind()) && b != 255 && !mine(b);
+  bool canCancel = !ambushed && !unloading && !uncovered();
+  // An enemy next to the unit is always seen: clear its fog now (the fog waits while the menu is open),
+  // so it shows before ATTACK. uncovered() above still saw it fogged, so UNDO stays off.
+  for (uint8_t i = 0; i < enemyCount(); i++) { AWUnit &e = enemy(i); if (distance(u, e) == 1) setFog(e.c, e.r, false); }
+  refreshMap();
+  while (true) {
+    rangeOn = arrowOn = cursorShown = false;
+    prepareCursor();
+    uint8_t shown = 1 << OLoad;
+    if (!boarding) {
+      shown = canFortify ? 1 << OFortify : u.fortified ? 1 << OSkip : 1 << OMove;   // a walk clears Fortify
+      if (!unloading) {
+        if (markTargets()) shown |= 1 << OAttack;
+        if (canCapture) shown |= 1 << OCapture;
+        if (loadOf(selSide, u.c, u.r)) shown |= 1 << OUnload;
+      }
+    }
+    if (canCancel) shown |= 1 << OReturn;   // takes the move back
+    int8_t o = boarding && unloading ? OLoad : showBox(TX(LOCA_orders), orders, shown);   // back inside: no box
+    if (o < 0) {   // A: RETURN
+      if (!canCancel) continue;
+      o = OReturn;
+    }
+    if (o == OAttack) {
+      if (chooseTarget()) break;
+      continue;
+    }
+    if (o == OCapture) {
+      capture(b);
+      break;
+    }
+    if (o == OUnload) {
+      u.moved = 1;
+      unloadFrom(u.c, u.r);
+      return;
+    }
+    if (o == OReturn) {
+      // Cancel: back to where it stood, the selection drops (A is the fast pan on the map, as in Arduwars 1.1).
+      uint8_t c = u.c, r = u.r;
+      refog(startC, startR);
+      refog(c, r);
+      u.c = startC;
+      u.r = startR;
+      u.fortified = startFortified;
+      if (!boarding) moveCargo(c, r);
+      setHigh(u);
+      centerOnUnit(u);
+      break;
+    }
+    u.moved = 1;
+    if (canFortify) u.fortified = 1;
+    if (boarding) setBit(match.cargo[selSide], selUnit);
+    break;
+  }
+  bool again = unloading && !boarding;   // a unit got out: the next one inside a LANDER may follow
+  unloading = false;
+  dropSelection();
+  if (again && unloadFrom(startC, startR)) { centerOnUnit(selected()); updateMapView(); return; }
+  refreshMap();   // done look, sandbags, a returned or boarded unit
+}
+
+// The shop of an own workshop, airport or shipyard with nobody on it: a box with the units it sells (each name carries its
+// price in loca.txt), the chosen one's picture and specs under it. B asks BUY? and buys (the unit waits until the next turn), A closes.
+// ponytail: a plain box. The FX game shows the battle picture on its menu screen, that comes with the menus.
+// Per shop (workshop, airport, shipyard): where its list starts in shopOrder (and the end), its list of names.
+// shopOrder: the unit kinds in the order the shops list them, the names in loca.txt have the same order.
+const uint8_t shopFirstOf[4] PROGMEM = { 0, 11, 15, 19 };
+const uint8_t shopOrder[KindCount] PROGMEM = { 0, 1, Bulwark, 2, 3, 4, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
+const AWText shopNames[3] PROGMEM = { TX(LOCA_unitNames), TX(LOCA_planeNames), TX(LOCA_shipNames) };
+static uint8_t shopFirst(uint8_t kind) { return pgm_read_byte(shopFirstOf + kind - 2); }
+static uint8_t shopCount(uint8_t kind) { return pgm_read_byte(shopFirstOf + kind - 1) - shopFirst(kind); }
+static uint8_t shopUnit(uint8_t kind, uint8_t i) { return pgm_read_byte(shopOrder + shopFirst(kind) + i); }
+// A bought unit of kind k on tile (c, r): it waits until the next turn.
+static void addUnit(uint8_t side, uint8_t k, uint8_t c, uint8_t r) {
+  uint8_t price = pgm_read_byte(&unitPrice[k]);
+  match.money[side] -= price;
+  AWUnit &u = unitOf(side, match.unitCount[side]++);
+  uint8_t *raw = (uint8_t *)&u;   // c and moved, r, kind, full health (the layout of AWUnit, Match.h)
+  raw[0] = c | 0x20;
+  raw[1] = r;
+  raw[2] = k;
+  raw[3] = FullHealth;
+  setHigh(u);
+  enemyHQ(side);   // it faces the enemy HQ
+  face(u, bldC, bldR);
+  refog(c, r);
+}
+
+// The side whose turn it is can buy a unit of kind k: the money and room in the army (MaxUnits).
+static bool canPay(uint8_t k) { return pgm_read_byte(&unitPrice[k]) <= match.money[match.side] && match.unitCount[match.side] < MaxUnits; }
+static void shop(uint8_t kind) {
+  static const AWText titles[3] = { TX(LOCA_workshop), TX(LOCA_airport), TX(LOCA_shipyard) };
+  uint8_t side = match.side, count = shopCount(kind);
+  int8_t chosen = 0;
+  while (true) {
+    drawMap();
+    uint8_t k = shopUnit(kind, chosen), ty = drawBox(MenuBoxX, MenuBoxY, 86, 12 + count * 7, titles[kind - 2]) + 5;
+    AWText text = shopNames[kind - 2];
+    for (uint8_t i = 0; i < count; i++, ty += 7) {
+      if (i == chosen) drawBar(MenuBoxX + 2, ty - 1, 82);
+      printGray = canPay(shopUnit(kind, i)) ? Black : i == chosen ? Dark : Light;   // too dear, or a full army
+      printAt(MenuBoxX + 6 + (i == chosen), ty, text);
+      text += textLength(text) + 1;
+    }
+    printGray = Black;
+    drawBox(90, MenuBoxY + 5, 37, 48, 0);
+    drawPiece(((side * KindCount + k) * 2) * 8 + (pictureCount >> 3 & 7), 94, MenuBoxY + 6, 0);
+    static const AWText specs[3] = { TX(LOCA_move), TX(LOCA_attackShort), TX(LOCA_defense) };
+    for (uint8_t i = 0; i < 3; i++) {
+      printAt(93, MenuBoxY + 32 + i * 7, specs[i]);
+      printNumber(115, MenuBoxY + 32 + i * 7, i ? unitStat(k, i == 1 ? 0 : 2) : pgm_read_byte(&unitMove[k]));
+    }
+    nextPicture();
+    if (backed()) break;
+    if (!confirmed()) { chosen = stepChoice(chosen, count); continue; }
+    if (!canPay(k)) continue;
+    if (showBox(TX(LOCA_buyAsk), noYes + 1, 3) != 0) continue;   // BUY? YES, NO: YES is the default (user, 2026-12-01)
+    addUnit(side, k, cursorC, cursorR);
+    break;
+  }
+  refreshMap();
+}
+
+// ---- The save ----
+
+// The match in one flash page (at most 244 bytes): all of AWMatch but the units take 3 bytes each instead of 4.
+// A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
+constexpr uint32_t SaveMagic = save::magic("AWDX");
+constexpr uint8_t SaveVersion = 1;
+constexpr uint16_t SaveHead = offsetof(AWMatch, units), SaveTail = sizeof(AWMatch) - offsetof(AWMatch, cargo);
+constexpr uint16_t SaveSize = SaveHead + SaveTail + 2 * MaxUnits * 3;
+static_assert(SaveSize <= save::MAX_DATA, "the match must fit a save page");
+static void saveMatch() {
+  if (!save::available()) return;
+  scratch();   // the save's buffer may be the same bytes
+  uint8_t *p = (uint8_t *)save::buffer(), *u = (uint8_t *)match.units;
+  memcpy(p, &match, SaveHead);
+  memcpy(p + SaveHead, match.cargo, SaveTail);
+  p += SaveHead + SaveTail;
+  for (uint8_t i = 0; i < 2 * MaxUnits; i++, u += 4) {
+    *p++ = u[0];
+    *p++ = (u[1] & 0xDF) | (u[3] & 8) << 2;
+    *p++ = u[2] | u[3] << 5;
+  }
+  save::write(SaveMagic, SaveVersion, SaveSize);
+}
+static bool loadMatch() {
+  scratch();
+  const uint8_t *p = (const uint8_t *)save::read(SaveMagic, SaveVersion, SaveSize);
+  if (!p) return false;
+  memcpy(&match, p, SaveHead);
+  memcpy(match.cargo, p + SaveHead, SaveTail);
+  p += SaveHead + SaveTail;
+  uint8_t *u = (uint8_t *)match.units;
+  for (uint8_t i = 0; i < 2 * MaxUnits; i++, u += 4, p += 3) {
+    u[0] = p[0];
+    u[1] = p[1] & 0xDF;
+    u[2] = p[2] & 31;
+    u[3] = p[2] >> 5 | (p[1] & 0x20) >> 2;
+  }
+  return true;
+}
+
+// A new match on a map: money, start units and building owners from the map (loadMap), or Continue (the saved match is in `match`).
+static void startMatch(uint8_t map) {
+  bool saved = map == Continue;
+  if (saved) map = match.map;
+  memset(&match, 0, sizeof(match));
+  match.aiSide = NoAI;
+  loadMap(map);
+  match.day = 1;
+  if (saved) {   // over the start: loadMap set the start owners and views
+    loadMatch();
+    for (uint8_t side = 0; side < 2; side++)
+      for (uint8_t i = 0; i < match.unitCount[side]; i++) setHigh(unitOf(side, i));
+  }
+  winner = 0;
+  turn = AWTurn::Free;
+  startTurn();
+  if (!saved && match.goal[0]) dialog(match.goalLine);   // a map's own win condition, over the map as the match starts
+}
+
+// End Turn box: "N LEFT" (only while units can still act), END TURN, BACK, GIVE UP (asks GIVE UP BATTLE?, in story GIVE UP MISSION?). A works as BACK.
+static void endTurnMenu() {
+  static const AWText options[] PROGMEM = { TX(LOCA_unitsLeft), TX(LOCA_endTurn), TX(LOCA_back), TX(LOCA_giveUp) };
+  uint8_t ready = readyUnits(match.side);
+  int8_t chosen = showBox(TX(LOCA_command), options, ready ? 15 : 14, ready);   // BACK (2) and A (-1) close it
+  if (chosen == 1) endTurn();
+  if (chosen == 3 && showBox(TX(LOCA_giveUpBattle), noYes, 3) == 1) winner = Quit;
+  if (chosen == 0) {   // N LEFT shows only while a unit can still act: the first of them
+    AWUnit *o = &unitOf(match.side, 0);
+    while (o->moved) o++;
+    centerOnUnit(*o);
+    updateMapView();
+  }
+}
+
+// The arrow's tiles from step `from` on are drawn again.
+static void arrowRect(uint8_t from, AWRect &to = dirty) {
+  if (!arrowOn) return;
+  uint8_t c = startC, r = startR;
+  for (uint8_t i = 0; i <= pathLength; i++) {
+    if (i >= from) grow(to, tileX(c, r), tileY(c, r) + 16, tileX(c, r) + 48, tileY(c, r) + 40);
+    if (i == pathLength) break;
+    uint16_t step = pgm_read_word(dirCR[pathDir[i]]);
+    c += int8_t(step);
+    r += int8_t(step >> 8);
+  }
+}
+// The arrow goes to the cursor's tile now. Only the tiles from the first other step on are drawn again.
+static void newPath() {
+  uint8_t old[MaxPath], length = pathLength, same = 0;
+  bool was = arrowOn;
+  memcpy(old, pathDir, MaxPath);
+  buildPath(cursorC, cursorR);
+  if (was && arrowOn) while (same < length && same < pathLength && old[same] == pathDir[same]) same++;
+  none(arrowBox);
+  arrowRect(0, arrowBox);
+  arrowRect(same);
+  arrowShown = arrowOn;   // its tiles are all in the dirty rectangle
+  if (!was) return;
+  for (uint8_t i = 0; i < MaxPath; i++) { uint8_t d = pathDir[i]; pathDir[i] = old[i]; old[i] = d; }   // the old one's tiles too
+  uint8_t now = pathLength;
+  bool on = arrowOn;
+  pathLength = length;
+  arrowOn = true;
+  arrowRect(same);
+  arrowOn = on;
+  pathLength = now;
+  memcpy(pathDir, old, MaxPath);
+}
+
+// Once per picture on the map.
+static void updateTurn() {
+  uint8_t lastC = cursorC, lastR = cursorR;
+  panCamera();
+  updateMapView();
+  if (turn == AWTurn::Selected && (cursorC != lastC || cursorR != lastR)) {
+    newPath();
+    prepareCursor();   // the cursor stays on the arrow's end (user, 2026-11-30)
+  }
+  if (unloading && backed()) { unitMenu(false); return; }   // A: the unit stays inside
+  if (!justPressed(B_BUTTON)) return;
+  if (turn == AWTurn::Selected) {
+    if (!cursorOn || !canStop(cursorC, cursorR)) return;
+    playSound(SoundConfirm);
+    bool ambushed = arrowOn && cutAtAmbush();
+    AWUnit &u = selected();
+    if (arrowOn && pathLength) {
+      walkPath();
+      refogUnit(u);   // the new view first
+      refog(startC, startR);
+    }
+    // a map with an escort: the escorted unit (player 1's first) stops on the goal building
+    if (!selUnit && onGoal(GoalEscort)) { winner = 1; return; }
+    updateMapView();
+    if (ambushed) dialog(TX(LOCA_ambush));
+    unitMenu(ambushed);
+    return;
+  }
+  if (cursorOn) {
+    uint8_t side = match.side, i = unitAt(side, cursorC, cursorR);
+    if (i != 255 && !unitOf(side, i).moved) {
+      playSound(SoundConfirm);
+      selSide = side;
+      selUnit = i;
+      startFortified = unitOf(selSide, i).fortified;
+      floodRange();
+      turn = AWTurn::Selected;
+      arrowOn = false;
+      return;
+    }
+    if (!unitOn(cursorC, cursorR)) {
+      uint8_t b = buildingAt(cursorC, cursorR);
+      if (b != 255 && ownerOf(b) == uint8_t(side + 1) && isShop(bldKind)) {
+        shop(bldKind);
+        return;
+      }
+    }
+  }
+  endTurnMenu();
+}
