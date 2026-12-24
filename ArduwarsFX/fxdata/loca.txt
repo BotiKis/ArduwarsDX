@@ -72,6 +72,17 @@ string 'Battleship'
 
 // Title: start screen and menu screen
 LOCA_pressB      = string 'Press B'
+// Mission 15, SHORT CIRCUIT: tools/screens.py writes them into its pictures
+LOCA_hackCircuit = string 'Short circuit'
+LOCA_hackAsk1    = string 'Stop the line on the'
+LOCA_hackAsk2    = string 'peak with B!'
+LOCA_hackHacking = string 'Hacking'
+LOCA_hackOrm     = string 'Duke Orm'
+LOCA_hackMiss1   = string 'My firewall'
+LOCA_hackMiss2   = string 'is iron too.'
+LOCA_hackAll     = string 'All units of Orm'
+LOCA_hackOne     = string 'lose 1 health.'
+LOCA_hackThree   = string 'lose 3 health.'
 // The main menu, read one after the other: keep the order and nothing between the lines.
 // SOUND OFF shows in the place of SOUND ON. CONTINUE shows only while a match is saved.
 LOCA_continue    = string 'Continue'

@@ -415,31 +415,68 @@ static void reinforce() {
   }
 }
 
-// Mission 15, SHORT CIRCUIT: every 4th day as player 1's turn starts, Pip hacks Orm. B stops the needle: every Orm unit
-// loses 3 health in the black zone, 1 in the white one, none dies. Pictures: 0 intro, 1-64 the needle's run, 65 miss,
-// 66 hit, 67 perfect hit. Each is two halves of 64 x 40.
 static void drawCells(int x, int y, uint8_t w, uint8_t h, uint16_t first, uint8_t how);
 // PRESS B, blinking, white on a black strip: one picture made of LOCA_pressB, its letters would be 5 reads.
 static __attribute__((noinline)) void pressB(uint8_t y) { if (pictureCount & 32) drawCells(44, y - 1, 40, 9, PressPieces, 0); }
+
+// Mission 15, SHORT CIRCUIT: every 4th day as player 1's turn starts, Pip hacks Orm on screens of its own (hack in tools/screens.py).
+// A line runs over the signal, 32 columns, there and back. B stops it: on the middle 2 columns of the peak every Orm unit loses
+// 3 health, on its other 6 one, none dies. Beside it or after 5 seconds: nothing. The peak stands in another place each time.
+enum : uint8_t { HackAsk, HackRun, HackMiss, HackHit, HackCalm, HackPower };
+constexpr int HackTime = 5 * PicturesPerSecond;
+uint8_t hackPeak;   // the column left of the peak, 0-22
+static int hackDamage(int column) {
+  unsigned n = column - 1 - hackPeak;
+  return n > 7 ? 0 : n == 3 || n == 4 ? 3 : 1;
+}
+// The signal after t pictures with the line on pixel `line` of 96. lit: the columns of this damage are white, 9 none.
+static void drawSignal(int t, int line, int lit) {
+  cardRect(8, 95, 112, 27, 1, Black);
+  uint8_t noise = t >> 3;
+  for (int i = 0; i < 32; i++) {
+    noise = noise * 5 + 1 + i;
+    int d = hackDamage(i), n = d ? 0x34577543 >> (i - 1 - hackPeak) * 4 & 15 : 1 + (noise >> 4) % 3;   // blocks high
+    int color = d == lit ? White : d > 1 ? 14 : d ? Line : 5;
+    for (int y = 118; n; n--, y -= 3) fillRect(16 + i * 3, y, 2, 2, color);
+  }
+  fillRect(15 + line, 96, 3, 25, White);
+  for (int i = 0; i < 10; i++) {   // the time left, half a second a block, the last 3 in red
+    int left = HackTime - t;
+    fillRect(75 + i * 4, 86, 3, 5, i * (HackTime / 10) >= left ? Moss : left > HackTime * 3 / 10 ? Pine : 6);
+  }
+}
+static void hackScreen(int n, int x) { sent(); screenRows(HackStrip + n * 16, x, WIDTH); }
 static __attribute__((noinline)) void shortCircuit() {
   if (match.mission != 15 || match.day & 3) return;
-  int frame = 0;
-  while (true) {
-    if (uint8_t(frame - 1) < 64) frame = 1 + (pictureCount & 63);
-    drawScene();
-    grow(over, 0, 44, WIDTH, 84);
-    for (uint8_t i = 0; i < 2; i++) drawCells(i * 64, 44, 64, 40, HackPieces + (frame * 2 + i) * HackRoom, 0);
+  enter(AWScene::Story);
+  hackScreen(HackAsk, 0);
+  do { sent(); nextPicture(); } while (!confirmed());
+  hackPeak = (hackPeak + 4 + (pictureCount & 15)) % 23;   // 4 columns or more from the last one
+  hackScreen(HackRun, 0);
+  int t = 0, line, damage = 0;
+  for (; t < HackTime; t++) {
+    line = t * 9 / 5 % 192;
+    if (line > 95) line = 191 - line;
+    sent();
+    drawSignal(t, line, 9);
     nextPicture();
     if (!confirmed()) continue;
-    drawAll = true;   // the next picture has another title tab: the map shows beside it
-    if (!frame) frame = 1;
-    else if (frame > 64) return;
-    else {
-      uint8_t v = (frame - 1) & 31, dmg = uint8_t(v - 15) < 2 ? 3 : uint8_t(v - 12) < 8;   // v: the needle, there and back
-      frame = 65 + (dmg > 1 ? 2 : dmg);
-      for (int i = 0; i < match.unitCount[1]; i++) { AWUnit &u = unitOf(1, i); if (u.health > dmg) u.health -= dmg; }
-    }
+    damage = hackDamage(line / 3);
+    for (int k = 0; k < 33; k++) { sent(); drawSignal(t, line, k & 8 ? 9 : damage); nextPicture(); }   // the line stands, what it hit blinks
+    break;
   }
+  for (int i = 0; i < match.unitCount[1]; i++) { AWUnit &u = unitOf(1, i); if (u.health > damage) u.health -= damage; }
+  playSound(damage > 1 ? SoundDestroyed : damage ? SoundHit : SoundBack);
+  int moving = damage > 1 ? 40 : damage * 13;   // pictures: the screen shakes, Orm flickers under power
+  for (int k = 0; k < 25 || !confirmed(); k++) {
+    sent();   // every time: the next picture gets its glints
+    if (damage > 1 && k < 3) fillRect(0, 0, WIDTH, HEIGHT, White);
+    else if (k <= moving) hackScreen(damage > 1 ? k / 10 & 1 ? HackCalm : HackPower : HackMiss + damage, k < moving && k & 1 ? damage + 1 : 0);
+    nextPicture();
+  }
+  enter(AWScene::Map);
+  refreshMap();
+  wipe(true);
 }
 
 // On black: the PLAYER box (YOUR TURN or ENEMY TURN in 1 PLAYER), upkeep, the fog of the shown side,

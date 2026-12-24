@@ -200,8 +200,6 @@ def main(names):
     C = lambda f: Image.open(os.path.join(ROOT, 'Assets/GamespritesColor/story', f)).convert('RGBA')
     for name, f, w in (('Face', 'portraits_56x80.png', (56, 80)), ('Flag', 'storyFlag_32x32.png', (32, 32)), ('Badge', 'victoryBadge_32x32.png', (32, 32)), ('Fog', 'continentFog_72x72.png', (72, 72))): cells(name, C(f), grid(C(f), *w), done=True)
     const('FlagFrames', C('storyFlag_32x32.png').width // 32)
-    hack = Image.open(os.path.join(ART, 'map/hackCard_128x40.png')).convert('RGBA')   # mission 15, two halves a picture
-    cells('Hack', hack, grid(hack, 64, 40), 'Map')
     screens.sprites(cells, color, ART, head)   # battle, menus, dust
     press = boxfont.picture(dict(texts())['LOCA_pressB'], 40, 9, 3, 1); press.putdata([color.RGB[9 if p[0] else 0] + (255,) for p in press.getdata()])
     keep = color.paint; color.paint = lambda im, c, water=(): im; cells('Press', press, [(0, 0, 40, 9)], 'Map'); color.paint = keep   # as painted() in screens.py
@@ -271,6 +269,7 @@ def main(names):
     strip += b''.join(parts[:3])
     end = C('endCard_128x128.png'); assert end.size == (128, 128), 'the end picture is one screen'
     const('EndStrip', len(strip) // 512); strip += screens.screen(Image.frombytes('L', end.size, bytes(sum(indexes(end, 'Roll'), []))))   # 8 rows a block
+    const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
     strip += screens.strips(len(strip) // 512, const, color, ART)
     pieceBlocks = (len(lines) + 1) // 2
     const('mapList', len(data))
