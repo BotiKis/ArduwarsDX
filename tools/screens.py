@@ -35,7 +35,7 @@ def strips(at, const, color, ART):
     for name, f, s in (('TilesStrip', 'tiles', 'Tiles'), ('PickerStrip', 'picker', 'Picker')): im = S(f); add(name, screen(Image.frombytes('L', im.size, bytes(color.Index[s][p[:3]] for p in im.getdata()))))   # finished screens of 16 blocks
     backs = S('battle-backs')
     def ground(i): b = backs.crop((i * 64, 0, i * 64 + 64, 107)); out = b.crop((0, 0, 64, 1)).resize((64, 128)); out.paste(b, (0, 21)); return out   # its top row goes on behind the plate
-    add('BacksStrip', b''.join(screen(index(ground(i), 'Battle')) for i in range(14)))
+    add('BacksStrip', b''.join(screen(index(ground(i), 'Battle')) for i in range(14)) + b''.join(screen(index(ground(i).transpose(0), 'Battle')) for i in range(14)))   # then mirrored, for the right half
     L = [(index(im), im.getchannel('A')) for im in titles()[:6]]
     every = bytearray()
     for y in range(11):

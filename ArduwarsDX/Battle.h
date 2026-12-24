@@ -1,6 +1,6 @@
 #pragma once
 // The battle scene: the FX scene (see Battle.h there) on 128 rows, stand-in pictures and layout. The attacker stands in the left half, the defender in
-// the right half, each on the background of its own tile. On top of each half a metal card in the army's color: name, health as bar and number, a shield with the points of cover.
+// the right half, each on the background of its own tile, mirrored on the right. On top of each half a metal card in the army's color: name, health as bar and number, a shield with the points of cover.
 // One figure per 3 or so health points. The attacker fires, the shot flies across, the defender's health counts down and its figures
 // blow up one by one. Then the counterattack, then back. The rules are decided in fight() (Turn.h) before the scene plays.
 // Only the rows that change are drawn again. The backgrounds come straight from the card (8 blocks a half), the figures through the cache.
@@ -37,7 +37,7 @@ static void battleRows(int y0, int y1, uint8_t halves) {
     uint8_t x0 = h * 64;
     setClip(halves & 4 && !y0 ? x0 + 46 : x0, y0, x0 + 64, y1);
     if (clipY0 >= clipY1) break;
-    if (!(halves & 4)) screenRows(BacksStrip + f.back * 8, x0, 64);
+    if (!(halves & 4)) screenRows(BacksStrip + (f.back + h * 14) * 8, x0, 64);
     int first = 3 - figures(f.health), step = idle(h);
     if (uint8_t(f.kind - 3) > 7 && f.kind != Airlift) step >>= 1;   // wheels and rotors step every 8 pictures, the rest every 16
     int piece = FighterPieces + ((f.side * KindCount + f.kind) * 4 + (step & 3)) * FighterRoom;

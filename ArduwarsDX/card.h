@@ -44,7 +44,7 @@ constexpr uint32_t MenuSlides = 15;
 constexpr uint32_t TilesStrip = 94179;
 constexpr uint32_t PickerStrip = 94563;
 constexpr uint32_t BacksStrip = 95843;
-constexpr uint32_t TitleStrip = 95955;
+constexpr uint32_t TitleStrip = 96067;
 constexpr uint32_t mapList = 1;
 constexpr uint32_t mapLists = 30122;
 constexpr uint32_t mapLines = 30130;
@@ -125,7 +125,7 @@ constexpr uint32_t missionThemes = 47538;
 constexpr uint32_t RouteData = 47616;
 constexpr uint32_t PieceBlock = 1888;
 constexpr uint32_t StripBlock = 60547;
-constexpr uint32_t MusicBlock = 162310;
+constexpr uint32_t MusicBlock = 162422;
 struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them
 // Of the 32 tops only the box is needed.
 struct AWBox { int8_t x0, y0, x1, y1; };
