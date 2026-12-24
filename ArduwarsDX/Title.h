@@ -170,7 +170,7 @@ static uint8_t titleScreens(bool back) {
         randomState += pictureCount;
       }
       if (chosen == TileSound) { storyWon ^= SoundOff; if (!saved) match.day = 0; saveMatch(); }
-      if (chosen == TileCredits) { playTheme(ThemeScene4); playScene(TX(storyCredits)); }   // the story's credits roll, A or B leaves
+      if (chosen == TileCredits) { playTheme(ThemeScene4); playScene(TX(storyCredits)); }   // the story's credits roll, A held speeds it up, B leaves
       if (chosen > TilePlayer) continue;
       if (saved && showBox(TX(LOCA_giveUpBattle), noYes, 3) != 1) continue;   // a new match takes the save's place
       if (chosen == TileStory) {

@@ -124,7 +124,7 @@ static __attribute__((noinline)) void drawStory() {
     story.drawn = story.typed;
     return;
   }
-  if (story.speaker == 3) {   // the roll: a row every 4 pictures
+  if (story.speaker == 3) {   // the roll: a row every 4 pictures, with A held every picture
     int end = 123 + boxByte() * 2;
     if (!(story.open & 3) && story.open >> 2 <= end && story.open) { gfx_scroll(0, HEIGHT, 0, -1); storyRedraw(0, HEIGHT - 1, WIDTH, HEIGHT); }
 #ifdef CHSIM
@@ -207,8 +207,9 @@ static void playScene(AWText at) {
       drawScene();
       nextPicture();
       if (story.typed < 250) story.typed += 2;
-      if (side == 3 && story.open < 1800) story.open++;
-      if (backed()) goto skip;
+      if (side == 3) {   // the roll: A held makes it 4 times as fast, a row every picture
+        if (story.open < 1800) story.open = buttonsNow & A_BUTTON ? (story.open | 3) + 1 : story.open + 1;
+      } else if (backed()) goto skip;
       if (confirmed()) {
         if (story.full) break;
         story.typed = 250;
