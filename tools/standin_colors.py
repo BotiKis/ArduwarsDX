@@ -17,7 +17,7 @@ INDEX = {c: i for i, c in enumerate(RGB)}
 # The menus and results have their own, taken from the color drawings of Mira and the tank (user, 2026-12-24):
 #        black  tan    sky  olive  mount  hair d skin   hair  sky light white grass  grass d skin d uniform and light, tan dark
 MenuRGB4 = [0x001, 0xCB8, 0x5BF, 0x452, 0x68A, 0xA35, 0xFDB, 0xE79, 0xBEF, 0xFFE, 0xAC5, 0x694, 0xD97, 0x223, 0x445, 0x875]   # 3, 10 and 11: the greens of the boxes, as on the map
-TitleRGB4 = MenuRGB4[:12] + [0xFB3] + MenuRGB4[13:]   # the start screen: the menus' with gold (jets, DX) for the dark skin
+TitleRGB4 = MenuRGB4[:12] + [0xFB3, 0x357] + MenuRGB4[14:]   # the start screen: the menus' with gold (jets, DX) for the dark skin and Aldren's navy for the near black
 # The menu's picture tiles, and the map picker (the colors of the final map art). Their screens come finished from spikes/menu/bake.py
 # The tiles: GIVE UP BATTLE? stands on them, so 3 and 11 are the boxes' greens here too, 10 (the line under its title) is tan.
 TilesRGB4 = [0x001, 0xA35, 0x700, 0x452, 0xE21, 0x57A, 0xFDB, 0xE79, 0x334, 0xFFE, 0xCB8, 0x694, 0xD97, 0xF92, 0x4AE, 0xBCD]

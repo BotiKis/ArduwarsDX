@@ -110,19 +110,86 @@ static uint8_t pickMap() {   // the map, 255 on A
 
 // The start screen until B. The layers glide with the D-pad, each its own distance, and glide back. That is all worked out by
 // tools/dxcard.py: a whole screen per place of the glide, 33 across and 11 up and down (3 MB on the card). A picture reads one of them,
-// 16 blocks. The dust in front drifts over it. When only that moves, only its rows are drawn again.
+// 16 blocks, and draws what moves on its own into it, from TitleData in the pool:
+// - the dust in front, a pixel every 2 pictures. The grass hides it.
+// - the clouds, a pixel every 16 pictures, only where the plain sky is.
+// - specks of dust behind the soldiers and the tank, a pixel every 8 pictures: a bit on the card says for each if it shows.
+// - a light that runs over the DX every 5 seconds.
+// Only the rows where something moved are drawn again.
 constexpr int8_t FullLean = 64;
 static __attribute__((noinline)) void glide(int8_t &lean, int8_t target) {
   int8_t d = (target - lean) >> 3;
   lean += d ? d : (target > lean) - (target < lean);
 }
-static void titleRows(int y0, int y1, uint16_t picture, int drift) {
+static __attribute__((optimize("O2"))) void specks(uint16_t picture, uint8_t step) {
+  const uint8_t *b = cardBlock(StripBlock + SpeckStrip + picture * 6 + step / 27), *shows = b + SpeckCount * 2 + step % 27 * ((SpeckCount + 7) / 8);
+  for (uint8_t i = 0; i < SpeckCount; i++, b += 2) {
+    if (!(shows[i >> 3] >> (i & 7) & 1)) continue;
+    int x = b[0] - step;
+    if (x < 0) x += 160;
+    gfx_fb[b[1] * GFX_FB_STRIDE + (x >> 1)] |= x & 1 ? 0xF0 : 0x0F;   // color 15, dark tan
+  }
+}
+static inline uint8_t dotAt(int x, int y) { return gfx_fb[y * GFX_FB_STRIDE + (x >> 1)] >> (x & 1) * 4 & 15; }
+static inline void lightDot(int x, int y, uint8_t c) { uint8_t &p = gfx_fb[y * GFX_FB_STRIDE + (x >> 1)]; p = x & 1 ? (p & 15) | c << 4 : (p & 0xF0) | c; }
+constexpr uint8_t CloudTop = 16, CloudBottom = 56, ShineBottom = 32;   // rows 16-55 hold the clouds, nothing above them moves
+constexpr uint8_t DXLeft = 100, DXRight = 116, DXTop = 18, DXBottom = 26, NoShine = 14;
+// The B button at the bottom, raised. PRESS and the pressed button are in the picture
+static inline void raisedButton() {
+  const uint8_t *in = pool + NoteAt;
+  for (int y = 108; y < 127; y++) {
+    uint8_t *to = gfx_fb + y * GFX_FB_STRIDE + 37;
+    for (int i = 0; i < 10; i++) {
+      uint8_t v = *in++;
+      if ((v & 15) != 2) to[i] = (to[i] & 0xF0) | (v & 15);
+      if (v >> 4 != 2) to[i] = (to[i] & 15) | (v & 0xF0);
+    }
+  }
+}
+static __attribute__((noinline, optimize("O2"))) void titleRows(int y0, int y1, uint16_t picture, int drift, uint8_t shine) {
   gfx_wait();
   setClip(0, y0, WIDTH, y1);
-  screenRows(TitleStrip + picture * 16, 0, WIDTH);
-  for (int i = 0; i < 5; i++)   // 5 parts of 64 columns, round and round
-    drawCells((i * 64 + 320 - drift / 2) % 320 - 96, DustY, 64, DustH, DustPieces + i * DustRoom, 0);
-  pressB(118);
+  for (int y = y0, n; y < y1; y += n) {   // screenRows without its divisions: up to 8 rows of 64 bytes at once, a block
+    n = min(8 - (y & 7), y1 - y);
+    memcpy(gfx_fb + y * GFX_FB_STRIDE, cardBlock(StripBlock + TitleStrip + picture * 16 + (y >> 3)) + (y & 7) * 64, n * 64);
+  }
+  int leanX = picture % 33 * 4 - 64, leanY = picture / 33 * 12 - 60;
+  if (y0 <= DXTop && shine < NoShine)
+    for (int y = DXTop; y <= DXBottom; y++)
+      for (int i = 0; i < 4; i++) {
+        int x = DXLeft + shine * 2 - 4 + i - (y - DXTop) / 2;
+        if (x < DXLeft || x > DXRight) continue;
+        uint8_t c = dotAt(x, y);
+        if (c == 7 || c == 5 || c == 12) lightDot(x, y, 9);   // the DX: pink, dark pink, gold
+      }
+  if (y0 < CloudBottom) {
+    const uint8_t *r = pool + CloudsAt;
+    for (unsigned i = 0; i < CloudRuns; i++, r += 3) {
+      int x = r[0] + (leanX * -8 >> 6) - ((drift + 9) >> 4), y = r[1] + (leanY * -2 >> 6);
+      uint8_t *row = gfx_fb + y * GFX_FB_STRIDE, c = r[2] & 1 ? 0x99 : 0x88;
+      int q = x & 255, end = q + (r[2] >> 1);
+      if (q >= WIDTH) { q = 0; end -= 256; }   // the runs go around after 256 columns
+      for (end = min(end, int(WIDTH)); q < end; q++) {
+        uint8_t &p = row[q >> 1], half = q & 1 ? 0xF0 : 0x0F;
+        if (!((p ^ 0x22) & half)) p ^= (0x22 ^ c) & half;   // only over plain sky, color 2
+      }
+    }
+  }
+  if (y0 < DustY && y1 > ShineBottom) specks(picture, (drift >> 3) % 160);
+  if (y1 == HEIGHT) {
+    const uint8_t *top = pool + GrassAt + (GrassWide - WIDTH) / 2 - (leanX * 24 >> 6), *four = pool;
+    int down = (leanY * 7 >> 6) - 8, from = (drift >> 1) % 160;
+    uint8_t end[WIDTH];   // the dust ends above the grass and above PRESS B
+    for (int x = 0; x < WIDTH; x++) end[x] = min(top[x] + down, int(pool[NoteTops + x]));
+    for (int y = DustY; y < DustY + DustH; y++)
+      for (int x = -from; x < 160 - from; x += 4) {
+        uint8_t v = *four++;
+        if (!v) continue;
+        for (int q = x < -31 ? x + 160 : x; v; v >>= 2, q++)   // most of them are empty
+          if (v & 3 && unsigned(q) < WIDTH && y < end[q]) lightDot(q, y, "\0\x9\x1\xF"[v & 3]);   // white, tan, dark tan
+      }
+    if ((drift & 31) >= 10) raisedButton();
+  }
   noClip();
 }
 static __attribute__((noinline)) void startScreen() {
@@ -131,19 +198,27 @@ static __attribute__((noinline)) void startScreen() {
   crowded = true;
   int8_t lean = 0, leanY = 0;   // -64 to 64
   int drift = 0, held = 0, shown = 999;
+  uint8_t shine = NoShine;
+  for (unsigned i = 0; i < TitleKeep; i++) memcpy(pool + i * 512, cardBlock(StripBlock + TitleData + i), 512);
+  clearCache(TitleKeep * 512);
   while (true) {
     uint16_t picture = ((lean + FullLean) >> 2) + (leanY + FullLean) / 12 * 33;
-    if (picture != shown) titleRows(0, HEIGHT, picture, drift);
-    else if (!(drift & 1)) titleRows(DustY, HEIGHT, picture, drift);
+    if (picture == shown && drift & 1 && ++shine == 5 * PicturesPerSecond / 2) shine = 0;
+    if (picture != shown) titleRows(shown == 999 ? 0 : CloudTop, HEIGHT, picture, drift, shine);   // the rows above never glide, and the light waits
+    else if (!(drift & 1)) titleRows(drift & 7 ? DustY : SpeckTop & ~7, HEIGHT, picture, drift, shine);
+    else {
+      bool cloud = (drift & 15) == 7;
+      if (cloud || shine <= NoShine) titleRows(CloudTop, cloud ? CloudBottom : ShineBottom, picture, drift, shine);
+    }
     shown = picture;
 #ifdef CHSIM
-    checkScreen(116, [&] { titleRows(0, HEIGHT, picture, drift & ~1); });
+    checkScreen(116, [&] { titleRows(0, HEIGHT, picture, drift, shine); });
 #endif
     nextPicture();
     uint8_t b = buttonsNow;
     glide(lean, b & RIGHT_BUTTON ? FullLean : b & LEFT_BUTTON ? -FullLean : 0);
     glide(leanY, b & DOWN_BUTTON ? FullLean : b & UP_BUTTON ? -FullLean : 0);
-    if (++drift == 640) drift = 0;
+    if (++drift == 20480) drift = 0;   // all of them are back at their start
     held = b == (LEFT_BUTTON | A_BUTTON) ? held + 1 : 0;
     if (held == 10 * PicturesPerSecond) { if (!loadMatch()) match.day = 0; storyWon &= SoundOff; saveMatch(); playSound(SoundDestroyed); }   // story from the beginning
     if (confirmed()) break;
