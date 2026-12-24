@@ -5,7 +5,11 @@
 //   H side h   the health of a side's first unit
 //   G x y      the camera jumps by x, y
 //   F n        fog off (0) or on every other tile (1)
+//   W n        the won missions, a bit each (on the start box)
+//   E          ends the turn
+//   V n        player n wins
 //   Y LABEL    prints the state of the match: money, units, buildings
+//   Z          sends the last picture's 20 ms of sound: 320 bytes, 16,000 a second (the play window)
 //   R          the next picture is drawn from scratch
 //   M LABEL    prints the counts since the last M: per picture on average and the most
 #if defined(CHSIM) || defined(AWCYCLES)   // AWCYCLES: a board build for spikes/step3-out/cycles
@@ -38,7 +42,7 @@ void countPicture() {
 }
 #endif
 #ifdef CHSIM
-static bool powerOff;
+static bool powerOff, turnOver;
 #endif
 static int number(const char *&s) {   // atoi brings 300 bytes of RAM
   while (*s == ' ') s++;
@@ -72,7 +76,11 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
   }
 #endif
 #ifdef CHSIM
+  if (cmd == 'Z') { sim_out(heard, sizeof heard); return true; }
   if (cmd == 'X') return powerOff = true;
+  if (cmd == 'E') return turnOver = true;
+  if (cmd == 'V') { winner = number(args); return true; }
+  if (cmd == 'W') { storyWon = number(args); return true; }
 #endif
 #ifdef CHSIM
   if (cmd == 'C') {   // C 1 starts the check, C LABEL prints and restarts it
@@ -109,10 +117,37 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
 #ifdef AWCYCLES
 // Instead of the game: map 0 with armies, moved by the script of the instruction counter.
 // AWCYCLES=2: the fog around the cursor also changes all the time. AWCYCLES=3: a unit is selected, range and arrow show.
+#ifndef AWMAP
+#define AWMAP 3   // BLIND DUEL on this card
+#endif
 static void measure() {
+  scene = AWScene::Map;
+#if AWCYCLES == 4   // One fight after the other, all kinds, B (every 40 pictures) ends one
   memset(&match, 0, sizeof match);
   match.aiSide = NoAI;
-  loadMap(0);
+  loadMap(AWMAP);
+  match.day = 1;
+  playTheme(ThemeGame);
+  camX = match.viewX[0];
+  camY = match.viewY[0];
+  updateMapView();
+  testCommand('A', "12 3");
+  for (uint8_t k = 0; ; k++) {
+    refreshMap();
+    for (uint8_t i = 0; i < 30; i++) { drawMap(); nextPicture(); }
+    AWUnit &a = unitOf(0, 0), &d = unitOf(1, 0);
+    a.type = k % KindCount;
+    d.type = (k * 7 + 3) % KindCount;
+    a.health = d.health = FullHealth;
+    setFighter(0, 0, a);
+    setFighter(1, 1, d);
+    battle(FullHealth - 4, k & 1 ? 0 : 3);
+  }
+#endif
+  memset(&match, 0, sizeof match);
+  match.aiSide = NoAI;
+  loadMap(AWMAP);
+  playTheme(ThemeGame);
   match.day = 1;
   camX = match.viewX[0];
   camY = match.viewY[0];

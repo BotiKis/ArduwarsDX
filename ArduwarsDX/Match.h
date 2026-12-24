@@ -85,7 +85,11 @@ struct AWMatch {
   uint16_t goalLine;      // the text number of the line that tells it (maps other than story missions), 0 none
 };
 
-AWMatch match;
-// ponytail: no story mode yet. uint16_t storyWon;   // story mode: the won missions (up to 16), a bit each, in their own save block (progress, ArduwarsFX.ino)
+constexpr uint16_t SoundOff = 0x8000;   // the top bit of storyWon, no mission uses it: the sound is off
 
+AWMatch match;
+uint16_t storyWon;   // story mode: the won missions (up to 16), a bit each, in their own save block (progress, ArduwarsFX.ino)
+
+// A story mission's record on the card (storyMissions, tools/story.py).
+enum : uint8_t { MisMap, MisGoal, MisNeeds = 4, MisX, MisY, MisCam, MisName = 9, MisBefore = 11, MisAfter = 13, MisNeedsHigh = 15, MissionSize = 16 };
 enum : uint8_t { GoalHQ, GoalDays, GoalTake, GoalEscort, GoalDestroy };   // as tools/story.py. Destroy: no code, every match ends so

@@ -37,25 +37,30 @@ struct AWCount { uint32_t reads, map, restored, spans, pieces, pixels; } count;
 
 // ---- The card ----
 
-constexpr uint8_t SlotSize = 224, MaxSlots = 15;
-constexpr uint16_t PoolSize = 3992;     // the map in play in front (at most 1030 bytes), cache slots in the rest
+constexpr uint8_t SlotSize = 224;
+constexpr uint8_t MaxSlots = 17;
+constexpr uint16_t PoolSize = 4440;     // the map in play in front (at most 1206 bytes), cache slots in the rest
 alignas(4) uint8_t pool[PoolSize];
 uint16_t slotTag[MaxSlots], slotUsed[MaxSlots], slotClock;
 bool crowded;   // a part of the view is drawn that may need more pictures than there are slots: a new one takes the slot used last (it is drawn already), not the one used the longest time ago (the next one needed)
 uint8_t *slots = pool;
 uint8_t slotCount;
+#ifndef CHSIM   // the simulator does not read tools/game.py, and has RAM enough
+static_assert(GFX_CHUNK_ROWS == 1, "build with tools/game.py: the RAM is counted for it");
+#endif
 constexpr uint16_t NoTag = 0xFFFF, DataTag = 0x8000;   // DataTag + n: 128 bytes of the data part. Else a piece number.
 constexpr uint8_t WindowSize = 128;
 
 fat::Run cardRuns[4];
 uint8_t cardRunCount;
 constexpr uint32_t NoBlock = 0xFFFFFFFF;
+uint32_t mapPieces;                     // the blocks between piece MapPieces and the first one of the map in play
 uint32_t scratchBlock = NoBlock;        // the card block in the scratch buffer
 uint8_t pictureReads;                   // blocks read for this picture
 
 static void cardError();                // below: tells it on screen
 
-// The 1 KB scratch buffer (the move range is worked out in it). Drops the card block in it.
+// The scratch buffer, one card block. Drops the block in it.
 static uint8_t *scratch() {
   gfx_wait();
   scratchBlock = NoBlock;
@@ -82,6 +87,12 @@ static void clearCache(uint16_t from) {
   slotCount = min((PoolSize - from) / SlotSize, MaxSlots);
   memset(slotTag, 0xFF, sizeof(slotTag));
 }
+// 648 bytes for the move range: the cache's last 3 slots, what was in them comes from the card again. The library's send
+// buffers are too small for it, they hold 1 row of the screen instead of 2 (tools/game.py), which saves 512 bytes.
+static uint8_t *workArea() {
+  for (uint8_t i = slotCount - 3; i < slotCount; i++) slotTag[i] = NoTag;
+  return slots + (slotCount - 3) * SlotSize;
+}
 static __attribute__((noinline)) int8_t findSlot(uint16_t tag) {
   for (uint8_t i = 0; i < slotCount; i++) if (slotTag[i] == tag) return i;
   return -1;
@@ -96,7 +107,7 @@ static __attribute__((noinline)) const uint8_t *cached(uint16_t tag) {
       if (crowded ? uint16_t(slotClock - slotUsed[i]) < uint16_t(slotClock - slotUsed[s]) : uint16_t(slotClock - slotUsed[i]) > uint16_t(slotClock - slotUsed[s])) s = i;
     }
     const uint8_t *from = tag & DataTag ? cardBlock((tag & 0x7FFF) >> 2) + (tag & 3) * WindowSize
-                                        : cardBlock(PieceBlock + (tag >> 1)) + (tag & 1) * 256;
+                                        : cardBlock(PieceBlock + (tag < MapPieces ? 0 : mapPieces) + (tag >> 1)) + (tag & 1) * 256;
     memcpy(slots + s * SlotSize, from, tag & DataTag ? WindowSize : SlotSize);
     slotTag[s] = tag;
   }
@@ -219,11 +230,15 @@ static __attribute__((noinline)) void fillRect(int16_t x, int16_t y, uint8_t w, 
 uint8_t buttonsNow, buttonsBefore;
 static bool justPressed(uint8_t b) { return buttonsNow & ~buttonsBefore & b; }
 
+#ifdef CHSIM
+static void soundPicture();   // Music.h
+#endif
 // Sends the picture and returns at the start of the next one: the game thinks while it is on the wire.
 static void sendPicture() {
 #ifdef CHSIM
   void countPicture();
   countPicture();
+  soundPicture();
 #endif
   for (dbg::poll(); !chgame.nextFrame(); dbg::poll()) dbg::waitInput();   // the wait: only the simulator's script
   gfx_wait();

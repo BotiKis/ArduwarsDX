@@ -190,12 +190,12 @@ static __attribute__((noinline)) bool hidden(uint8_t i) {
 constexpr uint8_t Stride = RangeSize + 1;
 constexpr uint16_t WinBytes = RangeSize * Stride, ScratchBytes = 2 * WinBytes + 2 * Stride;
 constexpr uint16_t Center = RangeHalf * Stride + RangeHalf;
-static uint8_t *groundAt() { return scratch() + Stride; }
-static uint8_t *leftAt() { return scratch() + WinBytes + 2 * Stride; }
+static uint8_t *groundAt() { return workArea() + Stride; }
+static uint8_t *leftAt() { return workArea() + WinBytes + 2 * Stride; }
 const int8_t step18[4] PROGMEM = { 1, Stride, -1, -Stride };
 const int8_t step17[4] PROGMEM = { 1, RangeSize, -1, -RangeSize };
 
-static_assert(ScratchBytes <= 1024, "the move window must fit the scratch buffer");
+static_assert(ScratchBytes <= 3 * SlotSize, "the move window must fit the scratch buffer");
 
 // The window's part of a map-sized array on the SD card (one byte per tile, row by row), each byte & mask.
 static void readWindow(uint24_t from, uint8_t *to, uint8_t mask) {
@@ -228,7 +228,7 @@ static bool canBoard(uint8_t i) {
 // Terrain, units and buildings of the window, as the selected unit's side knows them.
 static void fillWindow() {
   uint8_t *ground = groundAt(), *left = leftAt();
-  memset(scratch(), 15, WinBytes + 2 * Stride);
+  memset(workArea(), 15, WinBytes + 2 * Stride);
   memset(left, 0, WinBytes);
   readWindow(mapGrid, ground, 7);
   // units: enemies hidden in the fog do not block, running into one is an ambush

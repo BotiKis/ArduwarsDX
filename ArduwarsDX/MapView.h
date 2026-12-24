@@ -16,8 +16,8 @@ struct AWMapHeader { uint8_t w, h, count, wide; } mapHdr;   // size in tiles, th
 #define mapW mapHdr.w
 #define mapH mapHdr.h
 #define buildingCount mapHdr.count
-uint16_t mapTops;         // the first piece of tile 0's top and cover, 12 pieces per tile
 uint32_t mapPics[5];      // card blocks: the map picture as V, H, S, U, C (tools/dxcard.py)
+uint24_t mapRoutes;        // address: the AI's route maps, in the card's data part
 uint24_t mapFirstBuilding; // address: per diagonal c+r its first building
 uint24_t mapBuildings;     // address: 7 bytes per building, back to front
 int16_t originX;
@@ -165,6 +165,12 @@ static void centerOn(uint8_t c, uint8_t r) {
   camY = centerY(c, r);
 }
 
+// Rows of a picture on the card (blocks from StripBlock + n on) into the clip rectangle's rows: 128 columns, 8 rows a block, or 64 columns, 16 rows a block.
+static __attribute__((noinline)) void screenRows(uint32_t n, uint8_t x, uint8_t w) {
+  uint8_t wide = w >> 1, rows = 512 / wide;
+  for (int16_t y = clipY0; y < clipY1; y++) memcpy(gfx_fb + y * GFX_FB_STRIDE + (x >> 1), cardBlock(StripBlock + n + y / rows) + y % rows * wide, wide);
+}
+
 static void findCursor() {
   // Screen center to tile: undo the projection, relative to the top corner of tile (0, 0).
   int16_t dx = camX + WIDTH / 2 - (originX + 24);
@@ -188,8 +194,9 @@ static void loadMap(uint8_t index) {
   FX::seekData(at);
   fxReadBytes((uint8_t *)&mapHdr, sizeof(mapHdr));
   for (uint8_t i = 0; i < 5; i++) mapPics[i] = StripBlock + fxRead24();
-  mapTops = fxRead16();
+  mapPieces = fxRead24();
   uint16_t bytes = fxRead16(), first = fxRead16(), blds = fxRead16();
+  mapRoutes = RouteData + fxRead24();
   // Baked by tools/mapconv.py (startData), copied as they are: the tall tiles, each side's first view (on its HQ),
   // the start owners and capture points.
   uint24_t tall = FX::at;
@@ -484,11 +491,11 @@ uint8_t rangePhase;   // of the marching outline. It stands still while the came
 static bool noRead(uint16_t piece, uint8_t limit) { return (listMade || pictureReads >= limit) && findSlot(piece) < 0; }
 
 enum : uint8_t { FromMap, FromGround, FromThings };
-// The first piece of a top or a cover: every tile has its own, cut out of the map picture (tools/dxcard.py).
-static uint16_t topPiece(const AWDrawItem &d) { return mapTops + (((d.key >> 2) - d.unit) * mapW + d.unit) * 12 + (d.frame & 16 ? 4 : 0); }
+// The first piece of a top or a cover, piece MapPieces on, 12 per tile: every tile has its own, cut out of the map picture (tools/dxcard.py).
+static uint16_t topPiece(const AWDrawItem &d) { return MapPieces + (((d.key >> 2) - d.unit) * mapW + d.unit) * 12 + (d.frame & 16 ? 4 : 0); }
 // The place of a top on the map picture, as far as it shows in rectangle r.
 static AWRect topRect(const AWDrawItem &d, const AWRect &r) {
-  const AWPicture &p = pictures[PicTops + d.frame];
+  const AWBox &p = topBoxes[d.frame];
   return { int16_t(max(d.x + p.x0, r.x0)), int16_t(max(d.y + p.y0, r.y0)), int16_t(min(d.x + p.x1, r.x1)), int16_t(min(d.y + p.y1, r.y1)), 0 };
 }
 // A top only gives back what something covered: it is worth its card reads only over a unit, a mark, the cursor, the arrow,
@@ -589,7 +596,7 @@ static bool ready(const AWRect &r, uint8_t from = FromMap) {
     if (d.pic >= AWPic::UnitA) piece = unitPiece(d);
     else if (d.pic == AWPic::Bar) continue;
     else {
-      box = pictures[d.pic == AWPic::Top ? PicTops + d.frame : d.pic == AWPic::Mark ? PicMarks + d.frame : PicCursor];
+      if (d.pic == AWPic::Top) { const AWBox &b = topBoxes[d.frame]; box = { 0, 1, b.x0, b.y0, b.x1, b.y1 }; } else box = pictures[d.pic == AWPic::Mark ? PicMarks + d.frame : PicCursor];
       piece = box.first;
       if (d.pic == AWPic::Top) piece = topPiece(d);
     }
@@ -643,29 +650,34 @@ static void none(AWRect &r) { r.x1 = r.x0; }
 static void growView(AWRect &r) { grow(r, camX, camY + MapTop, camX + WIDTH, camY + HEIGHT); }
 // The next part of a rectangle: a small one whole, of a big one at most `wide` pixels of a row of the card's 32 x 32 blocks.
 // Only what is on screen. False: nothing is left.
-static bool nextPart(AWRect &r, AWRect &p, uint8_t wide) {
+static bool isBig(const AWRect &r) { return r.x > r.x0 || r.x1 - r.x0 > 48 || r.y1 - r.y0 > 40; }   // begun as a big one: still one
+static int16_t rowEnd(int16_t y) { return ((y + 24) & ~31) + 32 - 24; }
+static bool nextPart(AWRect &r, AWRect &p, uint8_t wide, bool split = false) {
   p.y0 = max(r.y0, camY + MapTop);
+  if (p.y0 >= rowEnd(r.y0)) r.x = r.x0;   // the camera went past the begun row: nothing of the next one is done
   p.x0 = max(r.x, max(r.x0, camX));
   p.x1 = min(r.x1, camX + WIDTH);
   p.y1 = min(r.y1, camY + HEIGHT);
   if (p.y0 >= p.y1 || max(r.x0, camX) >= p.x1) { none(r); return false; }
-  if (r.x1 - r.x0 > 48 || r.y1 - r.y0 > 40) {
-    p.y1 = min(p.y1, ((p.y0 + 24) & ~31) + 32 - 24);
-    if (p.x0 >= p.x1) { r.y0 = p.y1; r.x = r.x0; return nextPart(r, p, wide); }
+  // moving: a small one that takes too many blocks of the map on top of the reads so far goes in parts too
+  if (split && pictureReads + (((p.x1 + 47) >> 5) - ((p.x0 + 48) >> 5) + 1) * (((p.y1 + 23) >> 5) - ((p.y0 + 24) >> 5) + 1) <= 6) split = false;
+  if (isBig(r) || split) {
+    p.y1 = min(p.y1, rowEnd(p.y0));
+    if (p.x0 >= p.x1) { r.y0 = p.y1; r.x = r.x0; return nextPart(r, p, wide, split); }
     p.x1 = min(p.x1, ((p.x0 + 48) & ~(min(wide, 32) - 1)) + wide - 48);
   }
   return true;
 }
 static void partDone(AWRect &r, const AWRect &p) {
-  r.y0 = p.y0;
-  if (r.x1 - r.x0 > 48 || r.y1 - r.y0 > 40) r.x = p.x1; else none(r);
+  if (r.x <= max(r.x0, camX) && p.x1 >= min(r.x1, camX + WIDTH) && p.y1 >= min(r.y1, camY + HEIGHT)) none(r);
+  else { r.x = p.x1; r.y0 = p.y0; }
 }
 // Draws the next parts of a rectangle, as many as the card reads of this picture allow. A part whose pictures are not all in
 // RAM only loads them now, and a later picture draws a smaller part. False: nothing was drawn.
 static bool drawParts(AWRect &r, uint8_t &waited, uint8_t wait, bool one) {
   AWRect p;
   bool drew = false;
-  while (nextPart(r, p, waited > 1 ? 16 : waited ? 32 : 64) && (!drew || pictureReads < PartReads)) {
+  while (nextPart(r, p, waited > 1 ? 16 : waited || (one && rangeOn) ? 32 : 64, one) && (!drew || pictureReads < PartReads)) {
     if (!ready(p) && waited < wait) { waited++; return drew; }
     waited = 0;
     partDone(r, p);
@@ -679,6 +691,22 @@ static bool drawParts(AWRect &r, uint8_t &waited, uint8_t wait, bool one) {
 #ifdef CHSIM   // C 1 in a script: from now on every picture built in steps is compared with a full redraw of the same moment
 bool checking;
 uint32_t checked, skipped, wrongPictures, wrongPixels, marching;
+// The same for the start screen, the menus and the battle: the picture as it stands against the whole one, from the top down to row y1.
+template <class F> static void checkScreen(uint8_t y1, F whole) {
+  if (!checking) return;
+  static uint8_t steps[GFX_FB_STRIDE * HEIGHT];
+  uint8_t r = pictureReads; AWRect o = over;
+  AWCount keep = count;
+  memcpy(steps, gfx_fb, sizeof steps);
+  whole();
+  uint32_t wrong = 0;
+  for (int i = 0; i < GFX_FB_STRIDE * y1; i++) if (steps[i] != gfx_fb[i]) { if (!wrong++ && getenv("AWWHERE")) fprintf(stderr, "wrong: rows to %d, x %d y %d, %x for %x\n", y1, i % 64 * 2, i / 64, steps[i], gfx_fb[i]); }
+  checked++;
+  if (wrong) { wrongPictures++; wrongPixels += wrong; }
+  memcpy(gfx_fb, steps, sizeof steps);
+  pictureReads = r; over = o; count = keep;
+  noClip();
+}
 static void checkPicture() {
   if (!checking) return;
   bool open = some(dirty) || some(dirtyNext) || some(later) || fogChanged || fogDone;   // still work to do
@@ -703,7 +731,7 @@ static void checkPicture() {
   if (wrong >= (getenv("AWMIN") ? atoi(getenv("AWMIN")) : 1) && getenv("AWDUMP") && dumped < 8 && !(checked % (getenv("AWMIN") ? 1 : 9))) {   // the two pictures as PPM side by side
     char name[300]; snprintf(name, sizeof name, "%s-%d.ppm", getenv("AWDUMP"), dumped++);
     FILE *f = fopen(name, "wb"); fprintf(f, "P6 256 128 255\n");
-    for (int y = 0; y < 128; y++) for (int x = 0; x < 256; x++) { uint8_t n = (x < 128 ? steps : gfx_fb)[y * 64 + (x & 127) / 2] >> (x & 1) * 4 & 15; uint16_t c = palette[n]; fputc(c >> 11 << 3, f); fputc((c >> 5 & 63) << 2, f); fputc((c & 31) << 3, f); }
+    for (int y = 0; y < 128; y++) for (int x = 0; x < 256; x++) { uint8_t n = (x < 128 ? steps : gfx_fb)[y * 64 + (x & 127) / 2] >> (x & 1) * 4 & 15; uint16_t c = gfx_pal[n]; fputc(c >> 11 << 3, f); fputc((c >> 5 & 63) << 2, f); fputc((c & 31) << 3, f); }
     fclose(f);
   }
   memcpy(gfx_fb, steps, sizeof steps);
@@ -757,7 +785,7 @@ static void drawMap() {
     }
     if (walking && some(dirty)) { redrawPart(dirty); none(dirty); late = 0; }   // a walking unit in one go, never in two halves
     if (some(dirty)) {
-      wait = moving && (listMade || (late < MaxLate && pictureReads > 3));
+      wait = moving && (listMade || (late < MaxLate && pictureReads > 3 && dirty.x == dirty.x0));
       if (wait) late++; else wait = !drawParts(dirty, late, moving ? MaxLate : 4, moving);
     }
     if (!some(dirty) && some(dirtyNext) && !(moving && rangeOn && drew && pictureReads > 5) && ((!(moving && listMade) && ready(dirtyNext, FromThings)) || ++late > MaxLate)) { redrawPart(dirtyNext, FromThings); none(dirtyNext); late = 0; }

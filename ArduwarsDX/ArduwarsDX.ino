@@ -1,63 +1,67 @@
 // Arduwars DX: a turn-based strategy game for the CHGame, the port of Arduwars FX.
 // 128x128, 16 colors, 50 pictures a second at most. Maps, pictures and texts lie on the SD card in AWDATA.BIN
 // (tools/dxcard.py makes it, card.h says where everything is). The program holds only code and small tables.
-// Playable: 2 players on one device. Not here yet: the AI, the story and the music.
+// Not final: the pictures, their colors and the layout of the start screen, the menus and the battle.
+// Two compiler settings that make the code smaller, for everything below.
+#pragma GCC optimize ("no-move-loop-invariants", "no-tree-loop-im")
 #include "Device.h"
 #include "Match.h"
 #include "MapView.h"
+#pragma GCC push_options   // the mixer runs 1,000 times a second: it stays fast
+#pragma GCC optimize ("move-loop-invariants", "tree-loop-im")
+#include "Music.h"
+#pragma GCC pop_options
 #include "Text.h"
 #include "Rules.h"
 #include "Turn.h"
+#include "AI.h"
+#include "Story.h"
+#include "Title.h"
 #include "SimTest.h"
 
 void setup() {
   chgame.boot();
-  dbg::begin("AWDX 0.2");
+  dbg::begin("AWDX 0.3");
 #ifdef CHSIM
   dbg::hook = testCommand;
 #endif
   gfx_begin(GFX_DIV2, GFX_12BPP);
-  for (uint8_t i = 0; i < 16; i++) gfx_setPaletteEntry(i, palette[i]);
+  scene = AWScene::Black;   // enter() brings the colors
   chgame.setFrameRate(PicturesPerSecond);
-  audio::begin(nullptr, 0);
+  soundBegin();
   cursorShown = true;
 }
 
-// The start box on black: CONTINUE while a match is saved, then the maps. Returns the map, or Continue.
-// ponytail: a box. The start screen's layers and the menu screen come later.
-static uint8_t startBox() {
-  scene = AWScene::Black;
-  AWText list[8];
-  list[0] = TX(LOCA_continue);
-  AWText t = TX(mapText);
-  uint8_t maps = fxPeek(mapList);
-  if (maps > 7) maps = 7;
-  for (uint8_t i = 1; i <= maps; i++) { list[i] = t; t += textLength(t) + 1; }
-  bool saved = loadMatch() && match.day;   // a finished match is saved with day 0
-  int8_t line;
-  do line = showBox(TX(LOCA_title), list, ((2 << maps) - 2) | saved); while (line < 0);
-  randomState += pictureCount;
-  return line ? line - 1 : Continue;
-}
 
-// Start box, match, result, start box again.
+// Start screen and menu, match, result, start screen again. After a story mission the continent instead.
 void loop() {
 #ifdef AWCYCLES
   measure();
 #endif
-  startMatch(startBox());
+  static bool next;   // a story mission was played
+#ifdef AWWON
+  if (!storyWon) storyWon = AWWON;   // test: missions won
+#endif
+  uint8_t map = titleScreens(next);
+  next = false;
+  enter(AWScene::Black);
+  startMatch(map);
+  next = match.mission;
   while (!winner) {
+    if (aiTurn) { aiPlay(); continue; }
     drawMap();
     fogWork();
     nextPicture();
     updateTurn();
 #ifdef CHSIM
-    if (powerOff) { powerOff = false; memset(&match, 0xAA, sizeof match); return; }
+    if (turnOver) { turnOver = false; endTurn(); }
+    if (powerOff) { powerOff = next = false; scene = AWScene::Black; storyWon = 0; memset(&match, 0xAA, sizeof match); return; }
 #endif
   }
-  wipe(false);
-  scene = AWScene::Black;
-  if (winner != Quit) dialog(winner == 3 ? TX(LOCA_draw) : winner == 1 ? TX(LOCA_p1Wins) : TX(LOCA_p2Wins));
+  enter(AWScene::Black);
+  if (winner != Quit) playTheme(winner < 3 && (match.aiSide == NoAI || winner == 1) ? ThemeWin : ThemeLose);   // the end tune
+  if (match.mission) { if (winner == 1) storyWon |= 1 << (match.mission - 1); }
+  else if (winner != Quit) results();
   match.day = 0;   // a finished or given up match: no CONTINUE
   saveMatch();
 }

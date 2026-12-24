@@ -10,7 +10,14 @@ RGB4 = [0x001, 0x778, 0x562, 0x242, 0x864, 0x258, 0x821, 0x326,    # fogged: bla
         0x667, 0xFFE, 0xAD5, 0x4A3, 0xEC8, 0x5BE, 0xF73, 0x96F]    # road,   white, grass, leaves, sand, water, army 1, army 2
 RGB = [tuple((v >> s & 15) * 17 for s in (8, 4, 0)) for v in RGB4]
 INDEX = {c: i for i, c in enumerate(RGB)}
-C565 = [(r >> 3) << 11 | (g >> 2) << 5 | b >> 3 for r, g, b in RGB]
+# Each kind of screen has its own 16 colors (user, 2026-12-23), in the order of AWScene (Turn.h). They lie on the card, the game loads
+# a set while the screen is black. STAND-IN: today all four are the map's colors. Change a row and draw that screen's pictures with it.
+# In every set: 0 black, 1 light gray, 8 dark gray, 9 white (text and boxes). Black, the empty screen between two turns, shows the map's.
+# In the story also 8 + n and n as pairs: the one who does not speak is drawn with bit 3 cleared.
+Sets = {'Map': RGB4, 'Black': RGB4, 'Battle': RGB4, 'Story': RGB4, 'Menu': RGB4}
+def rgb(v): return tuple((v >> s & 15) * 17 for s in (8, 4, 0))
+Index = {k: {rgb(v): i for i, v in enumerate(s)} for k, s in Sets.items()}   # a pixel's color to its number in the set of its screen
+def c565(v): r, g, b = rgb(v); return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
 #              black dark light white
 Grass, Rock, Hill = (0, 3, 11, 10), (0, 4, 12, 9), (0, 4, 12, 10)
 Road, Shore, House = (0, 8, 11, 10), (0, 4, 12, 10), (0, 4, 12, 9)

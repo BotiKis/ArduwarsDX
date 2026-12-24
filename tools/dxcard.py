@@ -1,5 +1,5 @@
 # Packs all data of Arduwars DX (CHGame) into one file for the SD card.
-# usage: python3 tools/dxcard.py [MAP ...]     map names without .tmx, default: BLIND DUEL   (needs Pillow)
+# usage: python3 tools/dxcard.py [MAP ...]     the maps to play outside the story, without .tmx, default: all   (needs Pillow)
 #        python3 tools/dxcard.py --test        runs its own check
 # Reads Assets/, writes ArduwarsDX/sdcard/AWDATA.BIN and ArduwarsDX/card.h (the places in it).
 #
@@ -12,21 +12,23 @@
 # - the map picture, 4 bits a pixel, five times, so whatever is needed again takes few reads:
 #   V: blocks 4 wide, 256 high. H: 256 wide, 4 high (the new edge of a pan). S: 32 x 32 (any rectangle).
 #   U: one block per tile, the 24 x 40 pixels a unit on it can cover. C: two blocks per tile, the 48 x 24 of the cursor.
-import os, sys
+# - the songs (block MusicBlock on), made by songs.py from Assets/Music/tunes.txt, 16 pieces of 32 bytes a block.
+import multiprocessing, os, sys
 from PIL import Image, ImageOps
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, unitsheet, arrowart
 import standin_colors as color
+import story, songs, screens
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
 GAME = os.path.join(ROOT, 'ArduwarsDX')
 MaxPiece, Left, Top = 224, 48, 24   # Left, Top: the map picture starts this far left of and above tile (0, 0)'s picture
 
-def indexes(im):   # rows of palette numbers, None where see-through
+def indexes(im, s='Map'):   # rows of palette numbers in the colors of screen s (standin_colors.Sets), None where see-through
     px = im.load()
-    return [[None if px[x, y][3] < 128 else color.INDEX[px[x, y][:3]] for x in range(im.width)] for y in range(im.height)]
+    return [[None if px[x, y][3] < 128 else color.Index[s][px[x, y][:3]] for x in range(im.width)] for y in range(im.height)]
 
 def pieces(rows, x0=0, y0=0):
     ys = [y for y, r in enumerate(rows) if any(v is not None for v in r)]
@@ -63,12 +65,12 @@ def paint(parts, w, h, x0=0, y0=0):   # the check: pieces back to rows
 
 def lift(g): return 5 if g & 8 else 9 if g & 15 == 2 else 4 if g & 15 == 6 else 0   # liftAt in MapView.h
 
-def layouts(pic, w, h, grid):   # the map picture as V, H, S, U, C, the start of each and blocks per row of V, H, S
+def layouts(pic, w, h, grid, s='Map'):   # the map picture as V, H, S, U, C, the start of each and blocks per row of V, H, S
     W, H = (w + h) * 24 + 2 * Left, (w + h) * 12 + 48 + Top
     W, H = (W + 255) // 256 * 256, (H + 255) // 256 * 256
     big = Image.new('RGB', (W, H), color.RGB[0])
     big.paste(pic.convert('RGB').crop((0, 0, W - Left, H - Top)), (Left, Top))
-    known = {**color.INDEX, (0, 0, 0): 0}
+    known = {**color.Index[s], (0, 0, 0): 0}
     px = [known[v] for v in big.getdata()]
     def cut(x, y, bw, bh):   # 2 pixels a byte, the left one low, as the screen buffer
         out = bytearray()
@@ -83,7 +85,7 @@ def layouts(pic, w, h, grid):   # the map picture as V, H, S, U, C, the start of
     parts.append(b''.join(cut(x, y + 16, 48, 12) + cut(x, y + 28, 48, 12) for x, y, l in tiles))
     return parts, px, W
 
-def tops(mapsDir):   # the tops and covers of mapconv.main, as pictures: (rows, x, y)
+def topPictures(mapsDir):   # the tops and covers of mapconv.main, as pictures: (rows, x, y)
     gray, sheet = mapconv.loadSheet(mapsDir)
     S = mapconv
     terrain = color.terrain(gray, S.water(gray)[0])
@@ -131,14 +133,14 @@ def texts():   # loca.txt: (name or None, text)
         line = line.split("'")
         if len(line) == 3 and 'string' in line[0] and not line[0].startswith('//'):
             out.append((line[0].split('=')[0].strip() if '=' in line[0] else None, line[1]))
-    return out + [('LOCA_title', 'ARDUWARS DX')]   # texts only this game has
+    return out
+
+def runJob(f): return job(f)
 
 def main(names):
     head = ['// Made by tools/dxcard.py. Do not edit. The places of everything in AWDATA.BIN on the SD card.', '#pragma once', '#include <stdint.h>']
     const = lambda name, v: head.append(f'constexpr uint32_t {name} = {v};')
-    gray, terrain, buildings, topPics, topOf = tops(MAPS)
-    const('Colors', len(color.C565))
-    head.append('const uint16_t palette[Colors] = { ' + ', '.join(f'0x{v:04X}' for v in color.C565) + ' };   // STAND-IN colors: 8 + n normal, n the same in the fog')
+    gray, terrain, buildings, topPics, topOf = topPictures(MAPS)
 
     # ---- the pieces ----
     lines, table = [], []
@@ -165,19 +167,40 @@ def main(names):
     arrows = Image.open(os.path.join(ART, 'map/arrow_48x24.png')).convert('RGBA')
     add('PicArrow', [(color.paint(arrowart.slot(arrows, i), color.House), 0, 0) for i in arrowart.SLOTS])
 
+    # ---- the story's pictures: a fixed room of pieces each, how many follow in the piece's unused nibble ----
+    A = lambda f: Image.open(os.path.join(ART, 'story', f)).convert('RGBA')
+    def cells(name, sheet, boxes, s='Story'):   # s: the screen whose colors they are in
+        ps = [pieces(indexes(color.paint(sheet.crop(b), color.Paper), s)) for b in boxes]
+        room = max(map(len, ps)); assert room <= 16
+        const(name + 'Pieces', len(lines)); const(name + 'Room', room)
+        for p in ps:
+            for i in range(room): lines.append(p[i][:4] + bytes([p[i][4] | len(p) - 1 - i]) + p[i][5:] if i < len(p) else bytes(8))
+        print(f'{name}: {len(ps)} pictures of {room} pieces')
+    grid = lambda s, w, h: [(x, y, x + w, y + h) for y in range(0, s.height, h) for x in range(0, s.width, w)]
+    faces = A('portraits_48x48.png'); faces = story.portraitSheet(faces, faces.height // 48)
+    cells('Face', faces, grid(faces, 48, 48))
+    for name, f, w in (('Flag', 'storyFlag_32x32.png', 32), ('Badge', 'victoryBadge_32x32.png', 32), ('Fog', 'continentFog_48x48.png', 48), ('End', 'endCard_128x128.png', 64)): cells(name, A(f), grid(A(f), w, w))
+    hack = Image.open(os.path.join(ART, 'map/hackCard_128x40.png')).convert('RGBA')   # mission 15, two halves a picture
+    cells('Hack', hack, grid(hack, 64, 40), 'Map')
+    screens.sprites(cells, color, ART, head)   # battle, menus, dust
+    if len(lines) % 2: lines.append(bytes(8))   # a map's pieces start a block
+    const('MapPieces', len(lines))
+
     # ---- the maps: records and strips ----
     files = [f for f in mapconv.mapFiles(MAPS) if not f.startswith('Story/') and mapconv.mapName(f) in names]
     if len(files) != len(names): sys.exit(f'not all of {names} are maps')
     data = bytearray(1)   # address 0 is no address
-    text = [mapconv.mapName(f) for f in files]
+    listLines, text = mapconv.mapLines(MAPS, files)   # the menu's two lists, with their categories
+    files += [f for f in mapconv.mapFiles(MAPS) if f.startswith('Story/')]   # the story's maps last, not in the list
     goals = [mapconv.mapGoal(os.path.join(MAPS, f)) for f in files]
     for _, line in goals:
         if line and line not in text: text.append(line)
     number = lambda i: 1 + sum(len(t) + 1 for t in text[:i])
+    commonPieces = len(lines)
     pics, records = color.scenery(mapconv.sceneryArt(MAPS)), []
     bridges = [color.paint(b, color.Deck) for b in mapconv.loadSheet(MAPS)[1][mapconv.SheetBridge:mapconv.SheetBridge + 2] + mapconv.landBridgeArt(MAPS)]
-    strip = bytearray()
-    for f, (goal, line) in zip(files, goals):
+    strip, routeData = bytearray(), bytearray()
+    def draw(f):   # the slow part of a map: its pictures
         path = os.path.join(MAPS, f)
         w, h, tiles, blds, decks = mapconv.loadMap(path, gray, buildings)
         scenery, shifted = mapconv.loadScenery(path, w, h, tiles, decks)
@@ -190,8 +213,14 @@ def main(names):
         grid = [((topOf[t] + 1) << 4 if t in topOf else 0) | mapconv.terrainKind(t) for t in tiles]
         for c, r, d in decks: grid[r * w + c] = mapconv.Road | mapconv.Bridge
         parts, px, W = layouts(pic, w, h, grid)
-        tileFirst = len(lines)
-        lines += tileTops(px, W, w, h, grid, blds, topPics)
+        return w, h, tiles, blds, grid, parts, W, tileTops(px, W, w, h, grid, blds, topPics)
+    global job
+    job = draw
+    with multiprocessing.get_context('fork').Pool() as pool: drawn = pool.map(runJob, files, 1)   # all maps side by side
+    for f, (goal, line), (w, h, tiles, blds, grid, parts, W, tops) in zip(files, goals, drawn):
+        path = os.path.join(MAPS, f)
+        mapBlocks = (len(lines) - commonPieces) // 2
+        lines += tops
         blds.sort(key=lambda b: (b[0] + b[1], b[4]))
         first = [next((j for j, b in enumerate(blds) if b[0] + b[1] >= s), len(blds)) for s in range(w + h - 1)]
         money, units, late = mapconv.startSetup(path, w, h, tiles, blds)
@@ -205,28 +234,68 @@ def main(names):
         starts = [sb + sum(map(len, parts[:i])) // 512 for i in range(5)]
         strip += b''.join(parts)
         firstAt = len(grid) + len(late)
-        records.append(bytes([w, h, len(blds), W // 256]) + b''.join(v.to_bytes(3, 'big') for v in starts) + tileFirst.to_bytes(2, 'big')
-                       + len(ram).to_bytes(2, 'big') + firstAt.to_bytes(2, 'big') + (firstAt + len(first)).to_bytes(2, 'big')
+        routeAt = len(routeData)
+        kinds = [g & 7 for g in grid]
+        for b in blds:
+            if b[2] == 4: kinds[b[1] * w + b[0]] = 7   # as mapconv.main
+        routeData += mapconv.routes(w, h, kinds, blds)
+        records.append(bytes([w, h, len(blds), W // 256]) + b''.join(v.to_bytes(3, 'big') for v in starts) + mapBlocks.to_bytes(3, 'big')
+                       + len(ram).to_bytes(2, 'big') + firstAt.to_bytes(2, 'big') + (firstAt + len(first)).to_bytes(2, 'big') + routeAt.to_bytes(3, 'big')
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
         print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, map blocks {[len(p) // 512 for p in parts]}')
+    parts, _, W = layouts(color.paint(A('continentIso_128x128.png'), color.Paper), 11, 11, [0] * 121, 'Story')
+    const('ContinentStrip', len(strip) // 512); const('ContinentWide', W // 256)
+    head.append('const uint16_t continentPart[3] = { ' + ', '.join(str(sum(map(len, parts[:i])) // 512) for i in range(3)) + ' };')
+    strip += b''.join(parts[:3])
+    strip += screens.strips(len(strip) // 512, const, color, ART)
     pieceBlocks = (len(lines) + 1) // 2
     const('mapList', len(data))
-    data += bytes([len(records)])
+    data += bytes([len(names)])   # the list ends before the story's maps
     at = len(data) + 3 * len(records)
     for r in records: data += at.to_bytes(3, 'big'); at += len(r)
     for r in records: data += r
+    const('mapLists', len(data)); at = 0
+    for run, rows in listLines: data += bytes([at, len(rows)]) + number(run).to_bytes(2, 'little'); at += len(rows)
+    const('mapLines', len(data)); data += bytes(m for _, rows in listLines for m in rows)
     const('mapText', len(data))
     for t in text: data += t.encode() + b'\0'
+    data += bytes(-len(data) % 32)   # 32 bytes each: one lies in one read
+    const('palettes', len(data))
+    for s in color.Sets.values(): data += b''.join(color.c565(v).to_bytes(2, 'little') for v in s)
     for name, t in texts():
         if name: const(name, len(data))
         data += t.encode() + b'\0'
 
+    src = open(os.path.join(ROOT, 'Assets/Story/story.txt')).read().replace('ARDUWARS FX', 'ARDUWARS DX')   # the FX game's script, with this game's name
+    cast, blob, rec, credit, lostAt = story.build(src, MAPS)
+    rec = bytearray(rec)
+    everyMap = mapconv.mapFiles(MAPS)
+    for m in range(rec[0]):   # the map's number on this card, and the camera for 128 rows
+        r = 2 + m * 16
+        rec[r] = files.index(everyMap[rec[r]])
+        rec[r + 8] = min(max(rec[r + 6] - 60, 0), 128) // 2 * 2
+    for name, at in (('storyText', 0), ('storyScenes', credit), ('storyLost', lostAt), ('storyCredits', blob.rindex(story.sceneBytes(story.parse(src)[2], cast)))): const(name, len(data) + at)
+    data += blob
+    const('storyMissions', len(data)); data += rec
+    # the songs: first piece of 32 bytes, pieces, tempo. Then the scene theme of each mission
+    tracks, scenes = songs.build()
+    const('musicThemes', len(data)); notes = b''
+    for _, score, tempo in tracks: data += (len(notes) // 32).to_bytes(2, 'little') + bytes([len(score) // 32]) + tempo.to_bytes(2, 'little'); notes += score
+    const('missionThemes', len(data)); data += bytes(scenes)
+    strip += bytes(-len(strip) % 512)
+    assert len(data) < 65536
     data += bytes(-len(data) % 512)
+    const('RouteData', len(data))
+    data += routeData + bytes(-len(routeData) % 512)
     const('PieceBlock', len(data) // 512)
     const('StripBlock', len(data) // 512 + pieceBlocks)
+    const('MusicBlock', len(data) // 512 + pieceBlocks + len(strip) // 512)
     head.append('struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them')
-    head.append('const AWPicture pictures[] = { ' + ', '.join(f'{{ {a}, {n}, {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in table) + ' };')
-    out = bytes(data) + b''.join(p.ljust(256, b'\0') for p in lines).ljust(pieceBlocks * 512, b'\0') + bytes(strip)
+    pic = lambda rows: ', '.join(f'{{ {a}, {n}, {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in rows)
+    head.append('// Of the 32 tops only the box is needed.\nstruct AWBox { int8_t x0, y0, x1, y1; };')
+    head.append('const AWBox topBoxes[] = { ' + ', '.join(f'{{ {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in table[:32]) + ' };')
+    head.append(f'const AWPicture morePictures[] = {{ {pic(table[32:])} }};\n#define pictures (morePictures - 32)')
+    out = bytes(data) + b''.join(p.ljust(256, b'\0') for p in lines).ljust(pieceBlocks * 512, b'\0') + bytes(strip) + notes.ljust(-(-len(notes) // 512) * 512, b'\0')
     os.makedirs(os.path.join(GAME, 'sdcard'), exist_ok=True)
     open(os.path.join(GAME, 'sdcard/AWDATA.BIN'), 'wb').write(out)
     open(os.path.join(GAME, 'card.h'), 'w').write('\n'.join(head) + '\n')
@@ -240,4 +309,4 @@ def test():
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--test']: test()
-    else: main([a.upper() for a in sys.argv[1:]] or ['BLIND DUEL'])
+    else: main([a.upper() for a in sys.argv[1:]] or [mapconv.mapName(f) for f in mapconv.mapFiles(MAPS) if not f.startswith('Story/')])

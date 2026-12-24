@@ -6,27 +6,24 @@
 // - End Turn: "N LEFT" jumps to a unit that can still act. END TURN wipes the map out, shows the
 //   next player on black, and wipes in that player's view.
 // Boxes, the walk and the wipe run their own loops: draw a picture, send it, think.
-// Carried over from Arduwars FX. Not here yet: the AI (its hooks stay), the story, the music.
+// Carried over from Arduwars FX. Not here yet: the AI (its hooks stay), the story.
 
 enum class AWTurn : uint8_t { Free, Selected };
 AWTurn turn = AWTurn::Free;
 // What boxes and the wipe draw behind them: the map, black or the battle scene (Battle.h).
-enum class AWScene : uint8_t { Map, Black, Battle };
+enum class AWScene : uint8_t { Map, Black, Battle, Story, Menu };
 AWScene scene;
 static void drawBattle();
+static void drawStory();
+static void drawMenu();
+static void battleRows(int16_t y0, int16_t y1, uint8_t halves);
 
 // Sends the picture just drawn. It returns at the start of the next one, with the buttons read: then think.
 static bool nextPicture() {
+  musicWork();
   sendPicture();
   pictureCount++;
   return true;
-}
-
-// ponytail: beeps from the CHGame library, a pitch and a length each. The FX game's tunes and effects come with the music.
-enum : uint8_t { SoundConfirm, SoundBack, SoundHit, SoundDestroyed, SoundThump, SoundCaptured };
-static void playSound(uint8_t s) {
-  static const uint16_t beeps[][2] = { { 880, 40 }, { 440, 40 }, { 220, 60 }, { 110, 250 }, { 150, 40 }, { 1320, 200 } };
-  audio::blip(beeps[s][0], beeps[s][1]);
 }
 
 // ---- Text and boxes ----
@@ -130,6 +127,8 @@ static void drawScene() {
   gfx_wait();   // the last picture is on the wire until here
   if (scene == AWScene::Map) drawMap();
   else if (scene == AWScene::Black) fillRect(0, 0, WIDTH, HEIGHT, Black);
+  else if (scene == AWScene::Story) drawStory();
+  else if (scene == AWScene::Menu) drawMenu();
   else drawBattle();
 }
 
@@ -192,13 +191,30 @@ static void wipe(bool in) {
     gfx_wait();
     if (map) {   // closing: the bars alone. Opening: only the rows that come free
       if (in && shift < HEIGHT / 2) { openMap(shift); nextPicture(); continue; }
-    } else if (shift < HEIGHT / 2) drawScene();   // all black: no time spent on a scene nobody sees
+    }
+    else if (in && shift < HEIGHT / 2 && scene == AWScene::Battle) {   // the battle scene opens: only the rows that come free
+      battleRows(shift, shift + 6, 3);
+      battleRows(HEIGHT - 6 - shift, HEIGHT - shift, 3);
+      nextPicture();
+      continue;
+    }
     if (shift > HEIGHT / 2) shift = HEIGHT / 2;
     fillRect(0, 0, WIDTH, shift, Black);
     fillRect(0, HEIGHT - shift, WIDTH, shift, Black);
     nextPicture();
   }
   if (map && in) { openMap(0); over = { 0, HEIGHT, 0, HEIGHT }; }
+}
+
+// Another screen: closes to black, then takes the 16 colors of the new one from the card (tools/standin_colors.py, Sets).
+// Every picture goes out in one set of colors, and the last ones in the old set are black: the change is never seen.
+static __attribute__((noinline)) void enter(AWScene s) {
+  if (s == scene) return;
+  if (scene != AWScene::Black) wipe(false);
+  scene = s;
+  FX::seekData(palettes + uint8_t(s) * 32);
+  fxReadBytes((uint8_t *)gfx_pal, 32);
+  gfx_setPalette(gfx_pal, 16);
 }
 
 // ---- The turn ----
@@ -222,17 +238,43 @@ struct AWFighter {
   uint8_t side, kind, health;
   uint8_t shields;    // cover of its tile + Fortify, 0 for planes (as in damage())
   int8_t dx;          // recoil and shake, toward the middle
+  uint8_t back;       // the background
+  uint16_t shown;     // how this half looks on screen (drawBattle)
 };
 struct AWBattle {
   AWFighter fighters[2];        // 0 left (attacker), 1 right (defender)
   uint8_t shotX;                // the shot in flight (255: none)
   uint8_t boomHalf, boomTime;   // a lost figure flickering out
+  uint8_t fxHalf, fxFrame;      // muzzle flash or sparks (255: none)
+};
+struct AWList {          // the menu screen (Title.h)
+  int8_t chosen, top, slide;
+  uint8_t count, heading, at;   // at: the maps, the list's place in mapLines
+  AWText first;
+  int16_t pinupX;
+};
+struct AWStory {
+  uint8_t camX, camY;     // the continent's part on screen: x in 2 pixel steps 0-192, y 0-128
+  uint8_t faces[2];       // who stands left and right: cast * 3 + face, 255 nobody
+  uint8_t speaker;        // the side whose box shows, 2 a card, 3 the roll, 255 no box
+  uint8_t typed, drawn;   // letters of the box shown so far, and those in the picture
+  bool full;              // all of them show
+  AWText box;             // the box: the speaker's name, then the text
+  uint16_t open;          // the missions to pick, a bit each
+  uint8_t chosen, shown;  // the mission under the cursor, 255 none, and the one in the picture
+  uint8_t wave;           // the won flags' wave: pictures 0-47, a step every 8
 };
 static union {
   char barText[BarLetters];
   AWBattle arena;
+  AWStory story;
+  AWList list;
 };
+static_assert(sizeof(AWStory) <= BarLetters, "the story state too");
 static_assert(sizeof(AWBattle) <= BarLetters, "the battle state must fit into the top bar's bytes");
+
+static __attribute__((noinline)) uint8_t missionByte(uint8_t m, uint8_t field) { return fxPeek(storyMissions + 2 + m * MissionSize + field); }
+static AWText missionText(uint8_t m, uint8_t field) { return TX(storyText) + missionByte(m, field) + (missionByte(m, field + 1) << 8); }
 
 static char *copyText(char *p, AWText text) {
   seekText(text);
@@ -314,15 +356,50 @@ static void reinforce() {
   FX::readEnd();
 }
 
+// Mission 15, SHORT CIRCUIT: every 4th day as player 1's turn starts, Pip hacks Orm. B stops the needle: every Orm unit
+// loses 3 health in the black zone, 1 in the white one, none dies. Pictures: 0 intro, 1-64 the needle's run, 65 miss,
+// 66 hit, 67 perfect hit. Each is two halves of 64 x 40.
+static void drawCells(int16_t x, int16_t y, uint8_t w, uint8_t h, uint16_t first, uint8_t how);
+// PRESS B, blinking, white on a black strip.
+static __attribute__((noinline)) void pressB(uint8_t y) {
+  if (!(pictureCount & 32)) return;
+  fillRect(45, y - 1, 38, 6, Black);
+  textWhite = true;
+  printAt(47, y, TX(LOCA_pressB));
+  textWhite = false;
+}
+static __attribute__((noinline)) void shortCircuit() {
+  if (match.mission != 15 || match.day & 3) return;
+  uint8_t frame = 0;
+  while (true) {
+    if (uint8_t(frame - 1) < 64) frame = 1 + (pictureCount & 63);
+    drawScene();
+    grow(over, 0, 44, WIDTH, 84);
+    for (uint8_t i = 0; i < 2; i++) drawCells(i * 64, 44, 64, 40, HackPieces + (frame * 2 + i) * HackRoom, 0);
+    nextPicture();
+    if (!confirmed()) continue;
+    drawAll = true;   // the next picture has another title tab: the map shows beside it
+    if (!frame) frame = 1;
+    else if (frame > 64) return;
+    else {
+      uint8_t v = (frame - 1) & 31, dmg = uint8_t(v - 15) < 2 ? 3 : uint8_t(v - 12) < 8;   // v: the needle, there and back
+      frame = 65 + (dmg > 1 ? 2 : dmg);
+      for (uint8_t i = 0; i < match.unitCount[1]; i++) { AWUnit &u = unitOf(1, i); if (u.health > dmg) u.health -= dmg; }
+    }
+  }
+}
+
 // On black: the PLAYER box (YOUR TURN or ENEMY TURN in 1 PLAYER), upkeep, the fog of the shown side,
 // for the AI the enemy units it sees, then the shown side's view wipes in.
-static void aiLook() {}   // ponytail: no AI yet. It marks the enemy units it sees.
+static void aiLook();   // AI.h
 static void saveMatch();
 static void startTurn() {
   // As in Arduwars 1.1: after the AI's turn the map stays (endTurn did not wipe) and YOUR TURN pops up on it.
   // Every other turn starts on black.
   bool onMap = scene == AWScene::Map;
-  if (!onMap) scene = AWScene::Black;
+#ifdef AWAI
+  match.aiSide = match.side;   // test: the computer plays both sides
+#endif
   uint8_t side = match.side, ai = match.aiSide, shown = ai ^ 1;   // shown: the side whose view shows
   bool hotSeat = ai == NoAI;
   if (hotSeat) shown = side;
@@ -336,6 +413,7 @@ static void startTurn() {
   if (onMap) {
     cursorShown = true;
     refreshMap();   // the top bar shows the new day under the card
+    shortCircuit();
     fogSweepStart();
     refreshMap();   // the units stand ready again, the top bar shows the new day and money
   }
@@ -355,7 +433,7 @@ static void startTurn() {
   camX = view[0];
   camY = view[2];
   updateMapView();
-  scene = AWScene::Map;
+  scene = AWScene::Map;   // the black screen has the map's colors
   wipe(true);
 }
 
@@ -368,8 +446,7 @@ static void endTurn() {
   if (!aiTurn) {   // after the AI's turn the map stays, see startTurn
     match.viewX[match.side] = camX;
     match.viewY[match.side] = camY;
-    wipe(false);
-    scene = AWScene::Black;
+    enter(AWScene::Black);
   }
   match.side ^= 1;
   if (match.side == 0) match.day++;
@@ -739,9 +816,9 @@ static void shop(uint8_t kind) {
 // The match in one flash page (at most 244 bytes): all of AWMatch but the units take 3 bytes each instead of 4.
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
 constexpr uint32_t SaveMagic = save::magic("AWDX");
-constexpr uint8_t SaveVersion = 1;
+constexpr uint8_t SaveVersion = 2;
 constexpr uint16_t SaveHead = offsetof(AWMatch, units), SaveTail = sizeof(AWMatch) - offsetof(AWMatch, cargo);
-constexpr uint16_t SaveSize = SaveHead + SaveTail + 2 * MaxUnits * 3;
+constexpr uint16_t SaveSize = SaveHead + SaveTail + 2 * MaxUnits * 3 + 2;   // the won missions last
 static_assert(SaveSize <= save::MAX_DATA, "the match must fit a save page");
 static void saveMatch() {
   if (!save::available()) return;
@@ -755,6 +832,8 @@ static void saveMatch() {
     *p++ = (u[1] & 0xDF) | (u[3] & 8) << 2;
     *p++ = u[2] | u[3] << 5;
   }
+  *p++ = storyWon;
+  *p = storyWon >> 8;
   save::write(SaveMagic, SaveVersion, SaveSize);
 }
 static bool loadMatch() {
@@ -771,26 +850,35 @@ static bool loadMatch() {
     u[2] = p[2] & 31;
     u[3] = p[2] >> 5 | (p[1] & 0x20) >> 2;
   }
+  storyWon = p[0] | p[1] << 8;
   return true;
 }
 
-// A new match on a map: money, start units and building owners from the map (loadMap), or Continue (the saved match is in `match`).
+// A new match: money, start units and building owners from the map (loadMap). map: the map, + VsAI against the computer,
+// StoryMission + a mission (against the computer, with its goal), or Continue (the saved match is in `match`).
 static void startMatch(uint8_t map) {
-  bool saved = map == Continue;
+  bool saved = map == Continue, vsAI = !saved && map & VsAI;
+  uint8_t mission = 0;
   if (saved) map = match.map;
+  else if (vsAI) map &= ~VsAI;
+  else if (map >= StoryMission) { mission = map - StoryMission + 1; map = missionByte(mission - 1, MisMap); }
   memset(&match, 0, sizeof(match));
   match.aiSide = NoAI;
+  if (mission || vsAI) match.aiSide = 1;
+  match.mission = mission;
   loadMap(map);
   match.day = 1;
+  if (mission--) for (uint8_t i = 0; i < 3; i++) match.goal[i] = missionByte(mission, MisGoal + i);
   if (saved) {   // over the start: loadMap set the start owners and views
     loadMatch();
     for (uint8_t side = 0; side < 2; side++)
       for (uint8_t i = 0; i < match.unitCount[side]; i++) setHigh(unitOf(side, i));
   }
+  playTheme(fxPeek(missionThemes + match.mission) + 1);   // the game theme, or a story mission's battle
   winner = 0;
   turn = AWTurn::Free;
   startTurn();
-  if (!saved && match.goal[0]) dialog(match.goalLine);   // a map's own win condition, over the map as the match starts
+  if (!saved && !match.mission && match.goal[0]) dialog(match.goalLine);   // a map's own win condition, over the map as the match starts
 }
 
 // End Turn box: "N LEFT" (only while units can still act), END TURN, BACK, GIVE UP (asks GIVE UP BATTLE?, in story GIVE UP MISSION?). A works as BACK.
@@ -799,7 +887,7 @@ static void endTurnMenu() {
   uint8_t ready = readyUnits(match.side);
   int8_t chosen = showBox(TX(LOCA_command), options, ready ? 15 : 14, ready);   // BACK (2) and A (-1) close it
   if (chosen == 1) endTurn();
-  if (chosen == 3 && showBox(TX(LOCA_giveUpBattle), noYes, 3) == 1) winner = Quit;
+  if (chosen == 3 && showBox(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle), noYes, 3) == 1) winner = Quit;
   if (chosen == 0) {   // N LEFT shows only while a unit can still act: the first of them
     AWUnit *o = &unitOf(match.side, 0);
     while (o->moved) o++;
