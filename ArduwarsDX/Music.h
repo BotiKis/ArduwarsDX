@@ -29,7 +29,7 @@ static struct {
 
 static inline void inOrder() { asm volatile("" : : : "memory"); }   // the interrupt sees what stands above first
 
-static __attribute__((noinline)) uint16_t noteStep(uint8_t note) {   // what the 16-bit phase gains per value
+static __attribute__((noinline)) uint16_t noteStep(int note) {   // what the 16-bit phase gains per value
   static const uint16_t top[12] = { 17146, 18166, 19246, 20390, 21602, 22887, 24248, 25690, 27217, 28836, 30550, 32367 };
   return top[note % 12] >> (9 - note / 12);
 }
@@ -79,7 +79,7 @@ static void playSound(uint8_t s) {
 
 static void mixMs(uint8_t *out) {   // the next ms: 16 values
   if (music.on) { readScore(); if (!(music.tick++ & 7)) shapeVoices(); }
-  for (uint8_t i = 0; i < 16; i++) out[i] = 0;
+  for (int i = 0; i < 16; i++) out[i] = 0;
   uint8_t *end = out + 16;
   for (AWVoice &v : music.voices) {
     uint32_t volume = v.volume;
@@ -104,7 +104,7 @@ static void mixMs(uint8_t *out) {   // the next ms: 16 values
 }
 
 static void loadSong() {   // the next piece of the song from the card
-  uint16_t n = music.first + music.next;
+  int n = music.first + music.next;
   memcpy(music.ring + (music.loaded & 32), cardBlock(MusicBlock + (n >> 4)) + (n & 15) * 32, 32);
   inOrder();
   music.loaded += 32;
@@ -116,15 +116,15 @@ static void musicWork() {
   if (music.theme && left <= 32 && (pictureReads < 4 || left < 24)) loadSong();
 }
 // Does nothing if that theme already plays.
-static void playTheme(uint8_t theme) {
+static void playTheme(int theme) {
   if (music.theme == theme + 1) return;
   music.on = false;
   inOrder();
   music.theme = theme + 1;
-  FX::seekData(musicThemes + theme * 5);   // first piece, pieces, tempo
-  music.first = fxByte(); music.first |= fxByte() << 8;
-  music.pieces = fxByte();
-  music.tempo = fxByte(); music.tempo |= fxByte() << 8;
+  cardSeek(musicThemes + theme * 5);   // first piece, pieces, tempo
+  music.first = cardByte(); music.first |= cardByte() << 8;
+  music.pieces = cardByte();
+  music.tempo = cardByte(); music.tempo |= cardByte() << 8;
   memset(music.voices, 0, sizeof music.voices);
   music.loaded = music.read = music.next = 0;
   music.wait = 0;

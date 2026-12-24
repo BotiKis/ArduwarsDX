@@ -11,19 +11,12 @@
 // first target, on the HQ most of all, and units up to 2 turns away come back for it.
 //
 // Routes: the goal is an enemy unit, a building, or the unit's own tile. Routes to buildings come from the
-// FX chip (one route map per building and move class, tools/mapconv.py), and so do routes to an enemy unit
+// SD card (one route map per building and move class, tools/mapconv.py), and so do routes to an enemy unit
 // on a building. Other enemy units are approached by straight distance (no room for a route flood).
 //
-// Thinking runs in pieces with a layer drawn between them (aiPause), each piece well under the 8.8 ms of
-// a layer, so the grays never flicker. The walk, fights and captures are the ones of a human turn.
+// Thinking runs in pieces with a picture drawn between them (mapPicture in Turn.h). The walk, fights and captures are the ones of a human turn.
 
 constexpr uint8_t FarAway = 127;
-
-// One layer of the map between two pieces of thinking.
-static void aiPause() {
-  drawMap();
-  nextPicture();
-}
 
 // The AI's view: marks the enemy units it sees now. Seen stays seen for the rest of its turn.
 static void aiLook() {
@@ -34,14 +27,11 @@ static void aiLook() {
 // Closeness of tile (c, r) to building b for a unit of `kind`, from the route maps. Move classes: foot, wheels, air, ship.
 // Closeness on the goal itself, 127 - route length elsewhere, 0 no way.
 static __attribute__((noinline)) uint8_t routeAt(uint8_t c, uint8_t r, uint8_t kind, uint8_t b) {
-  uint8_t idx = moveClass(kind) * buildingCount + b;
-  uint16_t tiles = mapW * mapH, low = uint8_t(tiles) * idx;   // idx * tiles without a 24-bit multiply
-  int high = uint8_t(tiles >> 8) * idx + (low >> 8);
-  return gridByte(c, r, mapRoutes + ((uint24_t(high) << 8) | uint8_t(low)));
+  return gridByte(c, r, mapRoutes + (moveClass(kind) * buildingCount + b) * mapW * mapH);
 }
 
 // A story mission with an escort: the escorted unit is player 1's first.
-static __attribute__((noinline)) bool isEscort(const AWUnit &e) { return match.goal[0] == GoalEscort && &e == match.units[0]; }
+static bool isEscort(const AWUnit &e) { return match.goal[0] == GoalEscort && &e == match.units[0]; }
 
 // What attacking enemy e is worth to the selected unit (0: it can not hit it): the damage, plus the target's
 // missing health times 4 (a 2 HP unit +32, so the AI keeps hitting the hurt unit, also before a unit on one of
@@ -60,18 +50,17 @@ static uint8_t aiValue(AWUnit &e) {
 // units and ships only within 2 turns: farther ones count less than any building. Ships also go for a shipyard that is
 // not theirs, by route: in a straight line they ran into dead ends on the coast. A workshop it can take counts 12 steps closer.
 // Infantry skip a building another unit of its own stands on. An enemy on one of its buildings within 2 turns gets 128 more. The escorted unit is always the goal. With no goal it scouts: straight toward the enemy HQ (every second unit: the map center).
-// Its own function (noinline), like aiScoreTile: copied into their callers they cost 80 bytes more.
 // Ferrying: a soldier that can walk to no building it could take waits for an AIRLIFT or a LANDER (ferry) and boards one in its
 // range. A loaded ferry goes to the closest building to take, next to it the soldier gets out onto it.
 static uint8_t stranded;   // such soldiers: this turn in the low 4 bits, the turn before in the high ones
 static uint8_t role;       // of the selected unit: 1 such a soldier, 2 a ferry with soldiers to carry, 0 all others
-static bool isFerry(uint8_t kind) { return kind == Airlift || kind == Lander; }
+static __attribute__((noinline)) bool isFerry(uint8_t kind) { return kind == Airlift || kind == Lander; }
 static __attribute__((noinline)) void aiGoal() {
   AWUnit &u = selected();
   bool loaded = loadOf(selSide, u.c, u.r);
   bool foot = isFoot(u.kind());
   role = foot ? 1 : isFerry(u.kind()) && (loaded || stranded) ? 2 : 0;
-  uint8_t near = FarAway - 2 * (pgm_read_byte(&unitMove[u.kind()]) + 1), best = 0, enemies = enemyCount();   // near: closeness 2 turns away
+  uint8_t near = FarAway - 2 * (unitMove[u.kind()] + 1), best = 0, enemies = enemyCount();   // near: closeness 2 turns away
   int count = enemies + buildingCount;
   work.ai.goalC = u.c;
   work.ai.goalR = u.r;
@@ -88,7 +77,7 @@ static __attribute__((noinline)) void aiGoal() {
       if (b == 255) {
         closeness = FarAway - distance(u, e);
         // a land unit or ship hunts by straight distance only nearby: farther off, any building beats it (soldiers waited at the shore of a bay)
-        if (uint8_t(u.kind() - FirstPlane) >= FirstShip - FirstPlane && closeness <= near) closeness >>= 2;
+        if (!isPlane(u.kind()) && closeness <= near) closeness >>= 2;
       } else {
         closeness = routeAt(u.c, u.r, u.kind(), b);
         if (mine(b) && closeness > near) closeness += 128;
@@ -134,7 +123,7 @@ static __attribute__((noinline)) void aiGoal() {
 }
 
 // Scores one tile the unit can reach.
-static __attribute__((noinline)) void aiScoreTile(uint8_t c, int r) {
+static __attribute__((noinline)) void aiScoreTile(int c, int r) {
   AWUnit &u = selected();
   int reach = unitReach(u.kind());
   bool foot = isFoot(u.kind());
@@ -152,7 +141,7 @@ static __attribute__((noinline)) void aiScoreTile(uint8_t c, int r) {
   }
   // get closer to the goal along a real route (enemy units: straight), prefer cover
   int closeness = work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, u.kind(), work.ai.goalB);
-  uint8_t cover = uint8_t(u.kind() - FirstPlane) < FirstShip - FirstPlane ? 0 : coverAt(c, r);   // planes get no cover
+  uint8_t cover = isPlane(u.kind()) ? 0 : coverAt(c, r);   // planes get no cover
   score += 4 * closeness;
   // Capture, the enemy HQ most of all. New in Arduwars FX: a unit that can not capture stands next to a
   // building that is not the AI's, not on it (in 1.1 a tank parked on the HQ and blocked the infantry),
@@ -187,8 +176,7 @@ static __attribute__((noinline)) void aiScoreTile(uint8_t c, int r) {
   if (score > work.ai.best) { work.ai.best = score; work.ai.bestC = c; work.ai.bestR = r; work.ai.target = tileTarget; }
 }
 
-// Scores every tile the unit can reach (rangeBits), a layer after every 6 tiles (about 1.7 ms with 16 enemy
-// units). The layer is drawn from here, not from aiScoreTile: the stack would get too deep.
+// Scores every tile the unit can reach (rangeBits), a picture after every 6 tiles. The picture is drawn from here, not from aiScoreTile: the stack would get too deep.
 static void aiScore() {
   work.ai.best = -32000;
   work.ai.target = 255;
@@ -198,7 +186,7 @@ static void aiScore() {
     for (int wc = 0; wc < RangeSize; wc++, i++) {
       if (!bitAt(rangeBits, i)) continue;
       aiScoreTile(rangeC + wc, rangeR + wr);
-      if (!--n) { n = 6; aiPause(); }
+      if (!--n) { n = 6; mapPicture(); }
     }
 }
 
@@ -209,8 +197,7 @@ static void aiShow(uint8_t c, uint8_t r) {
     int x = camX, y = camY;
     glideTo(c, r);
     if (x == camX && y == camY) return;
-    drawMap();
-    nextPicture();
+    mapPicture();
   }
 }
 
@@ -223,12 +210,12 @@ static void aiStay() {
 // One unit's move: plan in pieces, walk (hidden in the player's fog), then attack, capture or fortify.
 static void aiMove() {
   AWUnit &u = selected();
-  aiPause();   // the last unit's draw list rebuild and the range flood each get their own layer
+  mapPicture();   // the last unit's draw list rebuild and the range flood each get their own picture
   floodRange();
   rangeOn = false;
-  aiPause();
+  mapPicture();
   aiGoal();
-  aiPause();
+  mapPicture();
   aiScore();
   // Hold position: the map sets player 2's seen bit (only player 1's units use it). The unit stops holding for good
   // once its plan attacks, else it stays on its tile. reinforce() clears the bit on a release day, see tools/mapconv.py.
@@ -238,16 +225,15 @@ static void aiMove() {
   }
   uint8_t target = work.ai.target, bestC = work.ai.bestC, bestR = work.ai.bestR, carrier = unitAt(selSide, bestC, bestR);
   tracePath(bestC, bestR);
-  aiPause();
+  mapPicture();
   // The path follows the AI's knowledge: it may run into a hidden enemy.
   bool ambushed = cutAtAmbush();
   // The camera goes there first, then the unit is done: a list made on the way would hold a look the screen does not have.
   bool watched = ambushed || !isFog(startC, startR) || !isFog(bestC, bestR);
   if (pathLength) { if (watched) aiShow(startC, startR); }
   else if (!unloading) {
-    uint8_t b = buildingAt(u.c, u.r);
     if (target != 255) aiShow(enemy(target).c, enemy(target).r);
-    else if (isFoot(u.kind()) && b != 255 && !mine(b)) aiShow(u.c, u.r);
+    else if (toTake(u) != 255) aiShow(u.c, u.r);
   }
   u.moved = 1;   // the walk's end draws it as done
   if (pathLength) {
@@ -280,7 +266,7 @@ static void aiMove() {
     aiStay();
     aiScore();
     target = work.ai.target;
-    aiPause();
+    mapPicture();
   }
   if (target != 255) {
     AWUnit &e = enemy(target);
@@ -288,8 +274,8 @@ static void aiMove() {
     fight(target);   // the unit may be gone after this
     return;
   }
-  uint8_t b = buildingAt(u.c, u.r);
-  if (!ambushed && isFoot(u.kind()) && b != 255 && !mine(b)) {
+  int b = toTake(u);
+  if (!ambushed && b != 255) {
     aiShow(u.c, u.r);
     capture(b);
     return;
@@ -319,7 +305,7 @@ static __attribute__((noinline)) uint16_t shopValue(uint8_t k) {
     AWUnit &e = enemy(i);
     uint8_t hit = damage(u, e);
     if (hit > e.health) hit = e.health;
-    v += hit * pgm_read_byte(&unitPrice[e.kind()]);
+    v += hit * unitPrice[e.kind()];
   }
   return v;
 }
@@ -369,7 +355,7 @@ static void aiPlay() {
       if (sold != top) continue;
       if (!canPay(k) || (foot && cls)) continue;
       if (top < 4 && (cls || infantry >= 3) && hq < buildingCount && !routeAt(bldC, bldR, k, hq)) continue;   // no enemy HQ: any. Ships have no route to a land HQ
-      aiPause();
+      mapPicture();
       uint16_t v = shopValue(k) >> (nextRandom() >> 6);
       if (isFerry(k) && !ferries && stranded & 15) v = 65535;   // one at a time
       if (v > best || (choice == 255 && !isFerry(k) && (top < 4 || yard))) { best = v; choice = k; }
@@ -378,7 +364,7 @@ static void aiPlay() {
     addUnit(selSide, choice, bldC, bldR);
     infantry += isFoot(choice);
     ferries += isFerry(choice);
-    aiPause();
+    mapPicture();
   }
-  endTurn();   // new units show from the next turn on: a draw list rebuild here would make a layer late
+  endTurn();   // new units show from the next turn on: a draw list rebuild here would make a picture late
 }

@@ -4,7 +4,7 @@
 
 // Unit kinds: see Match.h. Move distance per kind, from the old game.
 // Planes fly: 1 more than the old game, and the ground under them costs nothing (flood). The AIRLIFT stays at 8, the move window's limit.
-const uint8_t unitMove[KindCount] PROGMEM = { 3, 2, 5,  6, 7, 4, 4, 3, 3, 4,  6, 8, 5, 8,  5, 6, 6, 6, 3 };
+const uint8_t unitMove[KindCount] = { 3, 2, 5,  6, 7, 4, 4, 3, 3, 4,  6, 8, 5, 8,  5, 6, 6, 6, 3 };
 
 // Terrain kinds (tools/mapconv.py): 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill.
 // The move range adds 7: a shipyard, land for land units and water for ships.
@@ -15,20 +15,20 @@ constexpr uint8_t Shipyard = 7;
 static __attribute__((noinline)) uint8_t moveClass(uint8_t kind) { return kind < 3 || kind == Bulwark ? 0 : kind < FirstPlane ? 1 : kind < FirstShip ? 2 : 3; }
 // A foot unit: SOLDIER, MECH, SPECOPS and the BULWARK. They capture and ride in an ASSIST or AIRLIFT.
 static bool isFoot(uint8_t kind) { return !moveClass(kind); }
-const uint8_t classTerrain[4] PROGMEM = { 0b11100111, 0b11100011, 0b11111111, 0b10011000 };
-static uint8_t terrainBits(uint8_t kind) { return pgm_read_byte(classTerrain + moveClass(kind)); }
+const uint8_t classTerrain[4] = { 0b11100111, 0b11100011, 0b11111111, 0b10011000 };
+static uint8_t terrainBits(uint8_t kind) { return classTerrain[moveClass(kind)]; }
 
 // Price per kind in hundreds, and sight in tiles, from Arduwars 1.1.
-const uint8_t unitPrice[KindCount] PROGMEM = { 10, 30, 60,  40, 50, 60, 120, 60, 60, 150,  90, 150, 220, 80,  120, 180, 100, 90, 30 };
-const uint8_t unitSight[KindCount] PROGMEM = { 2, 1, 3,  4, 2, 2, 2, 2, 3, 3,  4, 5, 4, 3,  4, 5, 2, 3, 2 };
+const uint8_t unitPrice[KindCount] = { 10, 30, 60,  40, 50, 60, 120, 60, 60, 150,  90, 150, 220, 80,  120, 180, 100, 90, 30 };
+const uint8_t unitSight[KindCount] = { 2, 1, 3,  4, 2, 2, 2, 2, 3, 3,  4, 5, 4, 3,  4, 5, 2, 3, 2 };
 
 // Building i on the SD card: its tile and kind.
 uint8_t bldC, bldR, bldKind;
 static void readBuilding(uint8_t i) {
   seekBuilding(i);
-  bldC = FX::readPendingUInt8();
-  bldR = FX::readPendingUInt8();
-  bldKind = FX::readEnd() & 15;
+  bldC = cardByte();
+  bldR = cardByte();
+  bldKind = cardByte() & 15;
 }
 
 // The HQ of the other side than `side`: its index, its tile in bldC, bldR. A story map may have none: buildingCount.
@@ -40,16 +40,15 @@ static __attribute__((noinline)) uint8_t enemyHQ(uint8_t side) {
 
 // The building on tile (c, r): its index, 255 for none. bldKind gets its kind.
 static uint8_t buildingAt(uint8_t c, uint8_t r) {
-  int sum = c + r, i = fxPeek(mapFirstBuilding + sum);
+  int sum = c + r, i = cardPeek(mapFirstBuilding + sum);
   seekBuilding(i);
   for (; i < buildingCount; i++) {
-    uint8_t bc = FX::readPendingUInt8(), br = FX::readPendingUInt8(), kind = FX::readPendingUInt8() & 15;
-    fxRead16();
-    fxRead16();
+    uint8_t bc = cardByte(), br = cardByte(), kind = cardByte() & 15;
+    card16();
+    card16();
     if (uint8_t(bc + br) > sum) break;
-    if (bc == c && br == r) { FX::readEnd(); bldKind = kind; return i; }
+    if (bc == c && br == r) { bldKind = kind; return i; }
   }
-  FX::readEnd();
   return 255;
 }
 
@@ -57,13 +56,13 @@ static uint8_t buildingAt(uint8_t c, uint8_t r) {
 
 // Per kind: attack (damage to a full health Soldier on plains), reach (attack range in grid steps),
 // defense (each point takes 10% off a hit).
-const uint8_t unitStats[KindCount][3] PROGMEM = {
+const uint8_t unitStats[KindCount][3] = {
   {2,1,1}, {5,1,1}, {6,1,1},
   {5,1,2}, {2,1,2}, {7,1,3}, {11,1,4}, {6,3,2}, {6,4,2}, {8,4,2},
   {6,1,0}, {9,1,1}, {11,1,1}, {0,0,2},
   {8,1,2}, {9,3,3}, {0,0,2}, {6,1,1}, {2,1,6},
 };
-static __attribute__((noinline)) uint8_t unitStat(uint8_t kind, uint8_t i) { return pgm_read_byte(&unitStats[kind][i]); }
+static __attribute__((noinline)) uint8_t unitStat(uint8_t kind, uint8_t i) { return unitStats[kind][i]; }
 static uint8_t unitReach(uint8_t kind) { return unitStat(kind, 1); }
 
 // Who can hit whom: per attacker 24 bits (room for 24 kinds), one per defender, kind 0 first. HITS adds a 4th byte,
@@ -75,7 +74,7 @@ constexpr uint8_t HitsLand = 1, HitsPlane = 2, HitsShip = 4, HitsSoldiers = 8;  
 #define HITS(m) { uint8_t((m) >> 16), uint8_t((m) >> 8), uint8_t(m), uint8_t(((m) & kindRange(8, FirstPlane) ? HitsLand : 0) \
   | ((m) & kindRange(FirstPlane, FirstShip) ? HitsPlane : 0) | ((m) & kindRange(FirstShip, KindCount) ? HitsShip : 0) \
   | ((m) & kindRange(0, 8) ? HitsSoldiers : 0)) }
-const uint8_t attackTable[KindCount][4] PROGMEM = {
+const uint8_t attackTable[KindCount][4] = {
   HITS(0b111111111110011111100000UL), HITS(0b111111111110011111100000UL), HITS(0b111111111100001111100000UL),
   HITS(0b111111111100001111100000UL), HITS(0b111111111100001111100000UL), HITS(0b111111111100001111100000UL), HITS(0b111111111100001111100000UL), HITS(0b111111111100001111100000UL), HITS(0b000000000011111111000000UL), HITS(0b111111111111111111100000UL),
   HITS(0b111111111111111111100000UL), HITS(0b000000000011110000000000UL), HITS(0b111111111111111111100000UL), HITS(0UL),
@@ -102,7 +101,7 @@ static uint8_t coverAt(uint8_t c, uint8_t r) {
 // cover and Fortify (to the nearest), at least 1. 0 when `a` can not hit `d`. Planes get no cover.
 static uint8_t damage(const AWUnit &a, const AWUnit &d) {
   int ak = a.kind(), dk = d.kind();
-  if (!(pgm_read_byte(&attackTable[ak][dk >> 3]) >> (~dk & 7) & 1)) return 0;
+  if (!(attackTable[ak][dk >> 3] >> (~dk & 7) & 1)) return 0;
   uint8_t num = unitStat(ak, 0) * a.health + (FullHealth - 1), hit = num / FullHealth;
   int block = unitStat(dk, 2) + (d.fortified ? FortifyBonus : 0);
   if (dk < FirstPlane || dk >= FirstShip) block += coverAt(d.c, d.r);
@@ -113,7 +112,7 @@ static uint8_t damage(const AWUnit &a, const AWUnit &d) {
 // A real hit: 1 less (1 in 4), as planned (2 in 4) or 1 more (1 in 4), never below 1.
 // Multiply by 5, add 1: visits all 256 numbers before it repeats. startTurn mixes in the time of a key press.
 uint8_t randomState;
-static uint8_t nextRandom() { return randomState = randomState * 5 + 1; }
+static __attribute__((noinline)) uint8_t nextRandom() { return randomState = randomState * 5 + 1; }
 static uint8_t rollDamage(uint8_t hit) {
   uint8_t roll = nextRandom() >> 6;
   if (roll == 0 && hit > 1) hit--;
@@ -121,8 +120,8 @@ static uint8_t rollDamage(uint8_t hit) {
   return hit;
 }
 
-// Grid steps between two tiles. A shared call (noinline), as unitStat: copied into every caller they cost 260 bytes more.
-static __attribute__((noinline)) uint8_t dist(uint8_t c0, uint8_t r0, uint8_t c1, uint8_t r1) {
+// Grid steps between two tiles.
+static __attribute__((noinline)) uint8_t dist(uint8_t c0, uint8_t r0, int c1, uint8_t r1) {
   int dc = c0 - c1, dr = r0 - r1;
   if (dc < 0) dc = -dc;
   if (dr < 0) dr = -dr;
@@ -152,8 +151,8 @@ uint8_t startC, startR;       // where it stood
 bool startFortified;          // fortified when selected: a walk takes the sandbags, Cancel gives them back
 
 // Grid directions: c+1, r+1, c-1, r-1. On screen: down right, down left, up left, up right.
-// Per direction the step in c, then in r. Read both at once: pgm_read_word, c in the low byte.
-const int8_t dirCR[4][2] PROGMEM = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
+// Per direction the step in c, then in r.
+const int8_t dirCR[4][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
 
 // The path from the selected unit to the cursor: grid directions, step by step.
 constexpr uint8_t MaxPath = 9;
@@ -176,6 +175,11 @@ static uint8_t unitOn(uint8_t c, uint8_t r) {
 
 // Building b belongs to the selected unit's side.
 static __attribute__((noinline)) bool mine(uint8_t b) { return ownerOf(b) == uint8_t(selSide + 1); }
+// The building under unit u if it can take it: u is infantry and the building not its side's. 255: none.
+static __attribute__((noinline)) int toTake(const AWUnit &u) {
+  int b = isFoot(u.kind()) ? buildingAt(u.c, u.r) : 255;
+  return b != 255 && mine(b) ? 255 : b;
+}
 // An enemy unit the side whose turn it is does not know about: in its fog, or for the AI not seen this turn.
 // Enemy unit i. Units inside a carrier are always hidden.
 static __attribute__((noinline)) bool hidden(uint8_t i) {
@@ -192,25 +196,10 @@ constexpr uint16_t WinBytes = RangeSize * Stride, ScratchBytes = 2 * WinBytes + 
 constexpr uint16_t Center = RangeHalf * Stride + RangeHalf;
 static uint8_t *groundAt() { return workArea() + Stride; }
 static uint8_t *leftAt() { return workArea() + WinBytes + 2 * Stride; }
-const int8_t step18[4] PROGMEM = { 1, Stride, -1, -Stride };
-const int8_t step17[4] PROGMEM = { 1, RangeSize, -1, -RangeSize };
+const int8_t step18[4] = { 1, Stride, -1, -Stride };
+const int8_t step17[4] = { 1, RangeSize, -1, -RangeSize };
 
 static_assert(ScratchBytes <= 3 * SlotSize, "the move window must fit the scratch buffer");
-
-// The window's part of a map-sized array on the SD card (one byte per tile, row by row), each byte & mask.
-static void readWindow(uint24_t from, uint8_t *to, uint8_t mask) {
-  int c0 = rangeC < 0 ? 0 : rangeC, c1 = rangeC + RangeSize;
-  if (c1 > mapW) c1 = mapW;
-  to += uint8_t(c0 - rangeC);
-  for (int wr = 0; wr < RangeSize; wr++, to += Stride) {
-    uint8_t r = rangeR + wr;
-    if (r >= mapH) continue;
-    FX::seekData(from + uint16_t(r * mapW) + c0);
-    uint8_t *p = to;
-    for (int c = c0; c < c1; c++) *p++ = fxByte() & mask;
-    FX::readEnd();
-  }
-}
 
 // The selected unit may board own unit i: a foot unit into an empty ASSIST or AIRLIFT, a land unit into a
 // LANDER with room (it takes 2). A loaded ASSIST boards nothing.
@@ -226,11 +215,13 @@ static bool canBoard(uint8_t i) {
 }
 
 // Terrain, units and buildings of the window, as the selected unit's side knows them.
-static void fillWindow() {
+static __attribute__((noinline)) void fillWindow() {
   uint8_t *ground = groundAt(), *left = leftAt();
   memset(workArea(), 15, WinBytes + 2 * Stride);
   memset(left, 0, WinBytes);
-  readWindow(mapGrid, ground, 7);
+  for (int r = 0; r < RangeSize; r++)
+    for (int c = 0; c < RangeSize; c++)
+      if (unsigned(c + rangeC) < mapW && unsigned(r + rangeR) < mapH) ground[r * Stride + c] = terrainAt(c + rangeC, r + rangeR);
   // units: enemies hidden in the fog do not block, running into one is an ambush
   for (int i = 0; i < buildingCount; i++) {
     readBuilding(i);
@@ -242,7 +233,7 @@ static void fillWindow() {
       AWUnit &o = unitOf(side, i);
       unsigned wc = o.c - rangeC, wr = o.r - rangeR;
       if (wc >= RangeSize || wr >= RangeSize) continue;
-      uint16_t t = wr * Stride + wc;
+      int t = wr * Stride + wc;
       if (side == selSide) {
         if (canBoard(i)) ground[t] = Dock;
       } else if (!hidden(i)) left[t] = 255;
@@ -258,23 +249,23 @@ static void flood(uint8_t moves, uint8_t kind) {
   memset(rangeBits, 0, sizeof(rangeBits));
   setBit(rangeBits, RangeTiles / 2);   // the center
   left[Center] = moves;
-  uint8_t allowed = terrainBits(kind), flies = uint8_t(kind - FirstPlane) < FirstShip - FirstPlane;
+  uint8_t allowed = terrainBits(kind), flies = isPlane(kind);
   for (uint8_t m = moves; m > 0; m--) {
-    uint8_t k = moves - m;
+    int k = moves - m;
     if (k > RangeHalf) k = RangeHalf;
     int lo = RangeHalf - k, hi = RangeHalf + k;
-    for (uint8_t wr = lo; wr <= hi; wr++)
-      for (uint8_t wc = lo; wc <= hi; wc++) {
+    for (int wr = lo; wr <= hi; wr++)
+      for (int wc = lo; wc <= hi; wc++) {
         int i = wr * Stride + wc;
         if (left[i] != m) continue;
         uint8_t l = leftAfter(flies ? 0 : ground[i], m);
         if (!l) continue;
         for (int d = 0; d < 4; d++) {
-          int n = i + int8_t(pgm_read_byte(&step18[d]));
+          int n = i + step18[d];
           uint8_t g = ground[n];
           if (g > Dock || (g != Dock && !(allowed >> g & 1)) || l <= left[n]) continue;
           left[n] = l;
-          int t = wr * RangeSize + wc + int8_t(pgm_read_byte(&step17[d]));
+          int t = wr * RangeSize + wc + step17[d];
           uint8_t shift = (t & 3) * 2;
           rangeFrom[t / 4] = (rangeFrom[t / 4] & ~(3 << shift)) | d << shift;
           setBit(rangeBits, t);
@@ -291,8 +282,8 @@ static void floodRange() {
   rangeC = int8_t(u.c) - RangeHalf;
   rangeR = int8_t(u.r) - RangeHalf;
   fillWindow();
-  int moves = pgm_read_byte(&unitMove[u.kind()]) + 1;
-  if (groundAt()[Center] == 5 && uint8_t(u.kind() - FirstPlane) >= FirstShip - FirstPlane) moves++;   // starting on a road gives one more, not to a plane
+  int moves = unitMove[u.kind()] + 1;
+  if (groundAt()[Center] == 5 && !isPlane(u.kind())) moves++;   // starting on a road gives one more, not to a plane
   if (unloading) { moves = 2; groundAt()[Center] = 0; }   // out of a carrier: one step onto any tile it can stand on
   // Own units inside the range stay inside the outline, but the unit can not stop on them (canStop).
   flood(moves, u.kind());
@@ -314,9 +305,9 @@ static bool canStop(uint8_t c, uint8_t r) {
 static bool cutAtAmbush() {
   uint8_t c = startC, r = startR, free = 0;
   for (int i = 0; i < pathLength; i++) {
-    uint16_t step = pgm_read_word(dirCR[pathDir[i]]);
-    c += uint8_t(step);
-    r += step >> 8;
+    const int8_t *step = dirCR[pathDir[i]];
+    c += step[0];
+    r += step[1];
     uint8_t who = unitOn(c, r);
     if (who == uint8_t(2 - selSide)) { pathLength = free; return true; }
     if (!who) free = i + 1;
@@ -340,7 +331,7 @@ static uint8_t markTargets() {
   rangeC = int8_t(u.c) - RangeHalf;
   rangeR = int8_t(u.r) - RangeHalf;
   memset(rangeBits, 0, sizeof(rangeBits));
-  uint8_t c = u.c, r = u.r;   // 8-bit compares
+  uint8_t c = u.c, r = u.r;
   if (unitReach(u.kind()) > 1 && (c != startC || r != startR)) return 0;
   uint8_t n = 0;
   for (uint8_t i = 0; i < enemyCount(); i++) {
@@ -362,9 +353,8 @@ static void tracePath(uint8_t c, uint8_t r) {
     for (int s = i & 3; s; s--) d >>= 2;
     d &= 3;
     pathDir[--n] = d;
-    uint16_t step = pgm_read_word(dirCR[d]);
-    c -= uint8_t(step);
-    r -= step >> 8;
+    c -= dirCR[d][0];
+    r -= dirCR[d][1];
   }
   pathLength = MaxPath - n;
   memmove(pathDir, pathDir + n, pathLength);
@@ -450,9 +440,8 @@ static __attribute__((noinline)) bool drawArrow(const AWRect *load) {
           cached(p.first + k);
         }
     } else if (x < clipX1 && x + 48 > clipX0 && y < clipY1 && y + 24 > clipY0) drawPicture(PicArrow + tile, x, y);
-    uint16_t step = pgm_read_word(dirCR[d]);
-    c += uint8_t(step);
-    r += step >> 8;
+    c += dirCR[d][0];
+    r += dirCR[d][1];
     from = d;
   }
   return true;
@@ -466,7 +455,7 @@ static __attribute__((noinline)) bool drawArrow(const AWRect *load) {
 // A unit on a mountain or a building sees 1 farther. Kept in the unit, set where it stops.
 static void setHigh(AWUnit &u) { u.high = terrainAt(u.c, u.r) == 2 || buildingAt(u.c, u.r) != 255; }
 
-static int sightOf(const AWUnit &u) { return pgm_read_byte(&unitSight[u.kind()]) + u.high; }
+static int sightOf(const AWUnit &u) { return unitSight[u.kind()] + u.high; }
 
 static void setFog(uint8_t c, uint8_t r, bool fog) {
   if (fog == bitAt(fogBits, r * 32 + c)) return;
@@ -489,7 +478,7 @@ static union {
 
 // The line from (c0, r0) to (c, r) on the grid (Bresenham), checked between the two ends.
 // The other side's units block it, terrain is read from the SD card.
-static bool lineOfSight(int c0, int r0, int8_t c, int8_t r, uint8_t side) {
+static bool lineOfSight(int c0, int r0, int c, int r, uint8_t side) {
   int dx = c - c0, sx = 1, dy = r - r0, sy = 1;
   if (dx < 0) { dx = -dx; sx = -1; }
   if (dy < 0) { dy = -dy; sy = -1; }
@@ -541,7 +530,7 @@ static bool seenBy(uint8_t side, int c, int r) {
 // The fog of the shown side (viewer), every tile. Slow (about 0.1 s on 32x32): only on a black screen.
 // fogSweep works the whole map's fog out again, `tiles` at a time, row by row. Start it with fogSweepStart.
 // In 1 PLAYER your turn starts on the map: the sweep runs under the YOUR TURN box (dialog in Turn.h, FogPerBox
-// tiles a layer) and goes on behind the free map (loop, FogPerLayer), so no layer comes late. Until it is
+// tiles a picture) and goes on behind the free map (loop, FogPerLayer), so no picture comes late. Until it is
 // through (0.6 s on 16x16, 2.6 s on 32x32) the fog is the one of your last turn.
 constexpr uint8_t FogPerBox = 2;
 bool fogSweeping;
@@ -564,7 +553,7 @@ static void computeFog() {
 }
 
 // After a change (a walk, a lost unit, a capture) the tiles around up to 2 places are checked again in the
-// background, a few each layer on the free map (fogStep from loop), so no layer comes late. While a box is
+// background, a few each picture on the free map (fogStep from loop), so no picture comes late. While a box is
 // open the fog waits. In the AI's turn the human's fog stays as it was: startTurn works it out again on black.
 
 static void fogStep(int tiles) {

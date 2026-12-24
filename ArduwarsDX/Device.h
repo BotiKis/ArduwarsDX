@@ -17,13 +17,27 @@
 #include <stdlib.h>
 #endif
 #include "card.h"
+// The two big arrays go behind all other variables: those then lie within the 4 KB that one instruction reaches (700 bytes of program).
+#ifdef CHSIM
+#define AW_LAST
+#else
+#define AW_LAST __attribute__((section(".gnu.linkonce.b.last")))   // a name the linker file puts last
+#endif
+#ifndef CHSIM   // our own screen driver under the library's names: the library's stays out of the program
+#define gfx_fb awFb
+#define gfx_pal awPal
+#define gfx_wait gfxWait
+#define gfx_chunkScratch awScratch
+#define gfx_flushAsync screenOut
+#define gfx_flush awFlush
+#define gfx_setPalette awSetPalette
+#define gfx_scroll awScroll
+#include "Chip.h"
+#endif
 #undef max
 #undef min
 #define max(a, b) ((a) > (b) ? (a) : (b))   // as on the Arduboy: mixed int types
 #define min(a, b) ((a) < (b) ? (a) : (b))
-#undef pgm_read_word
-#define pgm_read_word(a) (*(const uint16_t *)(a))
-typedef uint32_t uint24_t;
 constexpr uint8_t WIDTH = 128, HEIGHT = 128;
 constexpr uint8_t PicturesPerSecond = 50;
 
@@ -40,7 +54,7 @@ struct AWCount { uint32_t reads, map, restored, spans, pieces, pixels; } count;
 constexpr uint8_t SlotSize = 224;
 constexpr uint8_t MaxSlots = 17;
 constexpr uint16_t PoolSize = 4440;     // the map in play in front (at most 1206 bytes), cache slots in the rest
-alignas(4) uint8_t pool[PoolSize];
+alignas(4) AW_LAST uint8_t pool[PoolSize];
 uint16_t slotTag[MaxSlots], slotUsed[MaxSlots], slotClock;
 bool crowded;   // a part of the view is drawn that may need more pictures than there are slots: a new one takes the slot used last (it is drawn already), not the one used the longest time ago (the next one needed)
 uint8_t *slots = pool;
@@ -93,12 +107,12 @@ static uint8_t *workArea() {
   for (int i = slotCount - 3; i < slotCount; i++) slotTag[i] = NoTag;
   return slots + (slotCount - 3) * SlotSize;
 }
-static __attribute__((noinline)) int8_t findSlot(uint16_t tag) {
+static int findSlot(uint16_t tag) {
   for (int i = 0; i < slotCount; i++) if (slotTag[i] == tag) return i;
   return -1;
 }
 // A piece or a data window, from its slot or the card. Stays valid until the next call.
-static __attribute__((noinline)) const uint8_t *cached(uint16_t tag) {
+static __attribute__((noinline)) const uint8_t *cached(int tag) {
   static uint8_t last;   // texts ask for the same slot again and again
   int s = slotTag[last] == tag ? last : findSlot(tag);
   if (s < 0) {   // the slot used the longest time ago
@@ -117,20 +131,16 @@ static __attribute__((noinline)) const uint8_t *cached(uint16_t tag) {
   return slots + s * SlotSize;
 }
 
-// Reading the data part byte by byte, under the names the game knows from the Arduboy FX. The map in play lies in RAM.
-uint24_t mapAt;          // where the map in play lies in the data part
+// Reading the data part byte by byte: cardSeek, then cardByte. The map in play lies in RAM.
+uint32_t mapAt;          // where the map in play lies in the data part
 uint16_t mapBytes;       // and how much of it lies in the front of the pool
-namespace FX {
-  static uint24_t at;
-  static void seekData(uint24_t a) { at = a; }
-  static __attribute__((noinline)) uint8_t readPendingUInt8() {
-    uint24_t a = at++;
-    if (a - mapAt < mapBytes) return pool[a - mapAt];
-    return cached(DataTag | a / WindowSize)[a % WindowSize];
-  }
-  static uint8_t readEnd() { return readPendingUInt8(); }
+static uint32_t cardAt;  // the next byte
+static void cardSeek(uint32_t a) { cardAt = a; }
+static __attribute__((noinline)) uint8_t cardByte() {
+  uint32_t a = cardAt++;
+  if (a - mapAt < mapBytes) return pool[a - mapAt];
+  return cached(DataTag | a / WindowSize)[a % WindowSize];
 }
-static uint8_t fxByte() { return FX::readPendingUInt8(); }
 
 // ---- Drawing ----
 
@@ -146,17 +156,18 @@ static void grow(AWRect &a, int x0, int y0, int x1, int y1) {
   if (y1 > a.y1) a.y1 = y1;
   a.x = a.x0;
 }
-static void setClip(int x0, int y0, int x1, int y1) {
+static __attribute__((noinline)) void growRect(AWRect &a, const AWRect &r, int dx, int dy) { if (r.x0 < r.x1) grow(a, r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy); }   // r moved by dx, dy joins a
+static __attribute__((noinline)) void setClip(int x0, int y0, int x1, int y1) {
   clipX0 = max(x0, 0);
   clipY0 = max(y0, 0);
-  clipX1 = min(x1, int16_t(WIDTH));
-  clipY1 = min(y1, int16_t(HEIGHT));
+  clipX1 = min(x1, WIDTH);
+  clipY1 = min(y1, HEIGHT);
 }
 static void noClip() { setClip(0, 0, WIDTH, HEIGHT); }
 
 // Row y from x0 up to x1: every pixel becomes (pixel & keep) | set. keep and set hold
 // 8 pixels, the first of an 8 pixel word in the low 4 bits. From SRAM: the fog and the boxes are made of it.
-RAMFUNC(awSpan) static void rowSpan(uint8_t y, uint8_t x0, uint8_t x1, uint32_t keep, uint32_t set) {
+RAMFUNC(awSpan) static void rowSpan(int y, int x0, int x1, uint32_t keep, uint32_t set) {
   uint32_t *w = (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE) + (x0 >> 3), *last = (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE) + ((x1 - 1) >> 3);
   uint32_t m = 0xFFFFFFFFu << (x0 & 7) * 4, end = 0xFFFFFFFFu >> (7 - ((x1 - 1) & 7)) * 4;
   for (; w < last; w++, m = 0xFFFFFFFFu) *w = (*w & (keep | ~m)) | (set & m);
@@ -222,7 +233,7 @@ static __attribute__((noinline)) void drawPicture(int picture, int x, int y, uin
 }
 
 enum : uint8_t { Black = 0, Dark = 8, Light = 1, White = 9 };   // palette numbers (standin_colors.py)
-static __attribute__((noinline)) void fillRect(int x, int y, int w, uint8_t h, uint8_t gray) {
+static __attribute__((noinline)) void fillRect(int x, int y, int w, int h, uint8_t gray) {
   grow(over, x, y, x + w, y + h);
   for (int r = y; r < y + h; r++) span(r, x, x + w, 0, gray * 0x11111111u);
 }
@@ -242,12 +253,26 @@ static void sendPicture() {
   countPicture();
   soundPicture();
 #endif
+#ifdef CHSIM
   for (dbg::poll(); !chgame.nextFrame(); dbg::poll()) dbg::waitInput();   // the wait: only the simulator's script
+#else
+  static uint32_t next;
+  while (int(now() - next) < 0) {}
+  next += 1000 / PicturesPerSecond;
+  if (int(now() - next) > 60) next = now() + 1000 / PicturesPerSecond;   // far behind (the save): no sprint
+#endif
   gfx_wait();
   scratchBlock = NoBlock;
   pictureReads = 0;
   gfx_flushAsync();
-  chgame.pollButtons();
   buttonsBefore = buttonsNow;
+#ifdef CHSIM
+  chgame.pollButtons();
   buttonsNow = chgame.buttons();
+#else
+  buttonsNow = readButtons();
+  static uint8_t held;
+  held = buttonsNow & START_BUTTON ? held + 1 : 0;
+  if (held == 180) NVIC_SystemReset();   // START held: back to the menu of the card
+#endif
 }

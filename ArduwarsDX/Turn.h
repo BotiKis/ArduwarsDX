@@ -17,21 +17,26 @@ static void drawMenu();
 static void battleRows(int y0, int y1, uint8_t halves);
 
 // Sends the picture just drawn. It returns at the start of the next one, with the buttons read: then think.
-static bool nextPicture() {
+static void nextPicture() {
   musicWork();
   glints(true);
   sendPicture();
   pictureCount++;
-  return true;
+}
+
+// A picture of the map: between two steps of thinking, a walk or a glide.
+static __attribute__((noinline)) void mapPicture() {
+  drawMap();
+  nextPicture();
 }
 
 // ---- Text and boxes ----
 
 // A text is a 16-bit number in the code: its place in the card's data part, TX(LOCA_name). 0 is no text.
 typedef uint16_t AWText;
-constexpr uint24_t TextBase = mapText - 1;
+constexpr uint32_t TextBase = mapText - 1;
 #define TX(a) AWText((a) - TextBase)
-static __attribute__((noinline)) void seekText(AWText t) { FX::seekData(TextBase + t); }
+static __attribute__((noinline)) void seekText(AWText t) { cardSeek(TextBase + t); }
 
 // A text from the SD card (fxdata/loca.txt) at x, y.
 static void printAt(uint8_t x, uint8_t y, AWText text) {
@@ -39,22 +44,20 @@ static void printAt(uint8_t x, uint8_t y, AWText text) {
   printY = y;
   seekText(text);
   char c;
-  while ((c = FX::readPendingUInt8()) != 0) printChar(c);
-  FX::readEnd();
+  while ((c = cardByte()) != 0) printChar(c);
 }
 
 static uint8_t textLength(AWText text) {
   seekText(text);
   int n = 0;
-  while (FX::readPendingUInt8()) n++;
-  FX::readEnd();
+  while (cardByte()) n++;
   return n;
 }
 
 // A text's width in pixels plus `more`.
 static __attribute__((noinline)) uint8_t textWidth(AWText text, int more) {
   seekText(text);
-  while (uint8_t c = FX::readPendingUInt8()) more += *glyph(c);
+  while (uint8_t c = cardByte()) more += *letter(c);
   return more;
 }
 
@@ -75,7 +78,7 @@ static char *copyNumber(char *p, int n) {
   return p;
 }
 
-static void printNumber(uint8_t x, uint8_t y, uint16_t n) {
+static void printNumber(int x, uint8_t y, int n) {
   printX = x;
   printY = y;
   char digits[5];
@@ -85,7 +88,7 @@ static void printNumber(uint8_t x, uint8_t y, uint16_t n) {
 
 // A number that ends at `right`.
 static __attribute__((noinline)) void printRight(int right, uint8_t y, uint16_t n) {
-  for (uint16_t v = n; v; v /= 10) right -= *glyph('0' + v % 10);
+  for (uint16_t v = n; v; v /= 10) right -= *letter('0' + v % 10);
   printNumber(n ? right : right - 5, y, n);
 }
 
@@ -100,10 +103,10 @@ static __attribute__((noinline)) bool backed() {
   playSound(SoundBack);
   return true;
 }
-static __attribute__((noinline)) int8_t stepChoice(int chosen, uint8_t count) {
-  if (justPressed(DOWN_BUTTON) && uint8_t(++chosen) == count) chosen = 0;
-  if (justPressed(UP_BUTTON)) chosen = chosen ? chosen - 1 : count - 1;
-  return chosen;
+static __attribute__((noinline)) int stepChoice(int chosen, int count) {
+  if (justPressed(DOWN_BUTTON)) chosen++;
+  if (justPressed(UP_BUTTON)) chosen += count - 1;
+  return chosen % count;
 }
 
 static void drawScene() {
@@ -115,18 +118,17 @@ static void drawScene() {
   else drawBattle();
 }
 
-static int planeLift(const AWUnit &u) { return isPlane(u.kind()) ? PlaneLift : 0; }
 // A card opens: the map gets dark but for the selected unit (unit) or altogether. The other screens stay as they are.
 static void openCard(bool unit) {
   cardHit = true;
   if (scene != AWScene::Map) return;
   sent();
   spot = unit ? selSide * MaxUnits + selUnit + 1 : NoUnit;
-  if (drawAll) { drawMap(); nextPicture(); cardHit = true; return; }   // all of it dark in a picture of its own, the card comes in the next one
+  if (drawAll) { mapPicture(); cardHit = true; return; }   // all of it dark in a picture of its own, the card comes in the next one
   darken(MapTop, HEIGHT);
   if (!unit) return;
   AWUnit &u = selected();
-  int x = tileX(u.c, u.r) + 12, y = tileY(u.c, u.r) + 10 - liftAt(u.c, u.r);
+  int x = unitX(u), y = unitY(u);
   redrawPart({ x, y - PlaneLift, x + 24, y + 24, 0 });
   noClip();
 }
@@ -149,7 +151,7 @@ static void closeCard(const AWCard &c) {
 // (BACK, RETURN, NO), only the orders without RETURN stay.
 constexpr uint8_t CardRow = 13, CardHead = 21;   // a line, and what the title and the edges take
 enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OReturn };   // the orders and their places
-extern const AWText orders[] PROGMEM;
+extern const AWText orders[];
 static int8_t pickCard(const AWCard &card, AWText title, const AWText *list, uint8_t shown, uint8_t number) {
   int8_t chosen = 0;
   int pick = 0, count = 0;
@@ -158,7 +160,7 @@ static int8_t pickCard(const AWCard &card, AWText title, const AWText *list, uin
     drawScene();
     if (cardHit || scene >= AWScene::Menu) {
       cardHit = false;
-      drawCard(card);
+      drawCardOf(card);
       printTitle(card.x + 8, card.y + 5, title);
       fillRect(card.x + 6, card.y + 16, card.w - 12, 1, Line);
       int y = card.y + 19, line = chosen;
@@ -167,13 +169,13 @@ static int8_t pickCard(const AWCard &card, AWText title, const AWText *list, uin
         textWhite = !line--;
         if (textWhite) { pick = i; cardRect(card.x + 3, y, card.w - 6, CardRow, 0x113, Green); }
         int x = card.x + 7;
-        if (number && !i) { printX = x + 1; printY = y + 3; printChar('^'); printNumber(x + 13, y + 3, number); x = printX; }
-        printAt(x, y + 3, pgm_read_word(list + i));
+        if (number && !i) { printCharAt(x + 1, y + 3, '^'); printNumber(x + 13, y + 3, number); x = printX; }
+        printAt(x, y + 3, list[i]);
       }
       textWhite = false;
     }
     if (scene == AWScene::Map) growCard(card, over, 0, 0);   // it is still there: the map leaves it alone
-    if (!nextPicture()) continue;
+    nextPicture();
     if (confirmed()) break;
     if ((list != orders || shown >> OReturn) && backed()) { pick = -1; break; }
     chosen = stepChoice(chosen, count);
@@ -185,13 +187,13 @@ static int8_t pickCard(const AWCard &card, AWText title, const AWText *list, uin
 // A question or a list in the middle of the screen.
 static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0) {
   int w = max(80, titleWidth(title) + 16), h = CardHead;
-  for (int i = 0, bits = shown; bits; i++, bits >>= 1) if (bits & 1) { h += CardRow; w = max(w, int(textWidth(pgm_read_word(list + i), 14))); }
+  for (int i = 0, bits = shown; bits; i++, bits >>= 1) if (bits & 1) { h += CardRow; w = max(w, int(textWidth(list[i], 14))); }
   openCard(false);
   return pickCard({ (WIDTH - w) / 2, 67 - h / 2, w, h, 0, 0 }, title, list, shown, number);
 }
 // The answers of every question, and the orders (unitMenu).
-const AWText noYes[] PROGMEM = { TX(LOCA_no), TX(LOCA_yes), TX(LOCA_no) };   // noYes + 1: YES, NO (the buy box)
-extern const AWText orders[] PROGMEM = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture), TX(LOCA_unload), TX(LOCA_fortify), TX(LOCA_skipTurn), TX(LOCA_moveOrder), TX(LOCA_return) };
+const AWText noYes[] = { TX(LOCA_no), TX(LOCA_yes), TX(LOCA_no) };   // noYes + 1: YES, NO (the buy box)
+extern const AWText orders[] = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture), TX(LOCA_unload), TX(LOCA_fortify), TX(LOCA_skipTurn), TX(LOCA_moveOrder), TX(LOCA_return) };
 
 // One line on a card, B or A closes it. unit: it points at the selected unit. On the black screen between two turns the side's soldier stands over it.
 static void dialog(AWText text, bool unit = false) {
@@ -201,10 +203,10 @@ static void dialog(AWText text, bool unit = false) {
   if (black) { card.y = 78; card.tip = 64; card.point = 77; }
   if (unit) {
     AWUnit &u = selected();
-    int top = tileY(u.c, u.r) + 10 - liftAt(u.c, u.r) - camY, y = top - planeLift(u) - 24;
+    int top = unitY(u) - camY, y = top - planeLift(u.kind()) - 24;
     bool above = y > MapTop;
     if (!above) y = top + 31;
-    card.tip = min(max(tileX(u.c, u.r) + 24 - camX, 12), WIDTH - 13);
+    card.tip = min(max(unitX(u) + 12 - camX, 12), WIDTH - 13);
     card.x = min(max(card.tip - w / 2, 2), WIDTH - 2 - w);
     card.y = min(max(y, MapTop + 2), HEIGHT - 20);
     card.point = above ? card.y + 17 : card.y - 1;
@@ -219,12 +221,12 @@ static void dialog(AWText text, bool unit = false) {
         drawDisc(64, 52, 15, Moss);
         drawPiece(match.side * KindCount * 16 + (pictureCount >> 3 & 7), 52, 40, 0);
       }
-      drawCard(card);
+      drawCardOf(card);
       printTitle(card.x + 8, card.y + 5, text);
     }
     growCard(card, over, 0, 0);
     if (fogSweeping) fogSweep(FogPerBox);   // YOUR TURN on the map: the fog is worked out under the box
-  } while (!nextPicture() || !(confirmed() || backed()));
+  } while (nextPicture(), !(confirmed() || backed()));
   closeCard(card);
 }
 
@@ -258,8 +260,8 @@ static __attribute__((noinline)) void enter(AWScene s) {
   if (s == scene) return;
   if (scene != AWScene::Black) wipe(false);
   scene = s;
-  FX::seekData(palettes + uint8_t(s) * 32);
-  fxReadBytes((uint8_t *)gfx_pal, 32);
+  cardSeek(palettes + uint8_t(s) * 32);
+  cardBytes((uint8_t *)gfx_pal, 32);
   gfx_setPalette(gfx_pal, 16);
 }
 
@@ -319,14 +321,13 @@ static union {
 static_assert(sizeof(AWStory) <= BarLetters, "the story state too");
 static_assert(sizeof(AWBattle) <= BarLetters, "the battle state must fit into the top bar's bytes");
 
-static __attribute__((noinline)) uint8_t missionByte(uint8_t m, int field) { return fxPeek(storyMissions + 2 + m * MissionSize + field); }
+static __attribute__((noinline)) uint8_t missionByte(int m, int field) { return cardPeek(storyMissions + 2 + m * MissionSize + field); }
 static AWText missionText(uint8_t m, uint8_t field) { return TX(storyText) + missionByte(m, field) + (missionByte(m, field + 1) << 8); }
 
 static char *copyText(char *p, AWText text) {
   seekText(text);
   char c;
-  while ((c = FX::readPendingUInt8()) != 0) *p++ = c;
-  FX::readEnd();
+  while ((c = cardByte()) != 0) *p++ = c;
   return p;
 }
 
@@ -360,7 +361,7 @@ static void drawTopBar() {
   printX = 2;
   int i = BarLetters, right = WIDTH - 1;
   for (const char *p = barText; *p; p++) printChar(*p);
-  while (barText[i - 1]) right -= *glyph(barText[--i]);
+  while (barText[i - 1]) right -= *letter(barText[--i]);
   printX = right;
   while (i < BarLetters) printChar(barText[i++]);
 }
@@ -373,7 +374,7 @@ static __attribute__((noinline)) void heal(AWUnit &u, int hp) {
 // At the start of a turn, from Arduwars 1.1: a capture with nobody on the building starts over,
 // each own city pays 2000, a unit on an own building of its kind heals 2 (planes at airports, ships at
 // shipyards, land units at the others), each own Assist heals the own units next to it by 1.
-static void upkeep() {
+static __attribute__((noinline)) void upkeep() {
   int side = match.side, me = side + 1;
   for (int i = 0; i < buildingCount; i++) {
     readBuilding(i);
@@ -401,18 +402,17 @@ static void upkeep() {
 // a count, then per unit its day, its side and the AWUnit). A taken tile or a full army: that one stays away.
 // Side 2: that day the player 2 unit holding this tile stops holding (a dead one's tile is empty or free to move).
 static void reinforce() {
-  FX::seekData(mapGrid + mapW * mapH);
-  for (int n = FX::readPendingUInt8(); n; n--) {
-    struct { uint8_t day, side; AWUnit u; } r;   // as the record lies on the SD card
-    fxReadBytes((uint8_t *)&r, sizeof(r));
-    if (r.day != match.day) continue;
-    uint8_t s = r.side;
+  cardSeek(mapGrid + mapW * mapH);
+  for (int n = cardByte(); n; n--) {
+    int day = cardByte(), s = cardByte();
+    AWUnit u;
+    cardUnit(u);
+    if (day != match.day) continue;
     if (s > 1) {
-      uint8_t i = unitAt(1, r.u.c, r.u.r);
+      uint8_t i = unitAt(1, u.c, u.r);
       if (i != 255) unitOf(1, i).seen = 0;
-    } else if (match.unitCount[s] < MaxUnits && !unitOn(r.u.c, r.u.r)) unitOf(s, match.unitCount[s]++) = r.u;
+    } else if (match.unitCount[s] < MaxUnits && !unitOn(u.c, u.r)) unitOf(s, match.unitCount[s]++) = u;
   }
-  FX::readEnd();
 }
 
 // Mission 15, SHORT CIRCUIT: every 4th day as player 1's turn starts, Pip hacks Orm. B stops the needle: every Orm unit
@@ -456,8 +456,7 @@ static void startTurn() {
   uint8_t side = match.side, ai = match.aiSide, shown = ai ^ 1;   // shown: the side whose view shows
   bool hotSeat = ai == NoAI;
   if (hotSeat) shown = side;
-  aiTurn = false;
-  if (side == ai) aiTurn = true;
+  aiTurn = side == ai;
   viewer = shown;
   saveMatch();   // the match as the turn starts
   upkeep();
@@ -480,8 +479,7 @@ static void startTurn() {
     for (int i = match.unitCount[shown]; i; i--, u++) u->seen = 0;
     aiLook();
   }
-  cursorShown = true;
-  if (aiTurn) cursorShown = false;
+  cursorShown = !aiTurn;
   int16_t *view = match.viewX + shown;   // viewY follows viewX (Match.h)
   camX = view[0];
   camY = view[2];
@@ -508,7 +506,7 @@ static void endTurn() {
 }
 
 static __attribute__((noinline)) void centerOnUnit(AWUnit &u) { centerOn(u.c, u.r); }
-static __attribute__((noinline)) void refogUnit(AWUnit &u) { refog(u.c, u.r); }
+static void refogUnit(AWUnit &u) { refog(u.c, u.r); }
 static void dropSelection() {
   turn = AWTurn::Free;
   rangeOn = arrowOn = false;
@@ -527,7 +525,7 @@ static void moveCargo(uint8_t c0, uint8_t r0) {
 }
 
 // A camera axis moves a quarter of the way to `to`.
-static __attribute__((noinline)) void follow(int16_t &cam, int to) { cam += (to - cam) >> 2; }
+static void follow(int &cam, int to) { cam += (to - cam) >> 2; }
 
 // The selected unit walks along the arrow, 6 pictures per tile, the camera glides after it.
 static void walkPath() {
@@ -538,23 +536,20 @@ static void walkPath() {
   for (int i = 0; i < pathLength; i++) {   // a tile at a time, 6 pictures each
     uint8_t d = pathDir[i];
     u.facing = d;
-    uint16_t step = pgm_read_word(dirCR[d]);
-    int8_t dc = step, dr = step >> 8;
+    int dc = dirCR[d][0], dr = dirCR[d][1];
     uint8_t nc = u.c + dc, nr = u.r + dr;
     // drawn in the depth of whichever tile is further in front
     uint8_t wc = u.c, wr = u.r;
     if (d < 2) { wc = nc; wr = nr; }
     walkC = wc;
     walkR = wr;
-    int8_t sx = dc - dr, sy = dc + dr;
-    int x0 = tileX(u.c, u.r) + 12, y0 = tileY(u.c, u.r) + 10;
-    int l0 = liftAt(u.c, u.r), rise = liftAt(nc, nr) - l0, lift6 = l0 * 6;   // onto a bridge, hill or mountain: up bit by bit through the step, a 6th each picture
+    int sx = dc - dr, sy = dc + dr;
+    int x0 = unitX(u), y0 = unitY(u), rise = liftAt(nc, nr) - liftAt(u.c, u.r), lift6 = 60;   // onto a bridge, hill or mountain: up bit by bit through the step, a 6th each picture
     for (int t = 1; t < 7;) {
-      drawMap();
-      if (!nextPicture()) continue;
-      walkX = x0 + int8_t(sx * 4) * int8_t(t);
+      mapPicture();
+      walkX = x0 + sx * 4 * t;
       lift6 += rise;
-      walkY = y0 + int8_t(sy * 2) * int8_t(t) - lift6 / 6;
+      walkY = y0 + 10 + sy * 2 * t - lift6 / 6;
       if (t++ == 6) { u.c = nc; u.r = nr; }
       follow(camX, walkX + 12 - WIDTH / 2);
       follow(camY, walkY + 18 - CenterY);
@@ -574,7 +569,7 @@ static void walkPath() {
 #include "Battle.h"
 
 // The camera glides a quarter of the way to tile (c, r) each picture.
-static __attribute__((noinline)) void glideAxis(int16_t &cam, int to) {
+static __attribute__((noinline)) void glideAxis(int &cam, int to) {
   int d = to - cam;
   if (uint16_t(d + 3) > 6) to = cam + (d >> 2);   // 4 pixels or more away
   cam = to;
@@ -616,7 +611,7 @@ static void face(AWUnit &u, uint8_t c, uint8_t r) {
 
 // The selected unit attacks enemy unit t. Units with reach 1 next to each other: a defender that lives
 // hits back. The hits are rolled first, then the battle scene shows them, then lost units leave the map.
-static __attribute__((noinline)) void hurt(AWUnit &u, uint8_t hit) { u.health = hit >= u.health ? 0 : u.health - hit; }
+static void hurt(AWUnit &u, uint8_t hit) { u.health = hit >= u.health ? 0 : u.health - hit; }
 static void fight(uint8_t t) {
   uint8_t enemy = selSide ^ 1;
   AWUnit &a = selected(), &d = unitOf(enemy, t);
@@ -637,11 +632,10 @@ static void fight(uint8_t t) {
 }
 
 // The next target from enemy unit `from` in direction dir (1 or -1), round the list.
-static uint8_t nextTarget(uint8_t from, int8_t dir) {
-  uint8_t n = enemyCount();
+static int nextTarget(int from, int dir) {
+  int n = enemyCount();
   for (int k = 0; k < n; k++) {
-    from += dir;
-    if (from >= n) from = dir > 0 ? 0 : n - 1;
+    from = (from + n + dir) % n;
     if (isTarget(from)) return from;
   }
   return from;
@@ -654,8 +648,7 @@ static bool chooseTarget() {
   rangeOn = cursorShown = true;
   prepareCursor();
   while (true) {
-    drawMap();
-    if (!nextPicture()) continue;
+    mapPicture();
     AWUnit &e = enemy(t);
     glideTo(e.c, e.r);
     if (confirmed()) { fight(t); return true; }
@@ -678,21 +671,20 @@ static __attribute__((noinline)) bool onGoal(uint8_t kind) {
 }
 
 static void capture(uint8_t b) {
-  static const uint8_t hop[12] PROGMEM = { 0, 2, 4, 5, 6, 6, 5, 4, 2, 0, 0, 0 };
+  static const uint8_t hop[12] = { 0, 2, 4, 5, 6, 6, 5, 4, 2, 0, 0, 0 };
   AWUnit &u = selected();
   u.moved = 1;
   walking = true;
   uint8_t c = u.c, r = u.r;
   walkC = c;
   walkR = r;
-  walkX = tileX(c, r) + 12;
-  int y0 = tileY(c, r) + 10 - liftAt(c, r);
+  walkX = unitX(u);
+  int y0 = unitY(u);
   mapChanged = true;   // the first picture makes the draw list again
-  for (uint8_t f = aiTurn && isFog(c, r) ? 36 : 0; f < 36;) {   // the AI in the fog: no hop
-    drawMap();
-    if (!nextPicture()) continue;
+  for (int f = aiTurn && isFog(c, r) ? 36 : 0; f < 36;) {   // the AI in the fog: no hop
+    mapPicture();
     if (f % 12 == 9) playSound(SoundThump);   // lands
-    walkY = y0 - pgm_read_byte(&hop[f++ % 12]);
+    walkY = y0 - hop[f++ % 12];
     updateMapView();
   }
   walking = false;
@@ -732,8 +724,7 @@ static bool unloadFrom(uint8_t c, uint8_t r) {
 
 static void glideY(int to) {
   while (camY != to) {
-    drawMap();
-    nextPicture();
+    mapPicture();
     glideAxis(camY, to);
     updateMapView();
   }
@@ -745,12 +736,12 @@ static uint8_t orderCard(uint8_t shown) {
   AWUnit &u = selected();
   int h = CardHead;
   for (int bits = shown; bits; bits >>= 1) if (bits & 1) h += CardRow;
-  const int back = camY, unitTop = tileY(u.c, u.r) + 10 - liftAt(u.c, u.r);
+  const int back = camY, unitTop = unitY(u);
   int to = max(back, unitTop + 32 + h - HEIGHT);
   bool above = to > (mapW + mapH) * 12 + 48 - HEIGHT;   // as far as the camera goes
-  if (above) to = min(back, unitTop - planeLift(u) - h - 16);
+  if (above) to = min(back, unitTop - planeLift(u.kind()) - h - 16);
   glideY(to);
-  const int y = unitTop - camY + (above ? -planeLift(u) - h - 7 : 31), tip = tileX(u.c, u.r) + 24 - camX, point = above ? y + h : y - 1;
+  const int y = unitTop - camY + (above ? -planeLift(u.kind()) - h - 7 : 31), tip = unitX(u) + 12 - camX, point = above ? y + h : y - 1;
   openCard(true);
   int8_t pick = pickCard({ CardX, y, CardW, h, tip, point }, TX(LOCA_kinds) + u.kind() * 12, orders, shown, 0);
   if (pick < 0) pick = OReturn;
@@ -769,8 +760,8 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
   while (carrier-- && (carrier == selUnit || inside(selSide, carrier) || distance(u, unitOf(selSide, carrier))));
   bool boarding = carrier >= 0;
   bool canFortify = !boarding && !unloading && !dist(u.c, u.r, startC, startR) && (u.kind() < FirstPlane || u.kind() == Bulwark) && !u.fortified;
-  uint8_t b = buildingAt(u.c, u.r);
-  bool canCapture = !boarding && !unloading && !ambushed && isFoot(u.kind()) && b != 255 && !mine(b);
+  int b = toTake(u);
+  bool canCapture = !boarding && !unloading && !ambushed && b != 255;
   bool canCancel = !ambushed && !unloading && !uncovered();
   // An enemy next to the unit is always seen: clear its fog now (the fog waits while the menu is open),
   // so it shows before ATTACK. uncovered() above still saw it fogged, so UNDO stays off.
@@ -831,21 +822,17 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
 // The shop of an own workshop, airport or shipyard with nobody on it: a dial with the units it sells on the left, the chosen one in the middle
 // with its price and specs on a card. B asks BUY? and buys (the unit waits until the next turn), A closes.
 // Per shop (workshop, airport, shipyard): where its list starts in shopOrder (and the end). shopOrder: the unit kinds in the order the shops list them.
-const uint8_t shopFirstOf[4] PROGMEM = { 0, 11, 15, 19 };
-const uint8_t shopOrder[KindCount] PROGMEM = { 0, 1, Bulwark, 2, 3, 4, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
-static uint8_t shopFirst(uint8_t kind) { return pgm_read_byte(shopFirstOf + kind - 2); }
-static uint8_t shopCount(uint8_t kind) { return pgm_read_byte(shopFirstOf + kind - 1) - shopFirst(kind); }
-static uint8_t shopUnit(uint8_t kind, uint8_t i) { return pgm_read_byte(shopOrder + shopFirst(kind) + i); }
+const uint8_t shopFirstOf[4] = { 0, 11, 15, 19 };
+const uint8_t shopOrder[KindCount] = { 0, 1, Bulwark, 2, 3, 4, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
+static uint8_t shopFirst(uint8_t kind) { return shopFirstOf[kind - 2]; }
+static uint8_t shopCount(uint8_t kind) { return shopFirstOf[kind - 1] - shopFirst(kind); }
+static uint8_t shopUnit(uint8_t kind, uint8_t i) { return shopOrder[shopFirst(kind) + i]; }
 // A bought unit of kind k on tile (c, r): it waits until the next turn.
 static void addUnit(uint8_t side, uint8_t k, uint8_t c, uint8_t r) {
-  uint8_t price = pgm_read_byte(&unitPrice[k]);
+  uint8_t price = unitPrice[k];
   match.money[side] -= price;
   AWUnit &u = unitOf(side, match.unitCount[side]++);
-  uint8_t *raw = (uint8_t *)&u;   // c and moved, r, kind, full health (the layout of AWUnit, Match.h)
-  raw[0] = c | 0x20;
-  raw[1] = r;
-  raw[2] = k;
-  raw[3] = FullHealth;
+  u = { c, r, k, FullHealth, 0, 1, 0, 0, 0 };   // moved: it waits
   setHigh(u);
   enemyHQ(side);   // it faces the enemy HQ
   face(u, bldC, bldR);
@@ -853,11 +840,11 @@ static void addUnit(uint8_t side, uint8_t k, uint8_t c, uint8_t r) {
 }
 
 // The side whose turn it is can buy a unit of kind k: the money and room in the army (MaxUnits).
-static bool canPay(uint8_t k) { return pgm_read_byte(&unitPrice[k]) <= match.money[match.side] && match.unitCount[match.side] < MaxUnits; }
+static bool canPay(uint8_t k) { return unitPrice[k] <= match.money[match.side] && match.unitCount[match.side] < MaxUnits; }
 constexpr uint8_t DialX = 28, DialY = 70;   // the chosen unit's middle
 static AWText kindName(uint8_t k) { return TX(LOCA_kinds) + k * 12; }
 static void drawShop(uint8_t kind, uint8_t chosen) {
-  static const AWText titles[3] PROGMEM = { TX(LOCA_workshop), TX(LOCA_airport), TX(LOCA_shipyard) };
+  static const AWText titles[3] = { TX(LOCA_workshop), TX(LOCA_airport), TX(LOCA_shipyard) };
   uint8_t count = shopCount(kind);
   setClip(0, MapTop, WIDTH, HEIGHT);
   drawDisc(-46, DialY, 90, Black);
@@ -870,34 +857,34 @@ static void drawShop(uint8_t kind, uint8_t chosen) {
     int y = DialY + (near ? d * 37 : d * 57 / 2);
     drawPiece((match.side * KindCount + k) * 16, near ? 6 : -11, y - 12, off ? DrawDone : 0);
     if (!near) continue;
-    drawCard({ 33, y - 7, textWidth(kindName(k), 11), 13, 0, 0 });
+    drawCard(33, y - 7, textWidth(kindName(k), 11), 13);
     printGray = off ? Light : Black;
     printAt(39, y - 4, kindName(k));
     printGray = Black;
   }
   noClip();
-  AWText title = pgm_read_word(titles + kind - 2);
+  AWText title = titles[kind - 2];
   int w = titleWidth(title) + 11, k = shopUnit(kind, chosen);
-  drawCard({ 124 - w, 13, w, 13, 0, 0 });
+  drawCard(124 - w, 13, w, 13);
   printTitle(130 - w, 16, title);
   drawDisc(DialX, DialY, 18, Black);
   drawDisc(DialX, DialY, 17, Green);
-  drawCard({ 52, 46, 72, 48, 51, DialY });
+  drawCard(52, 46, 72, 48, 51, DialY);
   cardRect(55, 49, 66, CardRow, 0x113, canPay(k) ? Green : Light);
   textWhite = textBold = true;
   printAt(59, 52, kindName(k));
   textBold = false;
-  printX = 25; printY = 44; printChar('%');   // up and down
-  printX = 25; printY = 94; printChar('&');
+  printCharAt(25, 44, '%');   // up and down
+  printCharAt(25, 94, '&');
   textWhite = false;
   printAt(59, 66, TX(LOCA_price));
-  printRight(119, 66, pgm_read_byte(&unitPrice[k]) * 100);
-  for (uint8_t i = 0; i < 3; i++) {
+  printRight(119, 66, unitPrice[k] * 100);
+  for (int i = 0; i < 3; i++) {
     printX = 57 + i * 22; printY = 80;
     printGray = Green;
     printChar("*#$"[i]);
     printGray = Black;
-    printNumber(67 + i * 22, 80, i ? unitStat(k, i == 1 ? 0 : 2) : pgm_read_byte(&unitMove[k]));
+    printNumber(67 + i * 22, 80, i ? unitStat(k, i == 1 ? 0 : 2) : unitMove[k]);
   }
 }
 static void shop(uint8_t kind) {
@@ -928,8 +915,7 @@ open:
     chosen = stepChoice(chosen, count);
     if (chosen == was) continue;
     sent();   // the old names go
-    redrawPart({ camX + 32, int16_t(camY + DialY - 45), camX + 96, int16_t(camY + DialY - 29), 0 });
-    redrawPart({ camX + 32, int16_t(camY + DialY + 29), camX + 96, int16_t(camY + DialY + 45), 0 });
+    for (int y = DialY - 45; y < HEIGHT; y += 74) redrawPart({ camX + 32, camY + y, camX + 96, camY + y + 16, 0 });
     cardHit = true;
   }
   spot = 0;
@@ -939,7 +925,7 @@ open:
 
 // ---- The save ----
 
-// The match in one flash page (at most 244 bytes): all of AWMatch but the units take 3 bytes each instead of 4.
+// The match in one flash page (at most 244 bytes): all of AWMatch, but the units packed in 3 bytes each (unpack in Match.h).
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
 constexpr uint32_t SaveMagic = save::magic("AWDX");
 constexpr uint8_t SaveVersion = 2;
@@ -949,14 +935,15 @@ static_assert(SaveSize <= save::MAX_DATA, "the match must fit a save page");
 static void saveMatch() {
   if (!save::available()) return;
   scratch();   // the save's buffer may be the same bytes
-  uint8_t *p = (uint8_t *)save::buffer(), *u = (uint8_t *)match.units;
+  uint8_t *p = (uint8_t *)save::buffer();
   memcpy(p, &match, SaveHead);
   memcpy(p + SaveHead, match.cargo, SaveTail);
   p += SaveHead + SaveTail;
-  for (int i = 0; i < 2 * MaxUnits; i++, u += 4) {
-    *p++ = u[0];
-    *p++ = (u[1] & 0xDF) | (u[3] & 8) << 2;
-    *p++ = u[2] | u[3] << 5;
+  const AWUnit *u = match.units[0];
+  for (int i = 2 * MaxUnits; i; i--, u++) {
+    *p++ = u->c | u->moved << 5 | u->fortified << 6 | u->seen << 7;
+    *p++ = u->r | (u->health & 8) << 2 | u->facing << 6;
+    *p++ = u->type | u->health << 5;
   }
   *p++ = storyWon;
   *p = storyWon >> 8;
@@ -969,13 +956,8 @@ static bool loadMatch() {
   memcpy(&match, p, SaveHead);
   memcpy(match.cargo, p + SaveHead, SaveTail);
   p += SaveHead + SaveTail;
-  uint8_t *u = (uint8_t *)match.units;
-  for (int i = 0; i < 2 * MaxUnits; i++, u += 4, p += 3) {
-    u[0] = p[0];
-    u[1] = p[1] & 0xDF;
-    u[2] = p[2] & 31;
-    u[3] = p[2] >> 5 | (p[1] & 0x20) >> 2;
-  }
+  AWUnit *u = match.units[0];
+  for (int i = 2 * MaxUnits; i; i--, p += 3) unpack(*u++, p[0], p[1], p[2] & 31, p[2] >> 5 | (p[1] & 0x20) >> 2);
   storyWon = p[0] | p[1] << 8;
   return true;
 }
@@ -1000,7 +982,7 @@ static void startMatch(uint8_t map) {
     for (uint8_t side = 0; side < 2; side++)
       for (int i = 0; i < match.unitCount[side]; i++) setHigh(unitOf(side, i));
   }
-  playTheme(fxPeek(missionThemes + match.mission) + 1);   // the game theme, or a story mission's battle
+  playTheme(cardPeek(missionThemes + match.mission) + 1);   // the game theme, or a story mission's battle
   winner = 0;
   turn = AWTurn::Free;
   startTurn();
@@ -1009,7 +991,7 @@ static void startMatch(uint8_t map) {
 
 // End Turn box: "N LEFT" (only while units can still act), END TURN, BACK, GIVE UP (asks GIVE UP BATTLE?, in story GIVE UP MISSION?). A works as BACK.
 static void endTurnMenu() {
-  static const AWText options[] PROGMEM = { TX(LOCA_unitsLeft), TX(LOCA_endTurn), TX(LOCA_back), TX(LOCA_giveUp) };
+  static const AWText options[] = { TX(LOCA_unitsLeft), TX(LOCA_endTurn), TX(LOCA_back), TX(LOCA_giveUp) };
   uint8_t ready = readyUnits(match.side);
   int8_t chosen = showBox(TX(LOCA_command), options, ready ? 15 : 14, ready);   // BACK (2) and A (-1) close it
   if (chosen == 1) endTurn();
@@ -1027,11 +1009,10 @@ static void arrowRect(uint8_t from, AWRect &to = dirty) {
   if (!arrowOn) return;
   uint8_t c = startC, r = startR;
   for (int i = 0; i <= pathLength; i++) {
-    if (i >= from) grow(to, tileX(c, r), tileY(c, r) + 16, tileX(c, r) + 48, tileY(c, r) + 40);
+    if (i >= from) growTile(to, c, r);
     if (i == pathLength) break;
-    uint16_t step = pgm_read_word(dirCR[pathDir[i]]);
-    c += int8_t(step);
-    r += int8_t(step >> 8);
+    c += dirCR[pathDir[i]][0];
+    r += dirCR[pathDir[i]][1];
   }
 }
 // The arrow goes to the cursor's tile now. Only the tiles from the first other step on are drawn again.
@@ -1058,7 +1039,7 @@ static void newPath() {
 }
 
 // Once per picture on the map.
-static void updateTurn() {
+static __attribute__((noinline)) void updateTurn() {
   uint8_t lastC = cursorC, lastR = cursorR;
   panCamera();
   updateMapView();

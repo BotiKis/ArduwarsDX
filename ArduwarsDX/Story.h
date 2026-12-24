@@ -18,8 +18,10 @@ static __attribute__((noinline)) void drawCells(int x, int y, uint8_t w, uint8_t
 }
 static bool isWon(uint8_t m) { return storyWon >> m & 1; }
 static bool isOpen(uint8_t m) { return story.open >> m & 1; }
+static __attribute__((noinline)) bool isShown(uint8_t m) { return (storyWon | story.open) >> m & 1; }   // won or open: its mark is on the continent
+static __attribute__((noinline)) int boxByte() { return cardPeek(TextBase + story.box - 1); }   // in front of a box: who speaks
 static int spotX(uint8_t m) { return missionByte(m, MisX) * 2 - camX; }
-static int spotY(uint8_t m) { return missionByte(m, MisY) - camY; }
+static __attribute__((noinline)) int spotY(uint8_t m) { return missionByte(m, MisY) - camY; }
 
 static void drawMark(uint8_t m) {
   int x = spotX(m), y = spotY(m);
@@ -39,18 +41,18 @@ static void storyLetters(uint8_t top, uint8_t from, uint8_t to) {
   seekText(story.box + textLength(story.box) + 1);
   int n = 0;
   for (char c; ; n++) {
-    c = FX::readPendingUInt8();
+    c = cardByte();
     if (!c || (roll && y >= clipY1)) { story.full = true; return; }
     if (!roll && n >= to) return;
     if (c == '\n') { printX = left; y += LetterH; }
     else if (roll ? y > clipY0 - LetterH && y < clipY1 && y >= 0 : n >= from) { printY = y; printChar(c); }
-    else if (!roll) printX += *glyph(c);
+    else if (!roll) printX += *letter(c);
   }
 }
 // The fog over the last missions: 6 clouds drift 0 to 3 pixels to the right and back, each its own beat. The time stands still while the camera moves.
-const uint8_t fogSpots[] PROGMEM = { 55, 62, 87, 66, 115, 68, 25, 28, 57, 28, 89, 28 };   // x - 300, y
+const uint8_t fogSpots[] = { 55, 62, 87, 66, 115, 68, 25, 28, 57, 28, 89, 28 };   // x - 300, y
 uint8_t fogTime;
-static uint8_t fogDrift(uint8_t i) { uint8_t t = uint8_t(fogTime + i * 85) >> 5; return t & 4 ? 7 - t : t; }
+static int fogDrift(uint8_t i) { uint8_t t = uint8_t(fogTime + i * 85) >> 5; return t & 4 ? 7 - t : t; }
 constexpr uint8_t CardTop = 48, SceneTop = 81, NameTop = 99, FaceTop = SceneTop - 34;
 // A part of the screen from scratch.
 static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1) {
@@ -61,7 +63,7 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
     fillRect(0, 0, WIDTH, HEIGHT, Black);
     textWhite = true;
     if (roll) {
-      int end = 123 + fxPeek(TextBase + story.box - 1) * 2, s = story.open >> 2;
+      int end = 123 + boxByte() * 2, s = story.open >> 2;
       for (uint8_t i = 0; i < 4; i++) drawCells((i & 1) * 64, end - s + (i >> 1) * 64, 64, 64, EndPieces + i * EndRoom, 0);
       if (int16_t(end - s) > clipY0) storyLetters(0, 0, 255);   // below the end picture's first row is no text
     }
@@ -70,8 +72,8 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
     if (!isWon(FogMission)) {
       for (uint8_t i = 0; i < 6; i++) drawCells(300 + fogSpots[i * 2] + fogDrift(i) - camX, fogSpots[i * 2 + 1] - camY, 48, 48, FogPieces + i % 3 * FogRoom, 0);
     }
-    for (uint8_t m = 0, n = fxPeek(storyMissions); m < n; m++) {
-      if (!isWon(m) && !isOpen(m)) continue;
+    for (uint8_t m = 0, n = cardPeek(storyMissions); m < n; m++) {
+      if (!isShown(m)) continue;
       int x = spotX(m), y = spotY(m);
       if (x + 25 > clipX0 && x - 24 < clipX1 && y + 12 > clipY0 && y - 25 < clipY1) drawMark(m);
     }
@@ -80,13 +82,13 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
     for (uint8_t side = 0; side < 2; side++)
       if (story.faces[side] != 255) drawCells(side * 80, FaceTop, 48, 48, FacePieces + (story.faces[side] * 2 + side) * FaceRoom, side == story.speaker ? 0 : DrawDone);
     if (!card) {   // the name on the speaker's side
-      drawCard({ 4, SceneTop, 120, 44, 0, 0 });
-      printTitle(fxPeek(TextBase + story.box - 1) ? 116 - titleWidth(story.box) : 10, SceneTop + 4, story.box);
+      drawCard(4, SceneTop, 120, 44);
+      printTitle(boxByte() ? 116 - titleWidth(story.box) : 10, SceneTop + 4, story.box);
     }
     storyLetters(card ? CardTop : SceneTop + 12, 0, story.typed);
   } else if (!card && story.shown < 16 && clipY1 > NameTop - 14) {
     AWText name = missionText(story.shown, MisName);
-    drawCard({ 4, NameTop, 120, 26, 0, 0 });
+    drawCard(4, NameTop, 120, 26);
     printTitle(10, NameTop + 4, name);
     printAt(10, NameTop + 15, story.box ? AWText(name + textLength(name) + 1) : isWon(story.shown) ? TX(LOCA_replay) : TX(LOCA_select));   // under a card: the goal, it comes right after the name
     if (isWon(story.shown)) drawCells(99, NameTop - 14, 32, 32, BadgePieces, 0);
@@ -111,7 +113,7 @@ static __attribute__((noinline)) void drawStory() {
     return;
   }
   if (story.speaker == 3) {   // the roll: a row every 4 pictures
-    int end = 123 + fxPeek(TextBase + story.box - 1) * 2;
+    int end = 123 + boxByte() * 2;
     if (!(story.open & 3) && story.open >> 2 <= end && story.open) { gfx_scroll(0, HEIGHT, 0, -1); storyRedraw(0, HEIGHT - 1, WIDTH, HEIGHT); }
     return;
   }
@@ -123,8 +125,7 @@ static __attribute__((noinline)) void drawStory() {
     story.drawn = story.typed;
     if (story.full) {   // the arrow blinks
       printGray = pictureCount & 16 ? (card ? White : Green) : card ? Black : White;
-      printX = 115; printY = 121;
-      printChar('&');
+      printCharAt(115, 121, '&');
       printGray = Black;
     }
     return;
@@ -142,10 +143,10 @@ static __attribute__((noinline)) void drawStory() {
     if (dx) storyRedraw(dx > 0 ? 0 : WIDTH + dx, 0, dx > 0 ? dx : WIDTH, HEIGHT);
   } else if (!story.box) {   // a flag or a ring per picture
     uint8_t m = pictureCount & 15;
-    if (m < fxPeek(storyMissions) && (isWon(m) || isOpen(m))) redrawMark(m);
+    if (m < cardPeek(storyMissions) && isShown(m)) redrawMark(m);
     fogTime++;
     if (!isWon(FogMission))
-      for (uint8_t i = 0; i < 6; i++)   // a cloud that takes its next step
+      for (int i = 0; i < 6; i++)   // a cloud that takes its next step
         if (!(uint8_t(fogTime + i * 85) & 31)) { int16_t x = 300 + fogSpots[i * 2] - camX, y = fogSpots[i * 2 + 1] - camY; storyRedraw(x, y, x + 51, y + 48); }
   }
 }
@@ -172,7 +173,7 @@ static void playScene(AWText at) {
   story.chosen = story.shown = 255;
   while (true) {
     seekText(at);
-    uint8_t step = FX::readPendingUInt8(), arg = FX::readEnd();
+    uint8_t step = cardByte(), arg = cardByte();
     if (!step) break;
     if (step & 0x40) { storyCamera(arg, true); at += 2; continue; }
     uint8_t side = step & 3;
@@ -201,10 +202,10 @@ skip:
   story.speaker = 255;
 }
 // The continent until START on an open or won mission (returns it) or QUIT (-1).
-static int8_t storyMap() {
+static int storyMap() {
   storyBegin();
   story.speaker = 255;
-  uint8_t count = fxPeek(storyMissions);
+  uint8_t count = cardPeek(storyMissions);
   story.open = story.wave = story.box = 0;
   story.chosen = 255;
   for (uint8_t m = 0; m < count; m++) {
@@ -215,13 +216,13 @@ static int8_t storyMap() {
   }
   if (story.chosen > 15) story.chosen = 0;
   storyCamera(story.chosen, true);
-  playTheme(fxPeek(missionThemes + 1 + story.chosen));   // the chapter of the first open mission
+  playTheme(cardPeek(missionThemes + 1 + story.chosen));   // the chapter of the first open mission
   while (true) {
     drawScene();
     nextPicture();
     if (++story.wave >= 48) story.wave = 0;
     uint8_t b = buttonsNow;
-    for (uint8_t i = !(b & A_BUTTON); i < 2; i++) {
+    for (int i = !(b & A_BUTTON); i < 2; i++) {
       if (b & LEFT_BUTTON && story.camX) story.camX--;
       if (b & RIGHT_BUTTON && story.camX < 192) story.camX++;
       if (b & UP_BUTTON && story.camY > 1) story.camY -= 2;
@@ -231,14 +232,14 @@ static int8_t storyMap() {
     story.chosen = 255;
     if (!(b & DPad))
       for (uint8_t m = 0; m < count; m++) {
-        if (!isWon(m) && !isOpen(m)) continue;
+        if (!isShown(m)) continue;
         int x = missionByte(m, MisX) * 2 - story.camX * 2 - 64, y = missionByte(m, MisY) - story.camY - 60;
         uint16_t d = (x < 0 ? -x : x) + (y < 0 ? -y : y);
         if (d < best) { best = d; story.chosen = m; }
       }
     if (story.chosen < 16) storyCamera(story.chosen, false);
     if (confirmed()) {
-      static const AWText options[] PROGMEM = { TX(LOCA_start), TX(LOCA_quitToMenu), TX(LOCA_back) };
+      static const AWText options[] = { TX(LOCA_start), TX(LOCA_quitToMenu), TX(LOCA_back) };
       bool noOne = story.chosen > 15;
       story.box = 1;
       drawAll = true;
@@ -265,7 +266,7 @@ static int storyScreens(bool back) {
     storyCamera(0, true);
     playScene(missionText(0, MisBefore));
   }
-  int8_t m = storyMap();
+  int m = storyMap();
   if (m < 0) return 255;
   if (m) playScene(missionText(m, MisBefore));
   return StoryMission + m;

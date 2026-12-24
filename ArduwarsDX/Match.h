@@ -2,24 +2,15 @@
 // The state of a running match, in one compact block.
 // Everything that never changes during a match (terrain, building places and kinds) comes from the SD card.
 
-struct AWFlags {
-  uint8_t textWhite : 1;     // the title screens print white on black
-  uint8_t arrowOn : 1;       // draw the arrow
-  uint8_t mapChanged : 1;    // set when units or owners change: the draw list is made again
-  uint8_t cursorShown : 1;   // false while a walk or a box shows
-  uint8_t aiTurn : 1;        // the AI plays the side whose turn it is
-  uint8_t rangeOn : 1;       // draw the range
-  uint8_t walking : 1;
-  uint8_t unloading : 1;     // the selected unit gets out of a carrier: one tile, then it waits
-} awFlags;
-#define textWhite awFlags.textWhite
-#define arrowOn awFlags.arrowOn
-#define mapChanged awFlags.mapChanged
-#define cursorShown awFlags.cursorShown
-#define aiTurn awFlags.aiTurn
-#define rangeOn awFlags.rangeOn
-#define walking awFlags.walking
-#define unloading awFlags.unloading
+// Switches. A byte each: a bit in a shared byte costs more program than it saves in RAM on this chip.
+bool textWhite;     // the title screens print white on black
+bool arrowOn;       // draw the arrow
+bool mapChanged;    // set when units or owners change: the draw list is made again
+bool cursorShown;   // false while a walk or a box shows
+bool aiTurn;        // the AI plays the side whose turn it is
+bool rangeOn;       // draw the range
+bool walking;
+bool unloading;     // the selected unit gets out of a carrier: one tile, then it waits
 uint8_t selSide;   // the selected unit's side
 uint8_t printX;    // where the next letter goes
 
@@ -39,24 +30,34 @@ constexpr uint8_t FirstPlane = 10, FirstShip = 14, KindCount = 19;
 constexpr uint8_t Assist = 4, Airlift = 13, Lander = 16, Bulwark = 18;
 static_assert(KindCount <= 24, "the attack table has 24 bits, the draw list 5 kind bits");
 
-// 4 bytes per unit. A bitfield never crosses a byte here, see the comment in the old DataClasses.h.
+// 8 bytes per unit, so that unit i is a shift away and every field a plain load. The card has them packed in 4 bytes, the save in 3 (unpack).
 // Room for 24 kinds: a 20th and more go into unitMove, unitPrice, unitSight, unitStats and attackTable (Rules.h),
 // the art tools (unit sheets in groups of 8), tools/mapconv.py and the Map Builder. Planes and ships move up then:
 // check the kind numbers in Airlift and in Battle.h's idle step.
 struct AWUnit {
-  uint8_t c : 5;          // grid column
-  uint8_t moved : 1;
-  uint8_t fortified : 1;
-  uint8_t seen : 1;       // an enemy unit the AI has seen this turn
-  uint8_t r : 5;          // grid row
-  uint8_t high : 1;       // on a mountain or a building: sees 1 farther (setHigh in Rules.h)
-  uint8_t facing : 2;     // 0 front-right, 1 front-left, 2 back-left, 3 back-right: the step order of pathDir
+  uint8_t c, r;           // grid column and row
   uint8_t type;           // the unit kind
   uint8_t health;
+  uint8_t facing;         // 0 front-right, 1 front-left, 2 back-left, 3 back-right: the step order of pathDir
+  uint8_t moved, fortified;
+  uint8_t seen : 1;       // an enemy unit the AI has seen this turn
+  uint8_t high : 1;       // on a mountain or a building: sees 1 farther (setHigh in Rules.h)
   uint8_t kind() const { return type; }
 };
+// a: column 5 bits, moved, fortified, seen. b: row 5 bits, high, facing 2 bits.
+static __attribute__((noinline)) void unpack(AWUnit &u, int a, int b, int type, int health) {
+  u.c = a & 31;
+  u.moved = a >> 5 & 1;
+  u.fortified = a >> 6 & 1;
+  u.seen = a >> 7;
+  u.r = b & 31;
+  u.high = b >> 5 & 1;
+  u.facing = b >> 6;
+  u.type = type;
+  u.health = health;
+}
 
-// 1 byte per building. Building i is building i of the map on the FX chip.
+// 1 byte per building. Building i is building i of the map on the SD card.
 // Building kinds (map order): 0 HQ, 1 City, 2 Workshop, 3 Airport, 4 Shipyard, 5 Lab. The shops are 2-4.
 constexpr uint8_t Lab = 5;
 static bool isShop(uint8_t kind) { return uint8_t(kind - 2) < 3; }

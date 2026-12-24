@@ -13,7 +13,7 @@ def sprites(cells, color, ART, head):
     # the figures: army, kind, 4 idle steps, facing right (the game mirrors them). The ships: army, kind, 4 steps, large. The plates: army, health 0-10, 0-7 shields
     def painted(*a): keep = color.paint; color.paint = lambda im, c, water=(): im; cells(*a); color.paint = keep   # cells() paints: these are painted
     def sheet(name, f, w, h): im = S('battle-' + f); painted(name, im, [(x, y, x + w, y + h) for y in range(0, im.height, h) for x in range(0, im.width, w)], 'Battle')
-    sheet('Fighter', 'units', 48, 48); sheet('Ship', 'ships', 64, 96); sheet('Effect', 'fx', 32, 32); sheet('Boom', 'boom', 48, 48); sheet('Plate', 'plates', 64, 21)
+    sheet('Fighter', 'units', 48, 48); sheet('Ship', 'ships', 64, 96); sheet('Effect', 'fx', 32, 32); sheet('Boom', 'boom', 48, 48); sheet('Plate', 'plates', 64, 25)
     heads = color.paintIn('Menu', G(ART, 'menus/headings_80x16.png'), (0, 3, 1, 9)); painted('Head', heads, [(0, y, 80, y + 16) for y in range(48, 96, 16)], 'Menu')   # VICTORY, DEFEAT, DRAW
     dust = titles()[6]; _, y0, _, y1 = dust.getbbox()   # the dust in front drifts: the game draws it over the picture
     painted('Dust', dust, [(x, y0, x + 64, y1) for x in range(0, 320, 64)], 'Title')
@@ -34,7 +34,7 @@ def strips(at, const, color, ART):
     add('MenuStrip', menus); const('MenuSlides', len(steps))
     for name, f, s in (('TilesStrip', 'tiles', 'Tiles'), ('PickerStrip', 'picker', 'Picker')): im = S(f); add(name, screen(Image.frombytes('L', im.size, bytes(color.Index[s][p[:3]] for p in im.getdata()))))   # finished screens of 16 blocks
     backs = S('battle-backs')
-    def ground(i): out = Image.new('RGBA', (64, 128), color.rgb(color.Sets['Battle'][0]) + (255,)); out.paste(backs.crop((i * 64, 0, i * 64 + 64, 107)), (0, 21)); return out   # under the plate
+    def ground(i): b = backs.crop((i * 64, 0, i * 64 + 64, 107)); out = b.crop((0, 0, 64, 1)).resize((64, 128)); out.paste(b, (0, 21)); return out   # its top row goes on behind the plate
     add('BacksStrip', b''.join(screen(index(ground(i), 'Battle')) for i in range(14)))
     L = [(index(im), im.getchannel('A')) for im in titles()[:6]]
     every = bytearray()

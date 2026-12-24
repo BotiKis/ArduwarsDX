@@ -2,15 +2,13 @@
 // 128x128, 16 colors, 50 pictures a second at most. Maps, pictures and texts lie on the SD card in AWDATA.BIN
 // (tools/dxcard.py makes it, card.h says where everything is). The program holds only code and small tables.
 // Not final: the pictures, their colors and the layout of the start screen, the menus and the battle.
+// noinline in the code: a function that is smaller shared than copied into its callers, each one measured (inline.py in the workspace's spikes/lean).
 // Compiler settings that make the code smaller, for everything below. Together about 500 bytes less than with the first two alone.
 #pragma GCC optimize ("no-move-loop-invariants", "no-tree-loop-im", "no-caller-saves", "no-tree-loop-optimize", "no-ssa-phiopt", "no-guess-branch-probability")
 #include "Device.h"
 #include "Match.h"
 #include "MapView.h"
-#pragma GCC push_options   // the mixer runs 1,000 times a second: it stays fast
-#pragma GCC optimize ("move-loop-invariants", "tree-loop-im")
 #include "Music.h"
-#pragma GCC pop_options
 #include "Text.h"
 #include "Rules.h"
 #include "Turn.h"
@@ -20,14 +18,18 @@
 #include "SimTest.h"
 
 void setup() {
+#ifdef CHSIM
   chgame.boot();
   dbg::begin("AWDX 0.3");
-#ifdef CHSIM
   dbg::hook = testCommand;
-#endif
   gfx_begin(GFX_DIV2, GFX_12BPP);
+#else
+  chipBegin();
+#endif
   scene = AWScene::Black;   // enter() brings the colors
+#ifdef CHSIM
   chgame.setFrameRate(PicturesPerSecond);
+#endif
   soundBegin();
   cursorShown = true;
 }
@@ -65,3 +67,6 @@ void loop() {
   match.day = 0;   // a finished or given up match: no CONTINUE
   saveMatch();
 }
+#ifndef CHSIM
+#include "order.h"   // where the functions lie in the program, about 900 bytes (tools/order.py)
+#endif

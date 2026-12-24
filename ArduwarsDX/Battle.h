@@ -1,12 +1,12 @@
 #pragma once
 // The battle scene: the FX scene (see Battle.h there) on 128 rows, stand-in pictures and layout. The attacker stands in the left half, the defender in
-// the right half, each on the background of its own tile. On top of each half a plate in the army's color: name, health as bar and number, a shield per point of cover.
+// the right half, each on the background of its own tile. On top of each half a metal card in the army's color: name, health as bar and number, a shield with the points of cover.
 // One figure per 3 or so health points. The attacker fires, the shot flies across, the defender's health counts down and its figures
 // blow up one by one. Then the counterattack, then back. The rules are decided in fight() (Turn.h) before the scene plays.
 // Only the rows that change are drawn again. The backgrounds come straight from the card (8 blocks a half), the figures through the cache.
 constexpr uint8_t ShotFrame = 2, SparkFrame = 3, NoFx = 255;
 const int8_t figureXY[3][2] = { { 15, 40 }, { -4, 56 }, { 14, 73 } };   // in the left half, back to front, on the ground. n figures use the last n. Planes fly AirUp rows higher
-constexpr uint8_t FightTop = 24, FightBottom = 122, PlateH = 21, ShotY = 62, AirUp = 16, PressY = 119, NameBottom = 10;   // the rows of the figures, the plate with its shields, the shot, PRESS B
+constexpr uint8_t FightTop = 26, FightBottom = 122, PlateH = 25, ShotY = 62, AirUp = 16, PressY = 119, NameBottom = 13;   // the rows of the figures, the plate with its shields, the shot, PRESS B
 
 static __attribute__((noinline)) uint8_t figures(uint8_t health) { return uint8_t(health * 3 + 9) / 10; }   // 10-7: 3, 6-4: 2, 3-1: 1
 
@@ -17,7 +17,7 @@ static void setFighter(uint8_t h, uint8_t side, const AWUnit &u) {
   f.health = u.health;
   f.dx = 0;
   uint8_t b = buildingAt(u.c, u.r);
-  uint8_t sort = f.kind - FirstPlane;   // 0-3 a plane, 4-7 a ship
+  unsigned sort = f.kind - FirstPlane;   // 0-3 a plane, 4-7 a ship
   bool plane = sort < 4;
   f.back = plane ? 13 : sort < 8 ? 3 : b == 255 ? terrainAt(u.c, u.r) : bldKind == 0 && ownerOf(b) == 2 ? 12 : 7 + (bldKind == Lab ? 1 : bldKind);   // ships always at sea, a lab fights on the city's
   f.shields = plane ? 0 : coverAt(u.c, u.r) + (u.fortified ? FortifyBonus : 0);
@@ -44,8 +44,8 @@ static void battleRows(int y0, int y1, uint8_t halves) {
     // Ship, battleship and lander: one large ship whose rear the screen's edge cuts off. Every third of its health lost is an explosion on it.
     // The figure lost last blows up in its place: it is the slot before the first figure left.
     int boom = boomStep(h);
-    uint8_t ship = f.kind - FirstShip;
-    if (ship < 3 && (first < 3 || boom > 1)) inHalf(h, f.dx - 2, FightTop, 64, 96, ShipPieces + ((f.side * 3 + ship) * 4 + (step & 3)) * ShipRoom);
+    unsigned ship = f.kind - FirstShip;
+    if (ship < 3 && (first < 3 || boom > 1)) inHalf(h, f.dx - 2, 24, 64, 96, ShipPieces + ((f.side * 3 + ship) * 4 + (step & 3)) * ShipRoom);
     for (int i = first - (boom > 0); i < 3; i++) {
       int x = figureXY[i][0] + f.dx, y = figureXY[i][1];
       if (f.back == 13) y -= AirUp;
@@ -55,9 +55,9 @@ static void battleRows(int y0, int y1, uint8_t halves) {
     }
     if (clipY0 < PlateH) {
       drawCells(x0, 0, 64, PlateH, PlatePieces + ((f.side * 11 + f.health) * 8 + f.shields) * PlateRoom, 0);
-      fillRect(x0 + 3 + f.health * 4, 10, (arena.was[h] - f.health) * 4, 4, 7);   // the health lost in this fight, in yellow
+      for (int i = f.health; i < arena.was[h]; i++) fillRect(x0 + 6 + i * 4, 14, 3, 4, 7);   // the health lost in this fight, in yellow
       textWhite = true;
-      if (!(halves & 4)) printAt(x0 + 3, 1, sideName(f.side, TX(LOCA_player1), TX(LOCA_player2)));
+      if (!(halves & 4)) printAt(x0 + 6, 4, sideName(f.side, TX(LOCA_player1), TX(LOCA_player2)));
     }
     textWhite = false;
   }

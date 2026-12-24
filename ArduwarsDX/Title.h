@@ -8,7 +8,7 @@ enum : uint8_t { HeadVictory, HeadDefeat, HeadDraw };
 
 // The end of a match: both sides face each other, the winner on green, bars show the share of units and buildings.
 static void resultBox() {
-  drawCard({ 4, ResultTop + 10, 120, 52, 0, 0 });
+  drawCard(4, ResultTop + 10, 120, 52);
   uint8_t n[2][2] = { { match.unitCount[0], match.unitCount[1] }, { 0, 0 } };
   for (int i = 0; i < buildingCount; i++) { uint8_t o = ownerOf(i); if (o) n[1][o - 1]++; }
   printGray = Pine;
@@ -23,7 +23,7 @@ static void resultBox() {
     fillRect(12 + a, y + 9, 104 - a, 3, winner == 2 ? Green : Blue);
     fillRect(11 + a, y + 9, 2, 3, White);
   }
-  for (uint8_t side = 0; side < 2; side++) {
+  for (int side = 0; side < 2; side++) {
     AWText name = sideName(side, TX(LOCA_p1), TX(LOCA_p2));
     if (name == TX(LOCA_enemy)) name = TX(LOCA_ai);
     int w = titleWidth(name) + 9, x = side ? 118 - w : 10;
@@ -71,7 +71,7 @@ static __attribute__((noinline)) void showScreen(uint32_t n) {
 enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileSound, TileCredits };
 const uint16_t tileWays[] = { 0x4411, 0x2200, 0x1135, 0x1142, 0x0053, 0x0024 };
 const uint8_t wayButtons[] = { UP_BUTTON, DOWN_BUTTON, LEFT_BUTTON, RIGHT_BUTTON };
-static uint8_t tileMenu(uint8_t chosen, bool saved) {   // the chosen tile on B, 255 on A
+static uint8_t tileMenu(int chosen, bool saved) {   // the chosen tile on B, 255 on A
   menuBegin(AWScene::Tiles);
   list.screen = 0;
   while (true) {
@@ -90,12 +90,12 @@ static uint8_t tileMenu(uint8_t chosen, bool saved) {   // the chosen tile on B,
 static uint8_t pickMap() {   // the map, 255 on A
   menuBegin(AWScene::Picker);
   list.screen = 0;
-  uint8_t at = 0, to = 0, held = 0;   // the screen, the one to go to, pictures UP or DOWN is held
+  int at = 0, to = 0, held = 0;   // the screen, the one to go to, pictures UP or DOWN is held
   while (true) {
     showScreen(PickerStrip + at * 16);
     if (backed()) return 255;
     uint32_t place = pickMaps + to / 4 * 3;
-    if (confirmed()) return fxPeek(place);
+    if (confirmed()) return cardPeek(place);
     if (at != to) at = (at + (uint8_t(to - at + PickCount * 4) % (PickCount * 4) < PickCount * 2 ? 1 : PickCount * 4 - 1)) % (PickCount * 4);
     uint8_t b = buttonsNow;
     held = b & (UP_BUTTON | DOWN_BUTTON) ? held + 1 : 0;
@@ -103,8 +103,8 @@ static uint8_t pickMap() {   // the map, 255 on A
       if (held > 15) held -= 5;
       to = (to + (b & DOWN_BUTTON ? 4 : PickCount * 4 - 4)) % (PickCount * 4);
     }
-    if (justPressed(LEFT_BUTTON)) at = to = fxPeek(place + 1) * 4;
-    if (justPressed(RIGHT_BUTTON)) at = to = fxPeek(place + 2) * 4;
+    if (justPressed(LEFT_BUTTON)) at = to = cardPeek(place + 1) * 4;
+    if (justPressed(RIGHT_BUTTON)) at = to = cardPeek(place + 2) * 4;
   }
 }
 
@@ -116,7 +116,7 @@ static __attribute__((noinline)) void glide(int8_t &lean, int8_t target) {
   int8_t d = (target - lean) >> 3;
   lean += d ? d : (target > lean) - (target < lean);
 }
-static void titleRows(int y0, int y1, uint16_t picture, uint16_t drift) {
+static void titleRows(int y0, int y1, uint16_t picture, int drift) {
   gfx_wait();
   setClip(0, y0, WIDTH, y1);
   screenRows(TitleStrip + picture * 16, 0, WIDTH);
@@ -160,7 +160,7 @@ static uint8_t titleScreens(bool back) {
       startScreen();
     }
     bool saved = !back && loadMatch() && match.day;   // a finished match is saved with day 0
-    uint8_t chosen = saved ? TileContinue : TileStory;
+    int chosen = saved ? TileContinue : TileStory;
     while (true) {
       if (!back) {
         playTheme(ThemeMenu);
@@ -174,7 +174,7 @@ static uint8_t titleScreens(bool back) {
       if (chosen > TilePlayer) continue;
       if (saved && showBox(TX(LOCA_giveUpBattle), noYes, 3) != 1) continue;   // a new match takes the save's place
       if (chosen == TileStory) {
-        uint8_t m = storyScreens(back);
+        int m = storyScreens(back);
         back = false;
         if (m != Continue) return m;
         continue;
