@@ -109,6 +109,8 @@ static __attribute__((noinline)) int stepChoice(int chosen, int count) {
   return chosen % count;
 }
 
+static char *copyText(char *p, AWText text);
+#include "Strips.h"
 static void drawScene() {
   sent();   // the last picture is on the wire until here
   if (scene == AWScene::Map) drawMap();
@@ -146,88 +148,74 @@ static void closeCard(const AWCard &c) {
   growView(later);
 }
 
-// A card with a title and a list to pick from. The options are the texts of `list` (a list in flash) whose bit is set in `shown`, bit 0 for
-// the first. `number` goes in front of the first one. B picks: returns the text's place in the list. A: -1, the same as the leaving line
-// (BACK, RETURN, NO), only the orders without RETURN stay.
-constexpr uint8_t CardRow = 13, CardHead = 21;   // a line, and what the title and the edges take
+static void viewAgain() { redrawPart({ camX, camY + MapTop, camX + WIDTH, camY + HEIGHT, 0 }); noClip(); }
+const AWCard WholeView = { 1, MapTop + 7, WIDTH - 2, HEIGHT - MapTop - 14, 0, 0 };
 enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OReturn };   // the orders and their places
 extern const AWText orders[];
-static int8_t pickCard(const AWCard &card, AWText title, const AWText *list, uint8_t shown, uint8_t number) {
-  int8_t chosen = 0;
-  int pick = 0, count = 0;
-  for (int bits = shown; bits; bits >>= 1) count += bits & 1;
+// A list of strips to pick from. The options are the texts of `list` whose bit is set in `shown`, `number` goes in front of the first one.
+// B picks: returns the text's place in the list. A: -1. title 0: none.
+static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0) {
+  AWStrips s = {};
+  uint8_t at[8];
+  if (title) s.title = textPlace(title);
+  for (int i = 0; i < 8; i++) if (shown >> i & 1) {
+    at[s.count] = i;
+    s.add(label(list[i]) + (number && !i ? number * LabelSize : 0));   // N LEFT: a picture for each number
+  }
+  s.x = scene == AWScene::Story && !title ? StoryX : 57;
+  const int y = (scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
+  int8_t pick = -1;
+  openCard(false);
+  cardHit = true;
   while (true) {
     drawScene();
-    if (cardHit || scene >= AWScene::Menu) {
-      cardHit = false;
-      drawCardOf(card);
-      printTitle(card.x + 8, card.y + 5, title);
-      fillRect(card.x + 6, card.y + 16, card.w - 12, 1, Line);
-      int y = card.y + 19, line = chosen;
-      for (int i = 0, bits = shown; bits; i++, bits >>= 1, y += CardRow) {
-        if (!(bits & 1)) { y -= CardRow; continue; }
-        textWhite = !line--;
-        if (textWhite) { pick = i; cardRect(card.x + 3, y, card.w - 6, CardRow, 0x113, Green); }
-        int x = card.x + 7;
-        if (number && !i) { printCharAt(x + 1, y + 3, '^'); printNumber(x + 13, y + 3, number); x = printX; }
-        printAt(x, y + 3, list[i]);
-      }
-      textWhite = false;
-    }
-    if (scene == AWScene::Map) growCard(card, over, 0, 0);   // it is still there: the map leaves it alone
+    if (cardHit && scene == AWScene::Map) viewAgain();
+    cardHit = false;
+    s.draw(y);
+    if (scene == AWScene::Map) over = { 0, MapTop, WIDTH, HEIGHT, 0 };   // the map leaves it alone
     nextPicture();
-    if (confirmed()) break;
-    if ((list != orders || shown >> OReturn) && backed()) { pick = -1; break; }
-    chosen = stepChoice(chosen, count);
-    if (justPressed(UP_BUTTON | DOWN_BUTTON)) cardHit = true;
+    if (confirmed()) { pick = at[s.chosen]; break; }
+    if (backed()) break;
+    const int was = s.chosen;
+    s.chosen = stepChoice(was, s.count);
+    if (s.chosen != was) { cardHit = true; if (scene == AWScene::Story) drawAll = true; }
   }
-  closeCard(card);
+  closeCard(WholeView);
   return pick;
-}
-// A question or a list in the middle of the screen.
-static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0) {
-  int w = max(80, titleWidth(title) + 16), h = CardHead;
-  for (int i = 0, bits = shown; bits; i++, bits >>= 1) if (bits & 1) { h += CardRow; w = max(w, int(textWidth(list[i], 14))); }
-  openCard(false);
-  return pickCard({ (WIDTH - w) / 2, 67 - h / 2, w, h, 0, 0 }, title, list, shown, number);
 }
 // The answers of every question, and the orders (unitMenu).
 const AWText noYes[] = { TX(LOCA_no), TX(LOCA_yes), TX(LOCA_no) };   // noYes + 1: YES, NO (the buy box)
 extern const AWText orders[] = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture), TX(LOCA_unload), TX(LOCA_fortify), TX(LOCA_skipTurn), TX(LOCA_moveOrder), TX(LOCA_return) };
 
-// One line on a card, B or A closes it. unit: it points at the selected unit. On the black screen between two turns the side's soldier stands over it.
-static void dialog(AWText text, bool unit = false) {
-  int w = titleWidth(text) + 16;
-  AWCard card = { (WIDTH - w) / 2, 58, w, 17, 0, 0 };
-  bool black = scene == AWScene::Black;
-  if (black) { card.y = 78; card.tip = 64; card.point = 77; }
-  if (unit) {
-    AWUnit &u = selected();
-    int top = unitY(u) - camY, y = top - planeLift(u.kind()) - 24;
-    bool above = y > MapTop;
-    if (!above) y = top + 31;
-    card.tip = min(max(unitX(u) + 12 - camX, 12), WIDTH - 13);
-    card.x = min(max(card.tip - w / 2, 2), WIDTH - 2 - w);
-    card.y = min(max(y, MapTop + 2), HEIGHT - 20);
-    card.point = above ? card.y + 17 : card.y - 1;
-  }
-  openCard(unit);
+// One line on a band across the screen, B or A closes it. unit: with the selected unit on it, away from where it stands. A map's goal has nobody.
+static void loadColors(uint32_t at);
+static void newColors(uint8_t n);
+static void band(AWCard card, int film0, int in, int top, int unit) {   // in: the pictures before the 64 that go round. top: a stamp over each (2 blocks)
+  int at = 0;
+  openCard(unit >= 0);
   do {
     drawScene();
-    if (cardHit || black) {
-      cardHit = false;
-      if (black) {
-        drawDisc(64, 52, 18, Green);
-        drawDisc(64, 52, 15, Moss);
-        drawPiece(match.side * KindCount * 16 + (pictureCount >> 3 & 7), 52, 40, 0);
-      }
-      drawCardOf(card);
-      printTitle(card.x + 8, card.y + 5, text);
-    }
-    growCard(card, over, 0, 0);
-    if (fogSweeping) fogSweep(FogPerBox);   // YOUR TURN on the map: the fog is worked out under the box
+    if (scene == AWScene::Map && at < in) viewAgain();
+    if (top) stamp(film0 + at * 9, 0, card.y, 16);
+    film(film0 + at * (top ? 9 : 7) + top, card.y + top * 8, BandH);
+    if (unit >= 0) drawPiece(unit + (pictureCount >> 3 & 7), 7, card.y + 13, 0);
+    if (++at == in + 64) at = in;
+    over = { 0, card.y, WIDTH, card.y + card.h, 0 };
+    if (fogSweeping) fogSweep(FogPerBox);   // YOUR TURN on the map: the fog is worked out under the band
   } while (nextPicture(), !(confirmed() || backed()));
+  if (top) { sent(); loadColors(palettes + uint8_t(scene) * 32); }
   closeCard(card);
+}
+static void dialog(AWText text, bool unit = false) {
+  const int y = !unit ? 39 : unitY(selected()) + 12 - camY > 70 ? MapTop + 8 : HEIGHT - 7 - BandH;
+  band({ 1, y, WIDTH - 2, BandH, 0, 0 }, BandFilm + textPlace(text) + army() * 448, 0, 0, unit ? (selSide * KindCount + selected().kind()) * 16 : -1);
+}
+// A turn begins: the leader slides in, larger than the band. Around it only the map's dark colors show, so the leader brings the others along.
+static void turnBand() {
+  static const uint8_t face[] = { 0, 0, 1, 1, 2, 3, 4, 5, 6 };
+  gfx_wait();
+  newColors(ColorsFace + face[leader()]);
+  band({ 1, 30, WIDTH - 2, 66, 0, 0 }, TurnFilm + leader() * 76 * 9, 12, 2, -1);
 }
 
 // The wipe: black bars close in from the top and the bottom, about 6 rows each per picture (12 pictures, 0.24 s).
@@ -256,13 +244,17 @@ static void wipe(bool in) {
 
 // Another screen: closes to black, then takes the 16 colors of the new one from the card (tools/standin_colors.py, Sets).
 // Every picture goes out in one set of colors, and the last ones in the old set are black: the change is never seen.
+static void loadColors(uint32_t at) {
+  cardSeek(at);
+  cardBytes((uint8_t *)gfx_pal, 32);
+  gfx_setPalette(gfx_pal, 16);
+}
+static void newColors(uint8_t n) { memcpy(gfx_pal, cardBlock(NewColors / 512 + n / 16) + n % 16 * 32, 32); gfx_setPalette(gfx_pal, 16); }
 static __attribute__((noinline)) void enter(AWScene s) {
   if (s == scene) return;
   if (scene != AWScene::Black) wipe(false);
   scene = s;
-  cardSeek(palettes + uint8_t(s) * 32);
-  cardBytes((uint8_t *)gfx_pal, 32);
-  gfx_setPalette(gfx_pal, 16);
+  loadColors(palettes + uint8_t(s) * 32);
 }
 
 // ---- The turn ----
@@ -506,7 +498,7 @@ static void startTurn() {
     fogSweepStart();
     refreshMap();   // the units stand ready again, the top bar shows the new day and money
   }
-  dialog(hotSeat ? (side ? TX(LOCA_player2) : TX(LOCA_player1)) : aiTurn ? TX(LOCA_enemyTurn) : TX(LOCA_yourTurn));
+  turnBand();
   randomState += pictureCount;   // the damage roll depends on when B was pressed
   if (onMap) return;
   computeFog();
@@ -759,32 +751,8 @@ static bool unloadFrom(uint8_t c, uint8_t r) {
 
 // ---- The orders card ----
 
-static void glideY(int to) {
-  while (camY != to) {
-    mapPicture();
-    glideAxis(camY, to);
-    updateMapView();
-  }
-}
-// The selected unit's orders on a white card that points at it, the map dark around it. The card hangs under the unit, near
-// the lower end of the map it stands over it. The camera makes room first and goes back after. Returns the chosen order, A is RETURN where there is one.
-constexpr uint8_t CardX = 20, CardW = 88;
-static uint8_t orderCard(uint8_t shown) {
-  AWUnit &u = selected();
-  int h = CardHead;
-  for (int bits = shown; bits; bits >>= 1) if (bits & 1) h += CardRow;
-  const int back = camY, unitTop = unitY(u);
-  int to = max(back, unitTop + 32 + h - HEIGHT);
-  bool above = to > (mapW + mapH) * 12 + 48 - HEIGHT;   // as far as the camera goes
-  if (above) to = min(back, unitTop - planeLift(u.kind()) - h - 16);
-  glideY(to);
-  const int y = unitTop - camY + (above ? -planeLift(u.kind()) - h - 7 : 31), tip = unitX(u) + 12 - camX, point = above ? y + h : y - 1;
-  openCard(true);
-  int8_t pick = pickCard({ CardX, y, CardW, h, tip, point }, TX(LOCA_kinds) + u.kind() * 12, orders, shown, 0);
-  if (pick < 0) pick = OReturn;
-  if (pick != OAttack) glideY(back);   // ATTACK: the camera goes to the target
-  return pick;
-}
+#include <math.h>
+#include "Orders.h"
 
 // After the walk (or staying): ATTACK when a target is in reach, CAPTURE for infantry on a building
 // of another owner, UNLOAD for a carrier with units inside, WAIT (FORTIFY for a land unit that stayed
@@ -819,8 +787,8 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
     if (canCancel) shown |= 1 << OReturn;   // takes the move back
     int o = boarding && unloading ? OLoad : orderCard(shown);   // back inside: no box
     if (o == OAttack) {
-      if (chooseTarget()) break;
-      continue;
+      fight(placeTarget);
+      break;
     }
     if (o == OCapture) {
       capture(b);
@@ -878,81 +846,36 @@ static void addUnit(uint8_t side, uint8_t k, uint8_t c, uint8_t r) {
 
 // The side whose turn it is can buy a unit of kind k: the money and room in the army (MaxUnits).
 static bool canPay(uint8_t k) { return unitPrice[k] <= match.money[match.side] && match.unitCount[match.side] < MaxUnits; }
-constexpr uint8_t DialX = 28, DialY = 70, ShopX = 52, ShopY = 37;   // the chosen unit's middle, the card
-constexpr uint8_t Warn = 6;   // "you can not": army 1's dark red. ponytail: a stand-in color, 7 in the color art's set (sources/color-art/colorart.py)
+constexpr uint8_t DialX = 28, DialY = 74;   // the chosen unit's middle, the card
 static AWText kindName(uint8_t k) { return TX(LOCA_kinds) + k * 12; }
-// turn: quarters of a step the dial still has to go.
 static void drawDial(int kind, int chosen, int turn) {
   int count = shopCount(kind);
-  setClip(0, MapTop, ShopX - 6, HEIGHT);   // up to the card's pointer: the card stays while the dial turns
-  drawDisc(-46, DialY, 91, Black);
-  drawDisc(-46, DialY, 90, Pine);
-  drawDisc(-46, DialY, 56, Black);
-  drawDisc(-46, DialY, 55, Moss);
-  for (int units = 0; units < 2; units++) {   // the discs, then the units over them
-    for (int d = -3; d <= 3; d++) {   // round and round
-      int p = d * 4 + turn, far = p < 0 ? -p : p;
-      int y = far <= 4 ? far * 33 / 4 : far * 7 + 5, x = DialX - y * y / (150 - y / 2);   // about a circle
-      if (y > 74) continue;
-      y = p < 0 ? DialY - y : DialY + y;
-      if (units) {
-        int u = shopUnit(kind, (chosen + d + 3 * count) % count);
-        drawPiece((match.side * KindCount + u) * 16, x - 12, y - 12, canPay(u) ? 0 : DrawDone);
-      }
-      else {
-        drawDisc(x, y, 14, Black);
-        drawDisc(x, y, 13, Pine);
-      }
-    }
-    if (units) break;
-    drawDisc(DialX, DialY, 18, Black);
-    drawDisc(DialX, DialY, 17, canPay(shopUnit(kind, chosen)) ? Green : Light);
-    drawDisc(DialX, DialY, 15, Moss);
+  stamp(DialStamp + army() * 12, 0, MapTop, HEIGHT - MapTop);
+  setClip(0, MapTop, WIDTH, HEIGHT);
+  for (int d = -2; d <= 2; d++) {   // round and round
+    int p = d * 4 + turn, far = p < 0 ? -p : p;
+    int y = far * 9, x = DialX - y * y / (150 - y / 2);   // about a circle
+    y = p < 0 ? DialY - y : DialY + y;
+    int u = shopUnit(kind, (chosen + d + 2 * count) % count);
+    if (far) drawPiece((match.side * KindCount + u) * 16, x - 12, y - 12, canPay(u) ? 0 : DrawDone);
   }
   noClip();
 }
-// ask: 0 the unit's card, 1 the question BUY? with YES chosen, 2 with NO.
-static void drawShopCard(int k, int ask) {
-  static const AWText stats[3] = { TX(LOCA_move), TX(LOCA_attackStat), TX(LOCA_armor) };
-  drawCard(ShopX, ShopY, 72, 66, 51, DialY);
-  bool pay = canPay(k), full = match.unitCount[match.side] >= MaxUnits;
-  int y = ShopY + 20;
-  if (ask) {
-    printTitle(ShopX + 7, ShopY + 5, kindName(k));
-    fillRect(ShopX + 6, ShopY + 16, 60, 1, Line);
-    printAt(ShopX + 7, ++y, TX(LOCA_buyAsk));
-    for (int i = 0; i < 2; i++) {
-      textWhite = ask == i + 1;
-      if (textWhite) cardRect(ShopX + 3, ShopY + 34 + i * 14, 66, CardRow, 0x113, Green);
-      printAt(ShopX + 7, ShopY + 37 + i * 14, noYes[i + 1]);
-    }
-    textWhite = false;
-  }
-  else {
-    cardRect(ShopX + 3, ShopY + 3, 66, CardRow, 0x113, pay ? Green : Light);
-    textWhite = textBold = true;
-    printAt(ShopX + 7, ShopY + 6, kindName(k));
-    textWhite = textBold = false;
-    fillRect(ShopX + 6, ShopY + 31, 60, 1, Line);
-    for (int i = 0; i < 3; i++) {
-      int row = ShopY + 35 + i * 10;
-      printGray = Green;
-      printCharAt(ShopX + 7, row, "*#$"[i]);
-      printGray = Black;
-      printAt(ShopX + 18, row, stats[i]);
-      printRight(119, row, i ? unitStat(k, i == 1 ? 0 : 2) : unitMove[k]);
-    }
-    if (full) printGray = Warn;
-    printAt(ShopX + 7, y, full ? TX(LOCA_armyFull) : TX(LOCA_price));
-  }
-  if (!pay) printGray = Warn;
-  if (!full) printRight(119, y, unitPrice[k] * 100);
-  printGray = Black;
+static void drawShopStrips(int kind, int chosen, int ask) {   // a picture per unit: its name, price and values. Without the money or room another one
+  const int k = shopUnit(kind, chosen);
+  if (!ask) return stamp(ShopStamp + (((k * 2 + army()) * 3 + (match.unitCount[match.side] >= MaxUnits ? 2 : !canPay(k))) * 64 + tick()) * 5, 32, 50, 49);
+  AWStrips s = {};
+  s.title = BuyStamp + k * 2;
+  for (int i = 0; i < 2; i++) s.add(LabelStamp + army() * LabelLook + BuyLabel + i * LabelSize);
+  s.chosen = ask - 1;
+  s.x = 49;
+  s.draw(49);
 }
+static void shopAgain(int x, int y0, int y1) { redrawPart({ camX + x, camY + y0, camX + WIDTH, camY + y1, 0 }); noClip(); }
 static void shop(uint8_t kind) {
-  static const AWText titles[3] = { TX(LOCA_workshop), TX(LOCA_airport), TX(LOCA_shipyard) };
   int count = shopCount(kind), step = 255, turn = 0, ask = 0;
-  bool dial = false, card = false;   // to draw
+  int names = 0;   // so many of the names next to the wheel still need a clean map, one in a picture
+  bool dirtyDial = false, asked = false;   // to draw
   int8_t chosen = 0;
   drawAll = true;
   openCard(false);
@@ -960,43 +883,50 @@ static void shop(uint8_t kind) {
     drawMap();
     int k = shopUnit(kind, chosen);
     bool pay = canPay(k);
-    if (cardHit) {   // the map was drawn under it
-      dial = card = true;
-      AWText title = titles[kind - 2];
-      int w = titleWidth(title) + 14;
-      drawCard(124 - w, 14, w, 13);
-      printTitle(131 - w, 17, title);
+    if (cardHit) {   // all of it, on a clean map
+      dirtyDial = true;
+      names = 0;
+      viewAgain();
+      stamp(ShopTitle + (kind - 2) * 2, 32, 16, 12);
     }
-    if (dial) { drawDial(kind, chosen, turn); step = 255; }
-    if (card) drawShopCard(k, ask);
-    if (pay && !turn && step != (pictureCount >> 3 & 7)) {   // the chosen unit moves
-      step = pictureCount >> 3 & 7;
-      drawDisc(DialX, DialY, 15, Moss);
-      drawPiece((match.side * KindCount + k) * 16 + step, DialX - 12, DialY - 12, 0);
+    if (asked) shopAgain(44, 48, 106);   // only what changed gets a clean map: all of it takes 3 pictures' time
+    if (names) { names--; shopAgain(36, names ? 32 : 106, names ? 44 : 118); dirtyDial = true; }
+    asked = cardHit = false;   // the map under it hits it
+    if (dirtyDial) {
+      drawDial(kind, chosen, turn);
+      step = 255;
+      if (!ask) for (int i = 0; i < 2 - names; i++) stamp(NearStamp + shopUnit(kind, (chosen + (i ? 1 : count - 1)) % count) * 2, 32, i ? 106 : 32, 12);
     }
-    dial = turn;
-    card = cardHit = false;
+    drawShopStrips(kind, chosen, ask);
+    if (step != (pay && !turn ? pictureCount >> 3 & 7 : 0)) {   // the chosen unit moves
+      step = pay && !turn ? pictureCount >> 3 & 7 : 0;
+      drawDisc(DialX, DialY, 15, Light);
+      if (!turn) drawPiece((match.side * KindCount + k) * 16 + step, DialX - 12, DialY - 12, pay ? 0 : DrawDone);
+      else { setClip(DialX - 14, DialY - 13, DialX + 15, DialY + 14); drawPiece((match.side * KindCount + k) * 16, DialX - 12, DialY - 12 + turn * 9, pay ? 0 : DrawDone); noClip(); }
+    }
+    dirtyDial = turn;
     if (turn) turn += turn < 0 ? 1 : -1;
     over = { 0, MapTop, WIDTH, HEIGHT, 0 };
     nextPicture();
     if (backed()) {
       if (!ask) break;
       ask = 0;
-      card = true;
+      asked = true;
+      names = 2;
     }
     else if (pay && confirmed()) {
       if (ask == 1) { addUnit(match.side, k, cursorC, cursorR); break; }
       ask = !ask;   // BUY? YES, NO: YES is the default (user, 2026-12-01)
-      card = true;
+      asked = true;
+      names = 2;
     }
     else if (justPressed(UP_BUTTON | DOWN_BUTTON)) {
-      if (ask) ask = 3 - ask;
+      if (ask) { ask = 3 - ask; asked = dirtyDial = true; }
       else {
         chosen = stepChoice(chosen, count);
         turn = justPressed(DOWN_BUTTON) ? 3 : -3;
-        dial = true;
+        names = 2;
       }
-      card = true;
     }
   }
   spot = 0;
@@ -1074,7 +1004,7 @@ static void startMatch(uint8_t map) {
 static void endTurnMenu() {
   static const AWText options[] = { TX(LOCA_unitsLeft), TX(LOCA_endTurn), TX(LOCA_back), TX(LOCA_giveUp) };
   uint8_t ready = readyUnits(match.side);
-  int8_t chosen = showBox(TX(LOCA_command), options, ready ? 15 : 14, ready);   // BACK (2) and A (-1) close it
+  int8_t chosen = showBox(0, options, ready ? 15 : 14, ready);   // BACK (2) and A (-1) close it
   if (chosen == 1) endTurn();
   if (chosen == 3 && showBox(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle), noYes, 3) == 1) winner = Quit;
   if (chosen == 0) {   // N LEFT shows only while a unit can still act: the first of them

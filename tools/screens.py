@@ -44,14 +44,6 @@ def strips(at, const, color, ART):
     index = lambda im, s='Title': Image.frombytes('L', im.size, bytes(color.Index[s][p[:3]] if p[3] >= 128 else 0 for p in im.getdata()))
     out = bytearray()
     def add(name, data): const(name, at + len(out) // 512); out.extend(data + bytes(-len(data) % 512))
-    # Mira slides in: a whole screen per step, the last one first. For VICTORY and DRAW, then DEFEAT. Stand-ins in tools/standin/, already in the menus' colors
-    steps = [88]
-    while steps[-1]: steps.append(steps[-1] * 3 // 4)
-    menus = bytearray()
-    for back, who, x, y in (('land', 'mira-salute', 4, -8), ('land-dusk', 'mira-sad', 4, -8)):
-        for s in reversed(steps): im = S(back); pin = S(who); im.paste(pin, (x - s, y), pin); menus += screen(index(im, 'Menu'))
-    add('MenuStrip', menus); const('MenuSlides', len(steps))
-    for name, f, s in (('TilesStrip', 'tiles', 'Tiles'), ('PickerStrip', 'picker', 'Picker')): im = S(f); add(name, screen(Image.frombytes('L', im.size, bytes(color.Index[s][p[:3]] for p in im.getdata()))))   # finished screens of 16 blocks
     backs = S('battle-backs')
     def ground(i): b = backs.crop((i * 64, 0, i * 64 + 64, 107)); out = b.crop((0, 0, 64, 1)).resize((64, 128)); out.paste(b, (0, 21)); return out   # its top row goes on behind the plate
     add('BacksStrip', b''.join(screen(index(ground(i), 'Battle')) for i in range(14)) + b''.join(screen(index(ground(i).transpose(0), 'Battle')) for i in range(14)))   # then mirrored, for the right half

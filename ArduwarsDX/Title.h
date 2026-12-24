@@ -3,53 +3,36 @@
 // B confirms, A goes back.
 
 // The menu, the map picker and the results: finished screens on the card (spikes/menu/bake.py), 8 rows a block. Only the results draw a box on theirs.
-constexpr uint8_t ResultTop = 64;   // the heading sits on the edge of their box
+constexpr uint8_t ResultTop = 60;   // the heading sits on the edge of their box
 enum : uint8_t { HeadVictory, HeadDefeat, HeadDraw };
 
-// The end of a match: both sides face each other, the winner on green, bars show the share of units and buildings.
-static void resultBox() {
-  drawCard(4, ResultTop + 10, 120, 52);
-  uint8_t n[2][2] = { { match.unitCount[0], match.unitCount[1] }, { 0, 0 } };
-  for (int i = 0; i < buildingCount; i++) { uint8_t o = ownerOf(i); if (o) n[1][o - 1]++; }
-  printGray = Pine;
-  printAt(49, 84, TX(LOCA_day));
-  printNumber(printX, 84, match.day);
-  printGray = Black;
+// The end of a match: VICTORY on a white strip across, under it the share of units and buildings, the bars in the armies' colors.
+static void resultBox() {   // the words and the strip are in the picture: here come the numbers and the bars
+  int n[2][2] = { { match.unitCount[0], match.unitCount[1] }, { 0, 0 } };
+  for (int i = 0; i < buildingCount; i++) { int o = ownerOf(i); if (o) n[1][o - 1]++; }
+  film(ResultFilm + (winner - 1 + (match.aiSide == NoAI ? 0 : 3)) * 27 + ((match.day > 9) + (match.day > 99)) * 9, 60, 68);
+  printRight(WIDTH - 4, 70, match.day);
+  textBold = textWhite = true;
   for (int j = 0; j < 2; j++) {
-    AWText text = j ? TX(LOCA_buildings) : TX(LOCA_units);
-    int y = 97 + 14 * j, sum = n[j][0] + n[j][1], a = sum ? 104 * n[j][0] / sum : 52;
-    printAt(64 - textWidth(text, 0) / 2, y, text);
-    fillRect(12, y + 9, a, 3, winner == 1 ? Green : Blue);
-    fillRect(12 + a, y + 9, 104 - a, 3, winner == 2 ? Green : Blue);
-    fillRect(11 + a, y + 9, 2, 3, White);
+    const int y = 97 + 14 * j, sum = n[j][0] + n[j][1], k = 5 + (sum ? 118 * n[j][0] / sum : 59);
+    printNumber(5, y, n[j][0]);
+    printRight(WIDTH - 4, y, n[j][1]);
+    fillRect(5, y + 9, max(k - 6, 0), 3, 14);
+    fillRect(k + 1, y + 9, max(122 - k, 0), 3, 15);
   }
-  for (int side = 0; side < 2; side++) {
-    AWText name = sideName(side, TX(LOCA_p1), TX(LOCA_p2));
-    if (name == TX(LOCA_enemy)) name = TX(LOCA_ai);
-    int w = titleWidth(name) + 9, x = side ? 118 - w : 10;
-    textWhite = winner == side + 1;
-    textBold = true;
-    if (textWhite) cardRect(x, 81, w, CardRow, 0x113, Green);
-    printAt(textWhite ? x + 5 : side ? x + 8 : 12, 84, name);
-    textWhite = false;
-    for (uint8_t j = 0; j < 2; j++) if (side) printRight(117, 97 + 14 * j, n[j][1]); else printNumber(12, 97 + 14 * j, n[j][0]);
-    textBold = false;
-  }
+  textBold = textWhite = false;
 }
 static __attribute__((noinline)) void menuRows(int y0, int y1, int x1 = WIDTH) {   // x1: up to this column, without the box
   gfx_wait();
   setClip(0, y0, x1, y1);
   if (clipY0 < clipY1) {
     screenRows(list.screen + list.pin * 16, 0, WIDTH);   // the results: a screen per step of Mira's slide
-    if (scene == AWScene::Menu && x1 == WIDTH) {
-      resultBox();
-      drawCells(24, ResultTop, 80, 16, HeadPieces + list.heading * HeadRoom, 0);
-    }
+    if (scene == AWScene::Menu && x1 == WIDTH) resultBox();
   }
   noClip();
   none(over);
 }
-static void drawMenu() { AWRect o = over; menuRows(o.y0, some(o) ? o.y1 : o.y0); }   // behind a box: what it covered
+static void drawMenu() { AWRect o = over; menuRows(o.y0, some(o) ? o.y1 : o.y0); }   // behind a list: what it covered
 
 // No map from here on: the whole pool is cache.
 static void menuBegin(AWScene s) {
@@ -67,32 +50,44 @@ static __attribute__((noinline)) void showScreen(uint32_t n) {
   nextPicture();
 }
 
-// The picture tiles: CONTINUE, STORY, VS AI, VS PLAYER, SOUND, CREDITS. Where up, down, left and right lead from each, 4 bits a way.
+// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, SOUND, CREDITS as strips over the chosen one's picture, each with its own colors.
+// Another entry: a black slant runs up or down over the picture, behind it comes the next one. The strips answer at once.
 enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileSound, TileCredits };
-const uint16_t tileWays[] = { 0x4411, 0x2200, 0x1135, 0x1142, 0x0053, 0x0024 };
-const uint8_t wayButtons[] = { UP_BUTTON, DOWN_BUTTON, LEFT_BUTTON, RIGHT_BUTTON };
-static uint8_t tileMenu(int chosen, bool saved) {   // the chosen tile on B, 255 on A
+static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 255 on A
+  // Films: for every entry 64 pictures round and round, 4 it goes with (DOWN), 4 (UP), 5 it comes with (DOWN), 5 (UP). The strips are in them.
   menuBegin(AWScene::Tiles);
-  list.screen = 0;
+  int seen = chosen, colors = -1, at = 0;
+  const int state = (saved + (storyWon & SoundOff ? 2 : 0)) * 6;
   while (true) {
-    showScreen(TilesStrip + (chosen + saved * 6 + (storyWon & SoundOff ? 12 : 0)) * 16);
+    gfx_wait();
+    if (colors != seen) newColors(colors = seen);
+    film(MenuFilm + ((state + seen) * 82 + at) * 16, 0, HEIGHT);
+    none(over);
+    nextPicture();
+    at++;
+    if (at == 68 || at == 72) { at = at == 68 ? 72 : 77; seen = chosen; }
+    else if (at == 64 || at == 77 || at == 82) at = 0;
     if (confirmed()) return chosen;
     if (backed()) return 255;
-    uint16_t ways = tileWays[chosen];
-    for (uint8_t b : wayButtons) {
-      if (justPressed(b)) { chosen = ways & 15; if (!chosen && !saved) chosen = TileStory; break; }
-      ways >>= 4;
-    }
+    if (!justPressed(UP_BUTTON | DOWN_BUTTON)) continue;
+    seen = chosen;   // also in the middle of a change: from the entry that was coming
+    at = justPressed(UP_BUTTON) ? 68 : 64;
+    do chosen = stepChoice(chosen, 6); while (!chosen && !saved);
   }
 }
 
 // The map picker: a dial with all maps, 4 screens from one to the next. Up and down turn it, held it goes on. Left and right: the next category.
-static uint8_t pickMap() {   // the map, 255 on A
+static uint8_t pickMap(bool ai) {   // the map, 255 on A
   menuBegin(AWScene::Picker);
+  newColors(ai ? ColorsPicker : ColorsPickerBlue);
   list.screen = 0;
   int at = 0, to = 0, held = 0;   // the screen, the one to go to, pictures UP or DOWN is held
   while (true) {
-    showScreen(PickerStrip + at * 16);
+    list.screen = DialStrip + at * 16;
+    menuRows(0, 88);
+    film(PickFilm + (at * 64 + tick()) * 3, 88, 24);   // the lines move
+    menuRows(112, HEIGHT);
+    nextPicture();
     if (backed()) return 255;
     uint32_t place = pickMaps + to / 4 * 3;
     if (confirmed()) return cardPeek(place);
@@ -172,14 +167,18 @@ static uint8_t titleScreens(bool back) {
       if (chosen == TileSound) { storyWon ^= SoundOff; if (!saved) match.day = 0; saveMatch(); }
       if (chosen == TileCredits) { playTheme(ThemeScene4); playScene(TX(storyCredits)); }   // the story's credits roll, A held speeds it up, B leaves
       if (chosen > TilePlayer) continue;
-      if (saved && showBox(TX(LOCA_giveUpBattle), noYes, 3) != 1) continue;   // a new match takes the save's place
+      if (saved) {   // asked over the bare picture
+        list.screen = EntryStrip + chosen * 16;
+        menuRows(0, HEIGHT);
+        if (showBox(TX(LOCA_giveUpBattle), noYes, 3) != 1) continue;
+      }   // a new match takes the save's place
       if (chosen == TileStory) {
         int m = storyScreens(back);
         back = false;
         if (m != Continue) return m;
         continue;
       }
-      uint8_t map = pickMap();
+      uint8_t map = pickMap(chosen == TileAI);
       if (map != 255) return map | (chosen == TileAI ? VsAI : 0);
     }
   }
@@ -189,9 +188,10 @@ static uint8_t titleScreens(bool back) {
 static void results() {
   bool hotSeat = match.aiSide == NoAI, won = winner == viewer + 1;
   menuBegin(AWScene::Menu);
-  list.pin = MenuSlides - 1;
+  list.pin = MiraSteps - 1;
   list.heading = winner == 3 ? HeadDraw : hotSeat || won ? HeadVictory : HeadDefeat;
-  list.screen = MenuStrip + (list.heading == HeadDefeat ? MenuSlides * 16 : 0);
+  newColors(list.heading == HeadDefeat ? ColorsLost : ColorsWon);
+  list.screen = MiraStrip + (list.heading == HeadDefeat ? MiraSteps * 16 : 0);
   menuRows(0, HEIGHT);
   while (true) {
 #ifdef CHSIM

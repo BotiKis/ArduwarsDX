@@ -6,8 +6,8 @@
 from PIL import Image
 from mapconv import terrainKind, waterMask, TerrainTiles, RiverIds, FlatSlots, GroundSlots
 from graysprite import shade
-RGB4 = [0x001, 0x778, 0x562, 0x242, 0x864, 0x258, 0x821, 0x326,    # fogged: black, white, grass, leaves, sand, water, army 1, army 2
-        0x667, 0xFFE, 0xAD5, 0x4A3, 0xEC8, 0x5BE, 0xF73, 0x96F]    # road,   white, grass, leaves, sand, water, army 1, army 2
+RGB4 = [0x112, 0x778, 0x562, 0x242, 0x864, 0x258, 0x468, 0x712,    # fogged: black, white, grass, leaves, sand, water, army 1, army 2
+        0x667, 0xFFE, 0xAD5, 0x4A3, 0xEC8, 0x5BE, 0xACE, 0xE33]    # road,   white, grass, leaves, sand, water, army 1, army 2
 RGB = [tuple((v >> s & 15) * 17 for s in (8, 4, 0)) for v in RGB4]
 INDEX = {c: i for i, c in enumerate(RGB)}
 # Each kind of screen has its own 16 colors (user, 2026-12-23), in the order of AWScene (Turn.h). They lie on the card, the game loads
