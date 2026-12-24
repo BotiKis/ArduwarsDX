@@ -41,9 +41,10 @@ LOCA_p2          = string 'P2'
 LOCA_day         = string 'Day '
 LOCA_money       = string 'Cash '
 LOCA_hundreds    = string '00'
-LOCA_attackShort = string 'Atk'
+LOCA_attackStat  = string 'Attack'
 LOCA_move        = string 'Move'
-LOCA_defense     = string 'Def'
+LOCA_armor       = string 'Armor'
+LOCA_armyFull    = string 'Army full'
 LOCA_buyAsk      = string 'Buy?'
 
 // Unit names. Game order: the shop's lists, which print the price next to them (unitPrice in Rules.h). The shop reads a list
@@ -105,9 +106,9 @@ LOCA_giveUpMission = string 'Give up mission?'
 
 // Box titles in the match
 LOCA_command     = string 'Command'
-LOCA_workshop    = string '{shop}Workshop'
-LOCA_airport     = string '{shop}Airport'
-LOCA_shipyard    = string '{shop}Shipyard'
+LOCA_workshop    = string 'Workshop'
+LOCA_airport     = string 'Airport'
+LOCA_shipyard    = string 'Shipyard'
 
 // Arduwars DX: {name} is an icon, one of Icons in tools/boxfont.py.
 // The title of the orders box: the units by their number (Rules.h), 12 bytes each.

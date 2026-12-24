@@ -819,8 +819,8 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
   refreshMap();   // done look, sandbags, a returned or boarded unit
 }
 
-// The shop of an own workshop, airport or shipyard with nobody on it: a dial with the units it sells on the left, the chosen one in the middle
-// with its price and specs on a card. B asks BUY? and buys (the unit waits until the next turn), A closes.
+// The shop of an own workshop, airport or shipyard with nobody on it: a dial with the units it sells on the left, as in the map picker, the chosen
+// one in the middle with its price and specs on a card. B asks BUY? on the same card and buys (the unit waits until the next turn), A closes.
 // Per shop (workshop, airport, shipyard): where its list starts in shopOrder (and the end). shopOrder: the unit kinds in the order the shops list them.
 const uint8_t shopFirstOf[4] = { 0, 11, 15, 19 };
 const uint8_t shopOrder[KindCount] = { 0, 1, Bulwark, 2, 3, 4, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
@@ -841,82 +841,126 @@ static void addUnit(uint8_t side, uint8_t k, uint8_t c, uint8_t r) {
 
 // The side whose turn it is can buy a unit of kind k: the money and room in the army (MaxUnits).
 static bool canPay(uint8_t k) { return unitPrice[k] <= match.money[match.side] && match.unitCount[match.side] < MaxUnits; }
-constexpr uint8_t DialX = 28, DialY = 70;   // the chosen unit's middle
+constexpr uint8_t DialX = 28, DialY = 70, ShopX = 52, ShopY = 37;   // the chosen unit's middle, the card
+constexpr uint8_t Warn = 6;   // "you can not": army 1's dark red. ponytail: a stand-in color, 7 in the color art's set (sources/color-art/colorart.py)
 static AWText kindName(uint8_t k) { return TX(LOCA_kinds) + k * 12; }
-static void drawShop(uint8_t kind, uint8_t chosen) {
-  static const AWText titles[3] = { TX(LOCA_workshop), TX(LOCA_airport), TX(LOCA_shipyard) };
-  uint8_t count = shopCount(kind);
-  setClip(0, MapTop, WIDTH, HEIGHT);
-  drawDisc(-46, DialY, 90, Black);
-  drawDisc(-46, DialY, 89, Pine);
-  drawDisc(-46, DialY, 58, Black);
-  for (int d = -2; d <= 2; d++) {   // the neighbors, round and round
-    if (!d) continue;
-    uint8_t k = shopUnit(kind, (chosen + d + 2 * count) % count);
-    bool near = d == 1 || d == -1, off = !canPay(k);
-    int y = DialY + (near ? d * 37 : d * 57 / 2);
-    drawPiece((match.side * KindCount + k) * 16, near ? 6 : -11, y - 12, off ? DrawDone : 0);
-    if (!near) continue;
-    drawCard(33, y - 7, textWidth(kindName(k), 11), 13);
-    printGray = off ? Light : Black;
-    printAt(39, y - 4, kindName(k));
-    printGray = Black;
+// turn: quarters of a step the dial still has to go.
+static void drawDial(int kind, int chosen, int turn) {
+  int count = shopCount(kind);
+  setClip(0, MapTop, ShopX - 6, HEIGHT);   // up to the card's pointer: the card stays while the dial turns
+  drawDisc(-46, DialY, 91, Black);
+  drawDisc(-46, DialY, 90, Pine);
+  drawDisc(-46, DialY, 56, Black);
+  drawDisc(-46, DialY, 55, Moss);
+  for (int units = 0; units < 2; units++) {   // the discs, then the units over them
+    for (int d = -3; d <= 3; d++) {   // round and round
+      int p = d * 4 + turn, far = p < 0 ? -p : p;
+      int y = far <= 4 ? far * 33 / 4 : far * 7 + 5, x = DialX - y * y / (150 - y / 2);   // about a circle
+      if (y > 74) continue;
+      y = p < 0 ? DialY - y : DialY + y;
+      if (units) {
+        int u = shopUnit(kind, (chosen + d + 3 * count) % count);
+        drawPiece((match.side * KindCount + u) * 16, x - 12, y - 12, canPay(u) ? 0 : DrawDone);
+      }
+      else {
+        drawDisc(x, y, 14, Black);
+        drawDisc(x, y, 13, Pine);
+      }
+    }
+    if (units) break;
+    drawDisc(DialX, DialY, 18, Black);
+    drawDisc(DialX, DialY, 17, canPay(shopUnit(kind, chosen)) ? Green : Light);
+    drawDisc(DialX, DialY, 15, Moss);
   }
   noClip();
-  AWText title = titles[kind - 2];
-  int w = titleWidth(title) + 11, k = shopUnit(kind, chosen);
-  drawCard(124 - w, 13, w, 13);
-  printTitle(130 - w, 16, title);
-  drawDisc(DialX, DialY, 18, Black);
-  drawDisc(DialX, DialY, 17, Green);
-  drawCard(52, 46, 72, 48, 51, DialY);
-  cardRect(55, 49, 66, CardRow, 0x113, canPay(k) ? Green : Light);
-  textWhite = textBold = true;
-  printAt(59, 52, kindName(k));
-  textBold = false;
-  printCharAt(25, 44, '%');   // up and down
-  printCharAt(25, 94, '&');
-  textWhite = false;
-  printAt(59, 66, TX(LOCA_price));
-  printRight(119, 66, unitPrice[k] * 100);
-  for (int i = 0; i < 3; i++) {
-    printX = 57 + i * 22; printY = 80;
-    printGray = Green;
-    printChar("*#$"[i]);
-    printGray = Black;
-    printNumber(67 + i * 22, 80, i ? unitStat(k, i == 1 ? 0 : 2) : unitMove[k]);
+}
+// ask: 0 the unit's card, 1 the question BUY? with YES chosen, 2 with NO.
+static void drawShopCard(int k, int ask) {
+  static const AWText stats[3] = { TX(LOCA_move), TX(LOCA_attackStat), TX(LOCA_armor) };
+  drawCard(ShopX, ShopY, 72, 66, 51, DialY);
+  bool pay = canPay(k), full = match.unitCount[match.side] >= MaxUnits;
+  int y = ShopY + 20;
+  if (ask) {
+    printTitle(ShopX + 7, ShopY + 5, kindName(k));
+    fillRect(ShopX + 6, ShopY + 16, 60, 1, Line);
+    printAt(ShopX + 7, ++y, TX(LOCA_buyAsk));
+    for (int i = 0; i < 2; i++) {
+      textWhite = ask == i + 1;
+      if (textWhite) cardRect(ShopX + 3, ShopY + 34 + i * 14, 66, CardRow, 0x113, Green);
+      printAt(ShopX + 7, ShopY + 37 + i * 14, noYes[i + 1]);
+    }
+    textWhite = false;
   }
+  else {
+    cardRect(ShopX + 3, ShopY + 3, 66, CardRow, 0x113, pay ? Green : Light);
+    textWhite = textBold = true;
+    printAt(ShopX + 7, ShopY + 6, kindName(k));
+    textWhite = textBold = false;
+    fillRect(ShopX + 6, ShopY + 31, 60, 1, Line);
+    for (int i = 0; i < 3; i++) {
+      int row = ShopY + 35 + i * 10;
+      printGray = Green;
+      printCharAt(ShopX + 7, row, "*#$"[i]);
+      printGray = Black;
+      printAt(ShopX + 18, row, stats[i]);
+      printRight(119, row, i ? unitStat(k, i == 1 ? 0 : 2) : unitMove[k]);
+    }
+    if (full) printGray = Warn;
+    printAt(ShopX + 7, y, full ? TX(LOCA_armyFull) : TX(LOCA_price));
+  }
+  if (!pay) printGray = Warn;
+  if (!full) printRight(119, y, unitPrice[k] * 100);
+  printGray = Black;
 }
 static void shop(uint8_t kind) {
-  int count = shopCount(kind), step = 255;
+  static const AWText titles[3] = { TX(LOCA_workshop), TX(LOCA_airport), TX(LOCA_shipyard) };
+  int count = shopCount(kind), step = 255, turn = 0, ask = 0;
+  bool dial = false, card = false;   // to draw
   int8_t chosen = 0;
-open:
   drawAll = true;
   openCard(false);
   while (true) {
     drawMap();
-    uint8_t k = shopUnit(kind, chosen);
-    if (cardHit) { drawShop(kind, chosen); step = 255; }
-    if (step != (pictureCount >> 3 & 7)) {   // the chosen unit moves
+    int k = shopUnit(kind, chosen);
+    bool pay = canPay(k);
+    if (cardHit) {   // the map was drawn under it
+      dial = card = true;
+      AWText title = titles[kind - 2];
+      int w = titleWidth(title) + 14;
+      drawCard(124 - w, 14, w, 13);
+      printTitle(131 - w, 17, title);
+    }
+    if (dial) { drawDial(kind, chosen, turn); step = 255; }
+    if (card) drawShopCard(k, ask);
+    if (pay && !turn && step != (pictureCount >> 3 & 7)) {   // the chosen unit moves
       step = pictureCount >> 3 & 7;
       drawDisc(DialX, DialY, 15, Moss);
       drawPiece((match.side * KindCount + k) * 16 + step, DialX - 12, DialY - 12, 0);
     }
-    cardHit = false;
+    dial = turn;
+    card = cardHit = false;
+    if (turn) turn += turn < 0 ? 1 : -1;
     over = { 0, MapTop, WIDTH, HEIGHT, 0 };
     nextPicture();
-    if (backed()) break;
-    if (confirmed() && canPay(k)) {
-      drawAll = true;
-      if (showBox(TX(LOCA_buyAsk), noYes + 1, 3) == 0) { addUnit(match.side, k, cursorC, cursorR); refreshMap(); return; }   // BUY? YES, NO: YES is the default (user, 2026-12-01)
-      goto open;
+    if (backed()) {
+      if (!ask) break;
+      ask = 0;
+      card = true;
     }
-    int8_t was = chosen;
-    chosen = stepChoice(chosen, count);
-    if (chosen == was) continue;
-    sent();   // the old names go
-    for (int y = DialY - 45; y < HEIGHT; y += 74) redrawPart({ camX + 32, camY + y, camX + 96, camY + y + 16, 0 });
-    cardHit = true;
+    else if (pay && confirmed()) {
+      if (ask == 1) { addUnit(match.side, k, cursorC, cursorR); break; }
+      ask = !ask;   // BUY? YES, NO: YES is the default (user, 2026-12-01)
+      card = true;
+    }
+    else if (justPressed(UP_BUTTON | DOWN_BUTTON)) {
+      if (ask) ask = 3 - ask;
+      else {
+        chosen = stepChoice(chosen, count);
+        turn = justPressed(DOWN_BUTTON) ? 3 : -3;
+        dial = true;
+      }
+      card = true;
+    }
   }
   spot = 0;
   drawAll = true;
