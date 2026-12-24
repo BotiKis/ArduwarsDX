@@ -10,7 +10,7 @@
 // the map picture up (redraw).
 
 // What the screen shows (enter in Turn.h).
-enum class AWScene : uint8_t { Map, Black, Battle, Story, Menu, Title, Tiles, Picker };   // Menu: the results
+enum class AWScene : uint8_t { Map, Black, Battle, Story, Menu, Title, Tiles, Picker, Roll };   // Menu: the results, Roll: the end credits
 AWScene scene;
 static void glints(bool on);
 // The picture is sent: from here on it may be drawn into.

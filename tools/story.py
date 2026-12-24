@@ -28,7 +28,8 @@ from PIL import Image, ImageDraw, ImageOps
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mapconv, boxfont
 
-Faces = ['NORMAL', 'EXCITED', 'ATTACK']
+Faces = ['NORMAL', 'EXCITED', 'ATTACK', 'SAD']
+PerRow = 4   # faces per person. The FX game has 3, there SAD is NORMAL
 Goals = ['HQ', 'DAYS', 'TAKE', 'ESCORT', 'DESTROY']   # as Match.h
 GoalLetters = 21   # the confirm box's goal line (showBox in Turn.h: 5 pixels a letter, 16 of frame, 128 wide)
 LineLetters, BoxLines, RollLines, CardLetters = 24, 3, 36, 14   # RollLines: the end credits roll, 7 pixels a line, its height fits a byte (Story.h). CardLetters: the menu's credits card (Title.h)
@@ -191,14 +192,14 @@ def sceneBytes(steps, cast):
             if len(args) != 2 or args[0] not in cast or args[1] not in Faces:
                 raise Fail(f'{where}: LEFT and RIGHT take a CAST name and a face ({", ".join(Faces)}), or NONE')
             standing[side] = args[0]
-            out += bytes([0x10 + side, cast.index(args[0]) * 3 + Faces.index(args[1])])
+            out += bytes([0x10 + side, cast.index(args[0]) * PerRow + Faces.index(args[1]) % PerRow])
             continue
         _, who, said, where = step
         if not who or who[0] not in standing: raise Fail(f'{where}: {" ".join(who)} must stand LEFT or RIGHT first')
         side = standing.index(who[0])
         if len(who) == 2:
             if who[1] not in Faces: raise Fail(f'{where}: the face {who[1]} is none of {", ".join(Faces)}')
-            out += bytes([0x10 + side, cast.index(who[0]) * 3 + Faces.index(who[1])])
+            out += bytes([0x10 + side, cast.index(who[0]) * PerRow + Faces.index(who[1]) % PerRow])
         elif len(who) != 1: raise Fail(f'{where}: NAME or NAME FACE before the colon')
         for box in boxes(said, where):
             tab = side
@@ -255,6 +256,7 @@ def portraitSheet(src, castCount):
     return out
 
 def main(storyDir, artDir, mapsDir, fxDir, outDir):
+    global PerRow; PerRow = 3
     try:
         cast, blob, records, credit, lostAt = build(open(os.path.join(storyDir, 'story.txt')).read(), mapsDir)
         sheet = portraitSheet(Image.open(os.path.join(artDir, 'portraits_48x48.png')).convert('RGBA'), len(cast))
@@ -310,7 +312,7 @@ def test():
     script = 'CAST A B\nMISSION 1 FIRST\nMAP x\nSPOT 1 2\nNEEDS -\nGOAL DAYS 5\nBEFORE\nLEFT A NORMAL\nRIGHT B ATTACK\nA: HI\nB EXCITED: YO\n'
     cast, missions, credits, intro = parse(script)
     s = sceneBytes(missions[0]['before'], cast)
-    assert s == bytes([0x10, 0, 0x11, 5, 0x20, 0]) + b'A\0Hi\0' + bytes([0x11, 4, 0x21, 1]) + b'B\0Yo\0\0', s
+    assert s == bytes([0x10, 0, 0x11, 6, 0x20, 0]) + b'A\0Hi\0' + bytes([0x11, 5, 0x21, 1]) + b'B\0Yo\0\0', s
     assert missions[0]['days'] == 5 and missions[0]['goalText'] == 'HOLD UNTIL DAY 5'
     assert parse('CAST A\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL TAKE SHIPYARD\n')[1][0]['goalText'] == 'TAKE THE SHIPYARD'
     assert parse('CAST A\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL ESCORT PIP TO PORT\n')[1][0]['goalText'] == 'ESCORT PIP TO PORT'

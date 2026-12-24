@@ -48,6 +48,26 @@ def pieces(rows, x0=0, y0=0):
         for b in range(w): out += sum((0 if v is None else used.index(v) + 1) << 3 * i for i, v in enumerate(r[b * 8:b * 8 + 8])).to_bytes(3, 'little')
     return [bytes(out)]
 
+def fewest(rows):   # a big colorful picture: cut in two from top to bottom where that takes the fewest pieces, each half in rows as long as 7 colors and the room last
+    def stack(rows, x0):
+        out, y = [], 0
+        while y < len(rows):
+            n = len(rows) - y
+            while True:
+                part = [r[:] for r in rows[y:y + n]]; used = {v for r in part for v in r if v is not None}
+                xs = [x for r in part for x, v in enumerate(r) if v is not None]
+                if len(used) <= 7 and (not xs or 8 + 3 * ((max(xs) - min(xs) + 8) // 8) * n <= MaxPiece): break
+                n -= 1
+                if not n: return None
+            if xs: out += pieces(part, x0, y)
+            y += n
+        return out
+    cuts = [stack(rows, 0)]
+    for k in range(8, len(rows[0]) - 7, 4):
+        a, b = stack([r[:k] for r in rows], 0), stack([r[k:] for r in rows], k)
+        cuts.append(None if a is None or b is None else a + b)
+    return min((c for c in cuts if c), key=len)
+
 def box(parts):   # around the pieces: x0, y0, x1, y1
     s = lambda v: v - (v > 127) * 256
     return (min(s(p[2]) for p in parts), min(s(p[3]) for p in parts),
@@ -68,7 +88,7 @@ def lift(g): return 5 if g & 8 else 9 if g & 15 == 2 else 4 if g & 15 == 6 else 
 def layouts(pic, w, h, grid, s='Map'):   # the map picture as V, H, S, U, C, the start of each and blocks per row of V, H, S
     W, H = (w + h) * 24 + 2 * Left, (w + h) * 12 + 48 + Top
     W, H = (W + 255) // 256 * 256, (H + 255) // 256 * 256
-    big = Image.new('RGB', (W, H), color.RGB[0])
+    big = Image.new('RGB', (W, H), color.rgb(color.Sets[s][0]))
     big.paste(pic.convert('RGB').crop((0, 0, W - Left, H - Top)), (Left, Top))
     known = {**color.Index[s], (0, 0, 0): 0}
     px = [known[v] for v in big.getdata()]
@@ -169,17 +189,17 @@ def main(names):
 
     # ---- the story's pictures: a fixed room of pieces each, how many follow in the piece's unused nibble ----
     A = lambda f: Image.open(os.path.join(ART, 'story', f)).convert('RGBA')
-    def cells(name, sheet, boxes, s='Story'):   # s: the screen whose colors they are in
-        ps = [pieces(indexes(color.paint(sheet.crop(b), color.Paper), s)) for b in boxes]
+    def cells(name, sheet, boxes, s='Story', done=False):   # s: the screen whose colors they are in, done: it already has them
+        ps = [(fewest if name == 'Face' else pieces)(indexes(sheet.crop(b) if done else color.paintIn(s, sheet.crop(b), color.Paper) if s == 'Story' else color.paint(sheet.crop(b), color.Paper), s)) for b in boxes]
         room = max(map(len, ps)); assert room <= 16
         const(name + 'Pieces', len(lines)); const(name + 'Room', room)
         for p in ps:
             for i in range(room): lines.append(p[i][:4] + bytes([p[i][4] | len(p) - 1 - i]) + p[i][5:] if i < len(p) else bytes(8))
         print(f'{name}: {len(ps)} pictures of {room} pieces')
     grid = lambda s, w, h: [(x, y, x + w, y + h) for y in range(0, s.height, h) for x in range(0, s.width, w)]
-    faces = A('portraits_48x48.png'); faces = story.portraitSheet(faces, faces.height // 48)
-    cells('Face', faces, grid(faces, 48, 48))
-    for name, f, w in (('Flag', 'storyFlag_32x32.png', 32), ('Badge', 'victoryBadge_32x32.png', 32), ('Fog', 'continentFog_48x48.png', 48), ('End', 'endCard_128x128.png', 64)): cells(name, A(f), grid(A(f), w, w))
+    C = lambda f: Image.open(os.path.join(ROOT, 'Assets/GamespritesColor/story', f)).convert('RGBA')
+    for name, f, w in (('Face', 'portraits_56x80.png', (56, 80)), ('Flag', 'storyFlag_32x32.png', (32, 32)), ('Badge', 'victoryBadge_32x32.png', (32, 32)), ('Fog', 'continentFog_72x72.png', (72, 72))): cells(name, C(f), grid(C(f), *w), done=True)
+    const('FlagFrames', C('storyFlag_32x32.png').width // 32)
     hack = Image.open(os.path.join(ART, 'map/hackCard_128x40.png')).convert('RGBA')   # mission 15, two halves a picture
     cells('Hack', hack, grid(hack, 64, 40), 'Map')
     screens.sprites(cells, color, ART, head)   # battle, menus, dust
@@ -245,12 +265,12 @@ def main(names):
                        + len(ram).to_bytes(2, 'big') + firstAt.to_bytes(2, 'big') + (firstAt + len(first)).to_bytes(2, 'big') + routeAt.to_bytes(3, 'big')
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
         print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, map blocks {[len(p) // 512 for p in parts]}')
-    sea = A('continentIso_128x128.png'); isle = color.paint(sea, color.Paper)
-    for xy in continentwater.waterPixels(sea): isle.putpixel(xy, color.rgb(color.Sets['Story'][13]) + (255,))
-    parts, _, W = layouts(isle, 11, 11, [0] * 121, 'Story')
+    parts, _, W = layouts(C('continentIso_128x128.png'), 16, 17, [0] * 272, 'Story')   # 768x384
     const('ContinentStrip', len(strip) // 512); const('ContinentWide', W // 256)
     head.append('const uint16_t continentPart[3] = { ' + ', '.join(str(sum(map(len, parts[:i])) // 512) for i in range(3)) + ' };')
     strip += b''.join(parts[:3])
+    end = C('endCard_128x128.png'); assert end.size == (128, 128), 'the end picture is one screen'
+    const('EndStrip', len(strip) // 512); strip += screens.screen(Image.frombytes('L', end.size, bytes(sum(indexes(end, 'Roll'), []))))   # 8 rows a block
     strip += screens.strips(len(strip) // 512, const, color, ART)
     pieceBlocks = (len(lines) + 1) // 2
     const('mapList', len(data))
@@ -316,6 +336,8 @@ def test():
     rows = [[(x // 9 + y // 12) % 16 if (x * 7 + y * 3) % 5 else None for x in range(60)] for y in range(50)]
     p = pieces(rows, 3, -9)
     assert all(len(q) <= MaxPiece for q in p) and [r[:60] for r in paint(p, 80, 50, 3, -9)] == rows
+    rows = [[(x + y) // 5 % 11 if (x - 28) ** 2 + (y - 40) ** 2 < 1500 else None for x in range(56)] for y in range(80)]
+    assert paint(fewest(rows), 56, 80) == rows
     print('dxcard: test ok')
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@
 // Story mode, carried over from Arduwars FX (see Story.h there): the continent with its missions, the scenes, the end credits.
 // New for this device: the picture is changed in small steps, because everything comes from the card. The continent lies there
 // like a map (V, H, S blocks), flags, portraits, fog and the end picture as pieces. No map is loaded meanwhile: the whole pool is cache.
-// ponytail: stand-in colors, the sea and the fog stand still, a plain screen layout (the FX one, 64 rows lower).
+// The speakers stand on their box, head to hips. The end credits have their own 16 colors, those of the end picture.
 constexpr uint8_t FogMission = 10, SnapDistance = 32;
 constexpr uint8_t DPad = UP_BUTTON | DOWN_BUTTON | LEFT_BUTTON | RIGHT_BUTTON;
 
@@ -20,15 +20,18 @@ static bool isWon(uint8_t m) { return storyWon >> m & 1; }
 static bool isOpen(uint8_t m) { return story.open >> m & 1; }
 static __attribute__((noinline)) bool isShown(uint8_t m) { return (storyWon | story.open) >> m & 1; }   // won or open: its mark is on the continent
 static __attribute__((noinline)) int boxByte() { return cardPeek(TextBase + story.box - 1); }   // in front of a box: who speaks
-static int spotX(uint8_t m) { return missionByte(m, MisX) * 2 - camX; }
-static __attribute__((noinline)) int spotY(uint8_t m) { return missionByte(m, MisY) - camY; }
+static int spotX(uint8_t m) { return missionByte(m, MisX) * 3 - camX; }   // the card has the spots of the 512x256 continent, this one is 1.5 times as big
+static __attribute__((noinline)) int spotY(uint8_t m) { return missionByte(m, MisY) * 3 / 2 - camY; }
 
+// The marks' beat: each mission is 9 pictures ahead of the one before, so few flags change in the same picture.
+constexpr uint8_t FlagStep = 48 / FlagFrames;   // pictures per frame, a whole wave takes 48
+static uint8_t markBeat(uint8_t m) { return story.wave + m * 9; }   // 221 at most
 static void drawMark(uint8_t m) {
   int x = spotX(m), y = spotY(m);
   if (m == story.shown) drawPicture(PicCursor, x - 24, y - 12);
-  if (isWon(m)) drawCells(x - 7, y - 25, 32, 32, FlagPieces + uint8_t((story.wave >> 3) + m) % 6 * FlagRoom, 0);
+  if (isWon(m)) drawCells(x - 7, y - 25, 32, 32, FlagPieces + markBeat(m) / FlagStep % FlagFrames * FlagRoom, 0);
   else {
-    if (pictureCount & 16) { fillRect(x - 5, y - 5, 10, 10, Black); fillRect(x - 4, y - 4, 8, 8, White); }
+    if (markBeat(m) & 16) { fillRect(x - 5, y - 5, 10, 10, Black); fillRect(x - 4, y - 4, 8, 8, White); }
     fillRect(x - 2, y - 2, 4, 4, Black);
   }
 }
@@ -50,10 +53,10 @@ static void storyLetters(uint8_t top, uint8_t from, uint8_t to) {
   }
 }
 // The fog over the last missions: 6 clouds drift 0 to 3 pixels to the right and back, each its own beat. The time stands still while the camera moves.
-const uint8_t fogSpots[] = { 55, 62, 87, 66, 115, 68, 25, 28, 57, 28, 89, 28 };   // x - 300, y
+const int16_t fogSpots[] = { 520, 82, 568, 84, 612, 84, 487, 42, 535, 42, 583, 42 };   // x, y
 uint8_t fogTime;
 static int fogDrift(uint8_t i) { uint8_t t = uint8_t(fogTime + i * 85) >> 5; return t & 4 ? 7 - t : t; }
-constexpr uint8_t CardTop = 48, SceneTop = 81, NameTop = 99, FaceTop = SceneTop - 34;
+constexpr uint8_t CardTop = 48, SceneTop = 81, NameTop = 99, FaceTop = SceneTop - 80;
 // A part of the screen from scratch.
 static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1) {
   setClip(x0, y0, x1, y1);
@@ -63,14 +66,14 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
     fillRect(0, 0, WIDTH, HEIGHT, Black);
     textWhite = true;
     if (roll) {
-      int end = 123 + boxByte() * 2, s = story.open >> 2;
-      for (uint8_t i = 0; i < 4; i++) drawCells((i & 1) * 64, end - s + (i >> 1) * 64, 64, 64, EndPieces + i * EndRoom, 0);
-      if (int16_t(end - s) > clipY0) storyLetters(0, 0, 255);   // below the end picture's first row is no text
+      int top = max(123 + boxByte() * 2 - (story.open >> 2), 0);   // the end picture's, it stays at 0
+      for (int y = max(top, clipY0); y < clipY1; y++) memcpy(gfx_fb + y * GFX_FB_STRIDE, cardBlock(StripBlock + EndStrip + (y - top) / 8) + (y - top) % 8 * GFX_FB_STRIDE, GFX_FB_STRIDE);
+      if (top > clipY0) storyLetters(0, 0, 255);   // below the end picture's first row is no text
     }
   } else {
     fillMap(clipX0, clipY0, clipX1, clipY1);
     if (!isWon(FogMission)) {
-      for (uint8_t i = 0; i < 6; i++) drawCells(300 + fogSpots[i * 2] + fogDrift(i) - camX, fogSpots[i * 2 + 1] - camY, 48, 48, FogPieces + i % 3 * FogRoom, 0);
+      for (uint8_t i = 0; i < 6; i++) drawCells(fogSpots[i * 2] + fogDrift(i) - camX, fogSpots[i * 2 + 1] - camY, 72, 72, FogPieces + i % 3 * FogRoom, 0);
     }
     for (uint8_t m = 0, n = cardPeek(storyMissions); m < n; m++) {
       if (!isShown(m)) continue;
@@ -80,7 +83,7 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
   }
   if (story.speaker < 3) {
     for (uint8_t side = 0; side < 2; side++)
-      if (story.faces[side] != 255) drawCells(side * 80, FaceTop, 48, 48, FacePieces + (story.faces[side] * 2 + side) * FaceRoom, side == story.speaker ? 0 : DrawDone);
+      if (story.faces[side] != 255) drawCells(side * 72, FaceTop, 56, 80, FacePieces + story.faces[side] * FaceRoom, side * DrawMirror | (side == story.speaker ? 0 : DrawDone));
     if (!card) {   // the name on the speaker's side
       drawCard(4, SceneTop, 120, 44);
       printTitle(boxByte() ? 116 - titleWidth(story.box) : 10, SceneTop + 4, story.box);
@@ -97,6 +100,15 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
   noClip();
 }
 static __attribute__((noinline)) void redrawMark(uint8_t m) { int x = spotX(m), y = spotY(m); storyRedraw(x - 24, y - 25, x + 25, y + 12); }
+
+// The marks that change in this picture: of a flag only the cloth, of an open mission the blinking ring.
+static __attribute__((noinline)) void stepMarks() {
+  for (uint8_t m = 0, n = cardPeek(storyMissions); m < n; m++) {
+    if (!isShown(m) || markBeat(m) % (isWon(m) ? FlagStep : 16)) continue;
+    int x = spotX(m), y = spotY(m);
+    if (isWon(m)) storyRedraw(x - 2, y - 20, x + 21, y - 6); else storyRedraw(x - 5, y - 5, x + 5, y + 5);
+  }
+}
 
 // One picture: what changed since the last one.
 static __attribute__((noinline)) void drawStory() {
@@ -115,6 +127,9 @@ static __attribute__((noinline)) void drawStory() {
   if (story.speaker == 3) {   // the roll: a row every 4 pictures
     int end = 123 + boxByte() * 2;
     if (!(story.open & 3) && story.open >> 2 <= end && story.open) { gfx_scroll(0, HEIGHT, 0, -1); storyRedraw(0, HEIGHT - 1, WIDTH, HEIGHT); }
+#ifdef CHSIM
+    checkScreen(HEIGHT, [] { storyRedraw(0, 0, WIDTH, HEIGHT); });
+#endif
     return;
   }
   if (story.speaker < 3) {   // a scene: the next letters
@@ -141,14 +156,17 @@ static __attribute__((noinline)) void drawStory() {
     gfx_scroll(0, HEIGHT, dx, dy);
     if (dy) storyRedraw(0, dy > 0 ? 0 : HEIGHT + dy, WIDTH, dy > 0 ? dy : HEIGHT);
     if (dx) storyRedraw(dx > 0 ? 0 : WIDTH + dx, 0, dx > 0 ? dx : WIDTH, HEIGHT);
-  } else if (!story.box) {   // a flag or a ring per picture
-    uint8_t m = pictureCount & 15;
-    if (m < cardPeek(storyMissions) && isShown(m)) redrawMark(m);
+  } else if (!story.box) {
     fogTime++;
     if (!isWon(FogMission))
       for (int i = 0; i < 6; i++)   // a cloud that takes its next step
-        if (!(uint8_t(fogTime + i * 85) & 31)) { int16_t x = 300 + fogSpots[i * 2] - camX, y = fogSpots[i * 2 + 1] - camY; storyRedraw(x, y, x + 51, y + 48); }
+        if (!(uint8_t(fogTime + i * 85) & 31)) { int16_t x = fogSpots[i * 2] - camX, y = fogSpots[i * 2 + 1] - camY; storyRedraw(x, y, x + 75, y + 72); }
   }
+  if (story.box) return;   // a box lies over it
+  stepMarks();
+#ifdef CHSIM
+  checkScreen(HEIGHT, [] { storyRedraw(0, 0, WIDTH, HEIGHT); });
+#endif
 }
 
 static void storyBegin() {   // no map from here on: all of the pool is cache
@@ -161,8 +179,9 @@ static void storyBegin() {   // no map from here on: all of the pool is cache
 }
 static void storyCamera(uint8_t m, bool now) {
   for (uint8_t i = 0; i < 2; i++) {
-    uint8_t &cam = (&story.camX)[i], to = missionByte(m, MisCam + i);
-    cam = now ? to : cam + ((int16_t(to) - cam) >> 2);
+    int16_t &cam = (&story.camX)[i];
+    int to = i ? min(max(missionByte(m, MisY) * 3 / 2 - 60, 0), 256) & ~1 : min(max(missionByte(m, MisX) * 3 - 64, 0), 640) / 2;
+    cam = now ? to : cam + ((to - cam) >> 2);
   }
 }
 static void playScene(AWText at) {
@@ -182,6 +201,7 @@ static void playScene(AWText at) {
     story.box = at + 2;
     story.typed = 0;
     story.full = false;
+    if (side == 3) enter(AWScene::Roll);
     drawAll = true;
     while (true) {
       drawScene();
@@ -220,20 +240,20 @@ static int storyMap() {
   while (true) {
     drawScene();
     nextPicture();
-    if (++story.wave >= 48) story.wave = 0;
+    if (++story.wave >= 96) story.wave = 0;   // two waves of the flags, three blinks of the rings
     uint8_t b = buttonsNow;
     for (int i = !(b & A_BUTTON); i < 2; i++) {
       if (b & LEFT_BUTTON && story.camX) story.camX--;
-      if (b & RIGHT_BUTTON && story.camX < 192) story.camX++;
+      if (b & RIGHT_BUTTON && story.camX < 320) story.camX++;
       if (b & UP_BUTTON && story.camY > 1) story.camY -= 2;
-      if (b & DOWN_BUTTON && story.camY < 127) story.camY += 2;
+      if (b & DOWN_BUTTON && story.camY < 255) story.camY += 2;
     }
     uint16_t best = SnapDistance;   // let go: the open or won one nearest the middle
     story.chosen = 255;
     if (!(b & DPad))
       for (uint8_t m = 0; m < count; m++) {
         if (!isShown(m)) continue;
-        int x = missionByte(m, MisX) * 2 - story.camX * 2 - 64, y = missionByte(m, MisY) - story.camY - 60;
+        int x = missionByte(m, MisX) * 3 - story.camX * 2 - 64, y = missionByte(m, MisY) * 3 / 2 - story.camY - 60;
         uint16_t d = (x < 0 ? -x : x) + (y < 0 ? -y : y);
         if (d < best) { best = d; story.chosen = m; }
       }

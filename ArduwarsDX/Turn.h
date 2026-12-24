@@ -113,7 +113,7 @@ static void drawScene() {
   sent();   // the last picture is on the wire until here
   if (scene == AWScene::Map) drawMap();
   else if (scene == AWScene::Black) fillRect(0, 0, WIDTH, HEIGHT, Black);
-  else if (scene == AWScene::Story) drawStory();
+  else if (scene == AWScene::Story || scene == AWScene::Roll) drawStory();
   else if (scene >= AWScene::Menu) drawMenu();
   else drawBattle();
 }
@@ -302,15 +302,15 @@ struct AWList {          // the menu screen (Title.h)
   uint8_t pin;             // Mira slides in: steps left
 };
 struct AWStory {
-  uint8_t camX, camY;     // the continent's part on screen: x in 2 pixel steps 0-192, y 0-128
-  uint8_t faces[2];       // who stands left and right: cast * 3 + face, 255 nobody
+  int16_t camX, camY;     // the continent's part on screen: x in 2 pixel steps 0-320, y 0-256
+  uint8_t faces[2];       // who stands left and right: cast * 4 + face, 255 nobody
   uint8_t speaker;        // the side whose box shows, 2 a card, 3 the roll, 255 no box
   uint8_t typed, drawn;   // letters of the box shown so far, and those in the picture
   bool full;              // all of them show
   AWText box;             // the box: the speaker's name, then the text
   uint16_t open;          // the missions to pick, a bit each
   uint8_t chosen, shown;  // the mission under the cursor, 255 none, and the one in the picture
-  uint8_t wave;           // the won flags' wave: pictures 0-47, a step every 8
+  uint8_t wave;           // the won flags' wave: pictures 0-95, see markBeat in Story.h
 };
 static union {
   char barText[BarLetters];
