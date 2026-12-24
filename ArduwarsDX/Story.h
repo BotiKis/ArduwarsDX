@@ -38,8 +38,8 @@ static void drawMark(uint8_t m) {
 // The letters of the box or the roll, number `from` up to `to`. Sets story.full when the last one is among them.
 static void storyLetters(uint8_t top, uint8_t from, uint8_t to) {
   bool roll = story.speaker == 3;
-  int y = roll ? 119 - (story.open >> 2) : top + 3;
-  const uint8_t left = story.speaker < 2 ? 10 : 4;
+  int y = roll ? 119 - (story.open >> 2) : top + 2;
+  const uint8_t left = 4;
   printX = left;
   seekText(story.box + textLength(story.box) + 1);
   int n = 0;
@@ -84,16 +84,20 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
   if (story.speaker < 3) {
     for (uint8_t side = 0; side < 2; side++)
       if (story.faces[side] != 255) drawCells(side * 72, FaceTop, 56, 80, FacePieces + story.faces[side] * FaceRoom, side * DrawMirror | (side == story.speaker ? 0 : DrawDone));
-    if (!card) {   // the name on the speaker's side
-      drawCard(4, SceneTop, 120, 44);
-      printTitle(boxByte() ? 116 - titleWidth(story.box) : 10, SceneTop + 4, story.box);
+    if (!card) {   // black below, the name on a tag on the speaker's side
+      fillRect(0, SceneTop, WIDTH, HEIGHT - SceneTop, Black);
+      const bool right = boxByte();
+      stamp(TagStamp + (cardPeek(TextBase + story.box) - 'A') * 4 + right * 2, right ? 32 : 0, SceneTop - 5, 13);   // the name's first letter tells who
+      textWhite = true;
     }
-    storyLetters(card ? CardTop : SceneTop + 12, 0, story.typed);
+    storyLetters(card ? CardTop : SceneTop + 10, 0, story.typed);
   } else if (!card && story.shown < 16 && clipY1 > NameTop - 14) {
     AWText name = missionText(story.shown, MisName);
-    drawCard(4, NameTop, 120, 26);
-    printTitle(10, NameTop + 4, name);
-    printAt(10, NameTop + 15, story.box ? AWText(name + textLength(name) + 1) : isWon(story.shown) ? TX(LOCA_replay) : TX(LOCA_select));   // under a card: the goal, it comes right after the name
+    fillRect(0, NameTop + 2, WIDTH, HEIGHT - NameTop - 2, Black);
+    textWhite = textBold = true;
+    printAt(5, NameTop + 5, name);
+    textBold = false;
+    printAt(5, NameTop + 17, story.box ? AWText(name + textLength(name) + 1) : isWon(story.shown) ? TX(LOCA_replay) : TX(LOCA_select));   // under a list: the goal, it comes right after the name
     if (isWon(story.shown)) drawCells(99, NameTop - 14, 32, 32, BadgePieces, 0);
   }
   textWhite = false;
@@ -134,12 +138,12 @@ static __attribute__((noinline)) void drawStory() {
   }
   if (story.speaker < 3) {   // a scene: the next letters
     bool card = story.speaker == 2;
-    textWhite = card;
-    storyLetters(card ? CardTop : SceneTop + 12, story.drawn, story.typed);
+    textWhite = true;
+    storyLetters(card ? CardTop : SceneTop + 10, story.drawn, story.typed);
     textWhite = false;
     story.drawn = story.typed;
     if (story.full) {   // the arrow blinks
-      printGray = pictureCount & 16 ? (card ? White : Green) : card ? Black : White;
+      printGray = pictureCount & 16 ? White : Black;
       printCharAt(115, 121, '&');
       printGray = Black;
     }
@@ -264,7 +268,7 @@ static int storyMap() {
       bool noOne = story.chosen > 15;
       story.box = 1;
       drawAll = true;
-      int c = showBox(noOne ? TX(LOCA_mainMenu) : missionText(story.chosen, MisName), options, noOne ? 6 : 7);
+      int c = showBox(0, options, noOne ? 6 : 7);
       drawAll = true;
       if (c == 1) c = showBox(TX(LOCA_quitMenuAsk), noYes, 3) == 1 ? 3 : -1;
       story.box = 0;

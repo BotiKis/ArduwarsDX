@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens, boxfont, continentwater
+import story, songs, screens, boxfont, continentwater, menupics
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -200,8 +200,6 @@ def main(names):
     C = lambda f: Image.open(os.path.join(ROOT, 'Assets/GamespritesColor/story', f)).convert('RGBA')
     for name, f, w in (('Face', 'portraits_56x80.png', (56, 80)), ('Flag', 'storyFlag_32x32.png', (32, 32)), ('Badge', 'victoryBadge_32x32.png', (32, 32)), ('Fog', 'continentFog_72x72.png', (72, 72))): cells(name, C(f), grid(C(f), *w), done=True)
     const('FlagFrames', C('storyFlag_32x32.png').width // 32)
-    hack = Image.open(os.path.join(ART, 'map/hackCard_128x40.png')).convert('RGBA')   # mission 15, two halves a picture
-    cells('Hack', hack, grid(hack, 64, 40), 'Map')
     screens.sprites(cells, color, ART, head)   # battle, menus, dust
     press = boxfont.picture(dict(texts())['LOCA_pressB'], 40, 9, 3, 1); press.putdata([color.RGB[9 if p[0] else 0] + (255,) for p in press.getdata()])
     keep = color.paint; color.paint = lambda im, c, water=(): im; cells('Press', press, [(0, 0, 40, 9)], 'Map'); color.paint = keep   # as painted() in screens.py
@@ -271,7 +269,11 @@ def main(names):
     strip += b''.join(parts[:3])
     end = C('endCard_128x128.png'); assert end.size == (128, 128), 'the end picture is one screen'
     const('EndStrip', len(strip) // 512); strip += screens.screen(Image.frombytes('L', end.size, bytes(sum(indexes(end, 'Roll'), []))))   # 8 rows a block
+    const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
     strip += screens.strips(len(strip) // 512, const, color, ART)
+    menu, menuData = menupics.load(); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
+    for name, n in menu['strips'].items(): const(name, menuAt + n)
+    for name, n in menu['numbers'].items(): const(name, n)
     pieceBlocks = (len(lines) + 1) // 2
     const('mapList', len(data))
     data += bytes([len(names)])   # the list ends before the story's maps
@@ -306,6 +308,10 @@ def main(names):
         rec[r] = files.index(everyMap[rec[r]])
         rec[r + 8] = min(max(rec[r + 6] - 60, 0), 128) // 2 * 2
     for name, at in (('storyText', 0), ('storyScenes', credit), ('storyLost', lostAt), ('storyCredits', blob.rindex(story.sceneBytes(story.parse(src)[2], cast)))): const(name, len(data) + at)
+    base = int(next(l for l in head if ' mapText = ' in l).split()[-1][:-1]) - 1   # TextBase in Turn.h
+    place = {l.split()[2]: int(l.split()[-1][:-1]) - base for l in head if ' LOCA_' in l}
+    lines2 = {t: number(i) for i, t in enumerate(text)}   # a map's own goal
+    for name, n in menu['texts'].items(): i = menuAt + len(menuData) // 512; at = i * 512 + (place[name] if name in place else lines2[name]) * 2; strip[at:at + 2] = n.to_bytes(2, 'little')
     data += blob
     const('storyMissions', len(data)); data += rec
     # the songs: first piece of 32 bytes, pieces, tempo. Then the scene theme of each mission
@@ -320,6 +326,7 @@ def main(names):
     data += routeData + bytes(-len(routeData) % 512)
     const('PieceBlock', len(data) // 512)
     const('StripBlock', len(data) // 512 + pieceBlocks)
+    const('NewColors', (len(data) // 512 + pieceBlocks + menuAt) * 512); const('BakeBlock', len(data) // 512 + pieceBlocks + menuAt + menu['bake'])   # the menus' colors and pictures
     const('MusicBlock', len(data) // 512 + pieceBlocks + len(strip) // 512)
     head.append('struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them')
     pic = lambda rows: ', '.join(f'{{ {a}, {n}, {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in rows)
@@ -330,6 +337,9 @@ def main(names):
     os.makedirs(os.path.join(GAME, 'sdcard'), exist_ok=True)
     open(os.path.join(GAME, 'sdcard/AWDATA.BIN'), 'wb').write(out)
     open(os.path.join(GAME, 'card.h'), 'w').write('\n'.join(head) + '\n')
+    now = menupics.source(texts(), [mapconv.mapName(files[m]) for m in pick])
+    old = [k for k in now if now[k] != menu['from'].get(k)] + [l for l in (goals[m][1] for m in pick) if l and l not in menu['texts']]
+    if old: print('THE MENU PICTURES ARE OLD, run spikes/boxes/newcard.py of the workspace, then this again. Changed:', *old)
     print(f'card file: {len(out)} bytes: data {len(data)}, {len(lines)} pieces (biggest {max(map(len, lines))}), strips {len(strip)}')
 
 def test():
