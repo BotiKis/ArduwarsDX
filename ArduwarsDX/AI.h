@@ -28,7 +28,7 @@ static void aiPause() {
 // The AI's view: marks the enemy units it sees now. Seen stays seen for the rest of its turn.
 static void aiLook() {
   labCheck();
-  for (uint8_t i = 0; i < enemyCount(); i++) { AWUnit &e = enemy(i); e.seen |= seenBy(selSide, e.c, e.r); }
+  for (int i = 0; i < enemyCount(); i++) { AWUnit &e = enemy(i); e.seen |= seenBy(selSide, e.c, e.r); }
 }
 
 // Closeness of tile (c, r) to building b for a unit of `kind`, from the route maps. Move classes: foot, wheels, air, ship.
@@ -36,7 +36,7 @@ static void aiLook() {
 static __attribute__((noinline)) uint8_t routeAt(uint8_t c, uint8_t r, uint8_t kind, uint8_t b) {
   uint8_t idx = moveClass(kind) * buildingCount + b;
   uint16_t tiles = mapW * mapH, low = uint8_t(tiles) * idx;   // idx * tiles without a 24-bit multiply
-  uint16_t high = uint8_t(tiles >> 8) * idx + (low >> 8);
+  int high = uint8_t(tiles >> 8) * idx + (low >> 8);
   return gridByte(c, r, mapRoutes + ((uint24_t(high) << 8) | uint8_t(low)));
 }
 
@@ -72,12 +72,12 @@ static __attribute__((noinline)) void aiGoal() {
   bool foot = isFoot(u.kind());
   role = foot ? 1 : isFerry(u.kind()) && (loaded || stranded) ? 2 : 0;
   uint8_t near = FarAway - 2 * (pgm_read_byte(&unitMove[u.kind()]) + 1), best = 0, enemies = enemyCount();   // near: closeness 2 turns away
-  uint8_t count = enemies + buildingCount;
+  int count = enemies + buildingCount;
   work.ai.goalC = u.c;
   work.ai.goalR = u.r;
   work.ai.goalB = 255;
   for (uint8_t i = 0; i < count; i++) {
-    uint8_t closeness, b, c, r;
+    int closeness, b, c, r;
     if (i < enemies) {
       AWUnit &e = enemy(i);
       if (role == 2) continue;
@@ -134,14 +134,14 @@ static __attribute__((noinline)) void aiGoal() {
 }
 
 // Scores one tile the unit can reach.
-static __attribute__((noinline)) void aiScoreTile(uint8_t c, uint8_t r) {
+static __attribute__((noinline)) void aiScoreTile(uint8_t c, int r) {
   AWUnit &u = selected();
-  uint8_t reach = unitReach(u.kind());
+  int reach = unitReach(u.kind());
   bool foot = isFoot(u.kind());
   // a unit it knows about stands there (a hidden enemy's tile looks free)
   uint8_t e = unitAt(selSide ^ 1, c, r);
   if (e != 255 && !hidden(e)) return;
-  int16_t score = 0;
+  int score = 0;
   if (unloading && c == u.c && r == u.r) return;   // it gets out, if any tile is free
   if (e == 255 && (c != u.c || r != u.r)) {
     uint8_t o = unitAt(selSide, c, r);
@@ -151,7 +151,7 @@ static __attribute__((noinline)) void aiScoreTile(uint8_t c, uint8_t r) {
     }
   }
   // get closer to the goal along a real route (enemy units: straight), prefer cover
-  uint8_t closeness = work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, u.kind(), work.ai.goalB);
+  int closeness = work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, u.kind(), work.ai.goalB);
   uint8_t cover = uint8_t(u.kind() - FirstPlane) < FirstShip - FirstPlane ? 0 : coverAt(c, r);   // planes get no cover
   score += 4 * closeness;
   // Capture, the enemy HQ most of all. New in Arduwars FX: a unit that can not capture stands next to a
@@ -166,8 +166,8 @@ static __attribute__((noinline)) void aiScoreTile(uint8_t c, uint8_t r) {
   bool take = b != 255 && !mine(b) && foot;
   if (take && c == startC && r == startR) score += 200;
   // attack (units with reach over 1 only without moving), and how close the nearest enemy it knows is
-  uint8_t tileTarget = 255, hit = 0, near = 255;
-  uint8_t shot = !unloading && (reach == 1 || (c == startC && r == startR)) ? reach : 0;   // how far it hits from this tile
+  int tileTarget = 255, hit = 0, near = 255;
+  int shot = !unloading && (reach == 1 || (c == startC && r == startR)) ? reach : 0;   // how far it hits from this tile
   for (uint8_t i = 0; i < enemyCount(); i++) {
     AWUnit &e = enemy(i);
     if (hidden(i)) continue;
@@ -192,10 +192,10 @@ static __attribute__((noinline)) void aiScoreTile(uint8_t c, uint8_t r) {
 static void aiScore() {
   work.ai.best = -32000;
   work.ai.target = 255;
-  uint8_t n = 6;
-  uint16_t i = 0;
-  for (uint8_t wr = 0; wr < RangeSize; wr++)
-    for (uint8_t wc = 0; wc < RangeSize; wc++, i++) {
+  int n = 6;
+  int i = 0;
+  for (int wr = 0; wr < RangeSize; wr++)
+    for (int wc = 0; wc < RangeSize; wc++, i++) {
       if (!bitAt(rangeBits, i)) continue;
       aiScoreTile(rangeC + wc, rangeR + wr);
       if (!--n) { n = 6; aiPause(); }
@@ -206,7 +206,7 @@ static void aiScore() {
 static void aiShow(uint8_t c, uint8_t r) {
   if (isFog(c, r)) return;
   while (true) {
-    int16_t x = camX, y = camY;
+    int x = camX, y = camY;
     glideTo(c, r);
     if (x == camX && y == camY) return;
     drawMap();
@@ -276,7 +276,7 @@ static void aiMove() {
   }
   // Ambushed: the plan is off. It attacks from where it stands (reach 1 only, it has moved), no capture.
   if (ambushed) {
-    dialog(TX(LOCA_ambush));
+    dialog(TX(LOCA_ambush), true);
     aiStay();
     aiScore();
     target = work.ai.target;
@@ -345,18 +345,18 @@ static void aiPlay() {
     }
   if (winner) return;
   bool yard = false;   // the player can have ships
-  uint8_t ferries = 0, planes = 0, ships = 0, infantry = 0, units = match.unitCount[selSide], i;
+  int ferries = 0, planes = 0, ships = 0, infantry = 0, units = match.unitCount[selSide], i;
   for (i = buildingCount; i--;) { readBuilding(i); yard |= bldKind == 4 && ownerOf(i) == uint8_t(2 - selSide); }
   AWUnit *own = &unitOf(selSide, 0);
   for (i = units; i; i--, own++) {
-    uint8_t k = own->kind();
+    int k = own->kind();
     infantry += isFoot(k);
     ferries += isFerry(k);
     if (k >= FirstShip) ships++;
     else if (k >= FirstPlane) planes++;
   }
   uint8_t hq = enemyHQ(selSide);
-  for (uint8_t top = 4; top > 1; top--) if (top == 2 || (top == 4 ? ships : planes) < 5)   // the building kind of this round: shipyards, airports, workshops
+  for (int top = 4; top > 1; top--) if (top == 2 || (top == 4 ? ships : planes) < 5)   // the building kind of this round: shipyards, airports, workshops
   for (uint8_t b = 0; b < buildingCount && match.unitCount[selSide] < MaxUnits; b++) {
     readBuilding(b);
     if (!mine(b) || bldKind != top || unitOn(bldC, bldR)) continue;
@@ -364,7 +364,7 @@ static void aiPlay() {
     bool foot = top == 2 && (infantry < 3 || infantry < units / 4);
     uint16_t best = 0;
     for (uint8_t k = 0; k < KindCount; k++) {
-      uint8_t cls = moveClass(k), sold = cls + 1;   // where it is sold, the building kinds 2 to 4
+      int cls = moveClass(k), sold = cls + 1;   // where it is sold, the building kinds 2 to 4
       if (!cls) sold = 2;
       if (sold != top) continue;
       if (!canPay(k) || (foot && cls)) continue;

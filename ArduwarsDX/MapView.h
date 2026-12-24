@@ -9,6 +9,13 @@
 // front of a unit or the cursor. Only what changed is drawn again: drawMap collects rectangles and draws each one from
 // the map picture up (redraw).
 
+// What the screen shows (enter in Turn.h).
+enum class AWScene : uint8_t { Map, Black, Battle, Story, Menu, Title, Tiles, Picker };   // Menu: the results
+AWScene scene;
+static void glints(bool on);
+// The picture is sent: from here on it may be drawn into.
+static __attribute__((noinline)) void sent() { gfx_wait(); glints(false); }
+
 uint24_t mapGrid;         // address: one byte per tile
 uint8_t *tallBits;        // in the pool, behind the map's record:  tiles with a tree or mountain top, bit r*32 + c
 // The start of a map's record (tools/dxcard.py).
@@ -21,6 +28,7 @@ uint24_t mapRoutes;        // address: the AI's route maps, in the card's data p
 uint24_t mapFirstBuilding; // address: per diagonal c+r its first building
 uint24_t mapBuildings;     // address: 7 bytes per building, back to front
 int16_t originX;
+int16_t shownX, shownY;   // the camera of the picture in the screen buffer
 
 int16_t camX, camY;       // map picture pixel at the top left of the screen
 uint8_t cursorC, cursorR;   // the tile under the screen center
@@ -38,14 +46,14 @@ extern uint8_t printY;
 static void printChar(char c);
 static void drawTopBar();
 static void prepareTopBar();
-static void drawBadge(int16_t x, int16_t y, uint8_t health);
-constexpr uint8_t MapTop = 7;   // the top bar covers the rows above
+static void drawBadge(int x, int y, uint8_t health);
+constexpr uint8_t MapTop = 11;   // the top bar covers the rows above
 constexpr uint8_t CenterY = (HEIGHT + MapTop) / 2;   // middle of the map below the top bar
 
 // In Rules.h: the selected unit, and the move range and the movement arrow, drawn under the units.
 extern uint8_t selUnit;
 // Unit i of a side, and the selected unit. Shared calls: the lookup is long on this chip.
-static __attribute__((noinline)) AWUnit &unitOf(uint8_t side, uint8_t i) {
+static __attribute__((noinline)) AWUnit &unitOf(uint8_t side, int i) {
   if (side) i += MaxUnits;
   return match.units[0][i];
 }
@@ -74,14 +82,14 @@ struct AWDrawItem {
 };
 // The draw list: first the units' part (units, owner marks, tops in front of units), made for the screen
 // plus ListMargin around it, then the cursor's part (cursor and the tops in front of it), made per picture.
-constexpr int16_t ListMargin = 32;
+constexpr int ListMargin = 32;
 constexpr uint8_t MaxListItems = 88;
 constexpr uint8_t MaxDrawItems = MaxListItems + 8;
 AWDrawItem drawItems[MaxDrawItems];
 uint8_t drawOrder[MaxDrawItems];   // item numbers sorted by key
 uint8_t drawCount, listCount, drawLimit;
 int16_t winX0, winY0;              // top left of the map picture area the list covers
-constexpr int16_t ListW = WIDTH + 2 * ListMargin, ListH = HEIGHT + 2 * ListMargin;   // its size
+constexpr int ListW = WIDTH + 2 * ListMargin, ListH = HEIGHT + 2 * ListMargin;   // its size
 
 // Buildings in that area, for the tops in front of the cursor.
 struct AWNearBuilding { uint8_t c, r, top; int16_t x, y; };
@@ -96,6 +104,9 @@ AWRect dirty, dirtyNext;           // to draw again, on the map picture. dirtyNe
 AWRect later;                      // to draw again when there is time, from the top: new fog, units that changed, what a box covered
 AWRect arrowBox;                   // the arrow's place, while there is one
 AWRect boxed;                      // on screen: what the boxes cover now
+uint8_t spot;                      // a card is open (orderCard): the map is dark but for this unit (AWDrawItem) + 1, NoUnit for none, 0 no card
+constexpr uint8_t NoUnit = 255;
+bool cardHit;                      // the map was drawn again under it
 bool barChanged;                   // the top bar shows something else
 bool drawAll;                      // draw the whole view again
 bool mapNew;                        // the map picture on screen is of another map: read all of it
@@ -154,12 +165,12 @@ static __attribute__((noinline)) uint8_t liftAt(uint8_t c, uint8_t r) {
 // Starts a read at building i of the map record.
 static __attribute__((noinline)) void seekBuilding(uint8_t i) { FX::seekData(mapBuildings + i * 7); }
 // tileX, tileY, gridByte, seekBuilding: shared calls (noinline). Copied into every caller they cost about 400 bytes more.
-static __attribute__((noinline)) int16_t tileX(uint8_t c, uint8_t r) { return (int16_t(c) - r) * 24 + originX; }
-static __attribute__((noinline)) int16_t tileY(uint8_t c, uint8_t r) { return (c + r) * 12; }
+static __attribute__((noinline)) int tileX(uint8_t c, uint8_t r) { return (int16_t(c) - r) * 24 + originX; }
+static __attribute__((noinline)) int tileY(uint8_t c, uint8_t r) { return (c + r) * 12; }
 
 // The camera that puts tile (c, r) in the middle of the map's part of the screen.
-static int16_t centerX(uint8_t c, uint8_t r) { return tileX(c, r) + 24 - WIDTH / 2; }
-static int16_t centerY(uint8_t c, uint8_t r) { return tileY(c, r) + 28 - CenterY; }
+static int centerX(uint8_t c, uint8_t r) { return tileX(c, r) + 24 - WIDTH / 2; }
+static int centerY(uint8_t c, uint8_t r) { return tileY(c, r) + 28 - CenterY; }
 static void centerOn(uint8_t c, uint8_t r) {
   camX = centerX(c, r);
   camY = centerY(c, r);
@@ -167,22 +178,22 @@ static void centerOn(uint8_t c, uint8_t r) {
 
 // Rows of a picture on the card (blocks from StripBlock + n on) into the clip rectangle's rows: 128 columns, 8 rows a block, or 64 columns, 16 rows a block.
 static __attribute__((noinline)) void screenRows(uint32_t n, uint8_t x, uint8_t w) {
-  uint8_t wide = w >> 1, rows = 512 / wide;
-  for (int16_t y = clipY0; y < clipY1; y++) memcpy(gfx_fb + y * GFX_FB_STRIDE + (x >> 1), cardBlock(StripBlock + n + y / rows) + y % rows * wide, wide);
+  int wide = w >> 1, rows = 512 / wide;
+  for (int y = clipY0; y < clipY1; y++) memcpy(gfx_fb + y * GFX_FB_STRIDE + (x >> 1), cardBlock(StripBlock + n + y / rows) + y % rows * wide, min(wide, uint8_t((clipX1 - x) >> 1)));
 }
 
 static void findCursor() {
   // Screen center to tile: undo the projection, relative to the top corner of tile (0, 0).
-  int16_t dx = camX + WIDTH / 2 - (originX + 24);
-  int16_t dy = camY + CenterY - 16;
-  uint16_t a = 2 * dy + dx, b = 2 * dy - dx, ca = a / 48, cb = b / 48;   // off the map to the left or top: a huge number
+  int dx = camX + WIDTH / 2 - (originX + 24);
+  int dy = camY + CenterY - 16;
+  unsigned a = 2 * dy + dx, b = 2 * dy - dx, ca = a / 48, cb = b / 48;   // off the map to the left or top: a huge number
   cursorOn = ca < mapW && cb < mapH;
   cursorC = ca;
   cursorR = cb;
 }
 
 // The next n bytes of an open FX read.
-static void fxReadBytes(uint8_t *to, uint16_t n) {
+static void fxReadBytes(uint8_t *to, int n) {
   for (; n; n--) *to++ = FX::readPendingUInt8();
 }
 
@@ -214,7 +225,7 @@ static void loadMap(uint8_t index) {
   tallBits = pool + bytes;
   fogBits = tallBits + bits;
   clearCache(bytes + 2 * bits);
-  for (uint16_t i = 0; i < bytes; i++) pool[i] = FX::readPendingUInt8();
+  for (int i = 0; i < bytes; i++) pool[i] = FX::readPendingUInt8();
   FX::at = tall;
   fxReadBytes(tallBits, bits);
   memset(fogBits, 0, bits);
@@ -227,22 +238,22 @@ static void loadMap(uint8_t index) {
 }
 
 // A picture at x, y on the map picture (at most 48 wide and high) reaches into the list's area.
-static __attribute__((noinline)) bool inList(int16_t x, int16_t y) {
+static __attribute__((noinline)) bool inList(int x, int y) {
   return uint16_t(x - winX0 + 47) < ListW + 47 && uint16_t(y - winY0 + 47) < ListH + 47;
 }
 
-static void addDrawItem(uint8_t key, AWPic pic, uint8_t frame, int16_t x, int16_t y, uint8_t unit = 0) {
+static void addDrawItem(int key, AWPic pic, int frame, int x, int y, int unit = 0) {
   if (!inList(x, y)) return;
   // ponytail: a full list drops the rest. 88 items fit both full armies with their marks.
   if (drawCount == drawLimit) return;
-  drawItems[drawCount] = { key, pic, frame, unit, x, y };
+  drawItems[drawCount] = { uint8_t(key), pic, uint8_t(frame), uint8_t(unit), int16_t(x), int16_t(y) };
   uint8_t i = drawCount;
   for (; i > 0 && drawItems[drawOrder[i - 1]].key > key; i--) drawOrder[i] = drawOrder[i - 1];
   drawOrder[i] = drawCount++;
 }
 
-static void addTop(uint8_t key, AWPic pic, uint8_t frame, int16_t x, int16_t y, uint8_t c) {
-  for (uint8_t i = 0; i < drawCount; i++) {
+static void addTop(int key, AWPic pic, int frame, int x, int y, uint8_t c) {
+  for (int i = 0; i < drawCount; i++) {
     AWDrawItem &d = drawItems[i];
     if (d.pic == pic && d.key == key && d.x == x && d.frame == frame) return;   // already there
   }
@@ -264,10 +275,10 @@ static void addFront(uint8_t c, uint8_t r) {
 
 // A unit stands right behind tile (c, r): on (c-1, r), (c, r-1) or (c-1, r-1).
 static bool standsBehind(uint8_t c, uint8_t r) {
-  for (uint8_t side = 0; side < 2; side++)
-    for (uint8_t i = 0; i < match.unitCount[side]; i++) {
+  for (int side = 0; side < 2; side++)
+    for (int i = 0; i < match.unitCount[side]; i++) {
       AWUnit &u = unitOf(side, i);
-      uint8_t dc = c - u.c, dr = r - u.r;
+      unsigned dc = c - u.c, dr = r - u.r;
       if (dc < 2 && dr < 2 && (dc | dr)) return true;
     }
   return false;
@@ -278,51 +289,51 @@ static void prepareList() {
   listMade = true;
   winX0 = camX - ListMargin;
   winY0 = camY - ListMargin;
-  int16_t winX1 = winX0 + ListW, winY1 = winY0 + ListH;
+  int winX1 = winX0 + ListW, winY1 = winY0 + ListH;
   drawCount = nearCount = 0;
   drawLimit = MaxListItems;
   // Tiles in the area, a little generous: diagonal c+r and screen column c-r.
-  int8_t sLo = (winY0 - 48) / 12, sHi = winY1 / 12;
-  int8_t dLo = (winX0 - originX - 48) / 24 - 1, dHi = (winX1 - originX) / 24 + 1;
-  for (uint8_t side = 0; side < 2; side++)
+  int sLo = (winY0 - 48) / 12, sHi = winY1 / 12;
+  int dLo = (winX0 - originX - 48) / 24 - 1, dHi = (winX1 - originX) / 24 + 1;
+  for (int side = 0; side < 2; side++)
     for (uint8_t i = 0; i < match.unitCount[side]; i++) {
       AWUnit &u = unitOf(side, i);
       if ((walking && side == selSide && i == selUnit) || inside(side, i)) continue;
       int8_t c = u.c, r = u.r;
-      int8_t s = c + r, d = c - r;   // small numbers: 8-bit compares
+      int s = c + r, d = c - r;   // small numbers: 8-bit compares
       if (s < sLo || s > sHi || d < dLo || d > dHi) continue;
       if (side != viewer && isFog(c, r)) continue;   // hidden in the fog
       // unit bottom 6 pixels below the diamond center
       uint8_t before = drawCount;
-      int16_t y = tileY(c, r) + 10 - liftAt(c, r);
-      int16_t x = tileX(c, r) + 12;
+      int y = tileY(c, r) + 10 - liftAt(c, r);
+      int x = tileX(c, r) + 12;
       uint8_t key = (c + r) * 4 + 3;
       addDrawItem(key, AWPic(uint8_t(AWPic::UnitA) + side + 2 * u.moved + (u.facing << 4) + (u.fortified ? PicFortified : 0) + ((u.kind() & 16) << 2) ),
                   (u.kind() & 15) | u.health << 4, x, y, side * MaxUnits + i);
       if (drawCount == before) continue;
       if (capacity(u.kind()))   // a box per unit inside
-        for (uint8_t k = 0, at = 0; (k = cargoAt(side, c, r, k)) != 255; k++, at += 9) addDrawItem(key, AWPic::Mark, 3, x + at, y + 18);
+        for (int k = 0, at = 0; (k = cargoAt(side, c, r, k)) != 255; k++, at += 9) addDrawItem(key, AWPic::Mark, 3, x + at, y + 18);
       if (!(side | i) && match.goal[0] == GoalEscort) addDrawItem(key, AWPic::Mark, 2, x + 7, y - 11);   // a story mission: the escort's star over its head
       addFront(c + 1, r);
       addFront(c, r + 1);
       addFront(c + 1, r + 1);
     }
   // Only the buildings on the diagonals near the area. A building picture may sit up to a tile off its tile.
-  int16_t s = (winY0 - 48 - 24) / 12;
-  uint8_t i = fxPeek(mapFirstBuilding + max(s, 0));
-  uint8_t sEnd = (winY1 + 24) / 12;
+  int s = (winY0 - 48 - 24) / 12;
+  int i = fxPeek(mapFirstBuilding + max(s, 0));
+  int sEnd = (winY1 + 24) / 12;
   seekBuilding(i);
   for (; i < buildingCount; i++) {
     uint8_t c = FX::readPendingUInt8();
     uint8_t r = FX::readPendingUInt8();
     if (c + r > sEnd) break;
     uint8_t kb = FX::readPendingUInt8(), kind = kb & 15;
-    uint8_t top = kb >> 4;   // its picture: the kinds, player 2's HQ, the mirrored shipyard (tools/mapconv.py)
-    int16_t x = fxRead16();
-    int16_t y = fxRead16();
+    int top = kb >> 4;   // its picture: the kinds, player 2's HQ, the mirrored shipyard (tools/mapconv.py)
+    int x = fxRead16();
+    int y = fxRead16();
     if (!inList(x, y)) continue;
     // ponytail: past 16 buildings in the area, the cursor gets no building tops.
-    if (nearCount < MaxNear) nearBuildings[nearCount++] = { c, r, top, x, y };
+    if (nearCount < MaxNear) nearBuildings[nearCount++] = { c, r, uint8_t(top), int16_t(x), int16_t(y) };
     AWBuilding &b = match.buildings[i];
     bool fog = isFog(c, r);
     if (b.owner && !fog) addDrawItem((c + r) * 4 + 1, AWPic::Mark, b.owner - 1, x + 33, y + 7);   // at the building's top right
@@ -333,8 +344,8 @@ static void prepareList() {
   FX::readEnd();
   // Fog edge: a seen tree or mountain stays bright over the fog behind it.
   for (int8_t s = max(sLo, 0); s <= min(sHi, int8_t(mapW + mapH - 2)); s++)
-    for (int8_t d = dLo + ((dLo ^ s) & 1); d <= dHi; d += 2) {
-      int8_t c = (s + d) >> 1, r = (s - d) >> 1;
+    for (int d = dLo + ((dLo ^ s) & 1); d <= dHi; d += 2) {
+      int c = (s + d) >> 1, r = (s - d) >> 1;
       if (uint8_t(c) >= mapW || uint8_t(r) >= mapH || !bitAt(tallBits, r * 32 + c)) continue;
       if (isFog(c, r) || !behindIs(c, r, true)) continue;
       addTileTop(c, r);
@@ -347,9 +358,9 @@ static void addFronts(uint8_t c, uint8_t r) {
   addFront(c + 1, r);
   addFront(c, r + 1);
   addFront(c + 1, r + 1);
-  for (uint8_t i = 0; i < nearCount; i++) {
+  for (int i = 0; i < nearCount; i++) {
     AWNearBuilding &b = nearBuildings[i];
-    uint8_t dc = b.c - c, dr = b.r - r;   // (1, 0), (0, 1) or (1, 1), or (0, 0): its own tile
+    unsigned dc = b.c - c, dr = b.r - r;   // (1, 0), (0, 1) or (1, 1), or (0, 0): its own tile
     uint8_t own = !(dc | dr);   // on its own tile: its cover (frame + 16), after the cursor, hides the cursor's back half
     if (dc < 2 && dr < 2 && !isFog(b.c, b.r))
       addTop((b.c + b.r) * 4 + 2 * own, AWPic::Top, b.top | own << 4, b.x, b.y, b.c);
@@ -359,7 +370,7 @@ static void addFronts(uint8_t c, uint8_t r) {
 // The cursor and what stands in front of it.
 static void addCursor() {
   uint8_t c = cursorC, r = cursorR;
-  int16_t x = tileX(c, r);
+  int x = tileX(c, r);
   addDrawItem(arrowOn ? 0 : (c + r) * 4 + 2, AWPic::Cursor, 0, x, tileY(c, r) + 16);   // with the arrow: first, the arrow over it
   // A unit on the cursor's tile hides the cursor: a still arrow over its head. Not over a plane, it flies above the cursor.
   for (uint8_t i = 0; i < listCount; i++) {
@@ -377,8 +388,8 @@ static void prepareCursor() {
   if (dirtyNext.x0 < dirtyNext.x1) grow(dirty, dirtyNext.x0, dirtyNext.y0, dirtyNext.x1, dirtyNext.y1);
   dirtyNext.x1 = dirtyNext.x0;
   if (cursorRect.x0 < cursorRect.x1) grow(dirty, cursorRect.x0, cursorRect.y0, cursorRect.x1, cursorRect.y1);   // where it was
-  uint8_t n = 0;
-  for (uint8_t i = 0; i < drawCount; i++)
+  int n = 0;
+  for (int i = 0; i < drawCount; i++)
     if (drawOrder[i] < listCount) drawOrder[n++] = drawOrder[i];
   drawCount = listCount;
   drawLimit = MaxDrawItems;
@@ -390,7 +401,7 @@ static void prepareCursor() {
   }
   if (cursorOn && cursorShown) addCursor();
   cursorRect.x1 = cursorRect.x0;
-  for (uint8_t i = listCount; i < drawCount; i++) itemRect(drawItems[i], walking ? dirty : dirtyNext);   // and where it is
+  for (int i = listCount; i < drawCount; i++) itemRect(drawItems[i], walking ? dirty : dirtyNext);   // and where it is
 }
 
 
@@ -413,8 +424,8 @@ RAMFUNC(awStrip) static void stripRow(const uint8_t *from, int bit, uint8_t *row
   }
 }
 // The part of a rectangle on the map picture that block b holds: bw x bh pixels, its top left at bx, by.
-static void copyBlock(uint32_t b, int16_t bx, int16_t by, int16_t bw, int16_t bh, const AWRect &r) {
-  int16_t x0 = max(bx, r.x0), x1 = min(bx + bw, r.x1), y0 = max(by, r.y0), y1 = min(by + bh, r.y1);
+static void copyBlock(uint32_t b, int bx, int by, int bw, int bh, const AWRect &r) {
+  int x0 = max(bx, r.x0), x1 = min(bx + bw, r.x1), y0 = max(by, r.y0), y1 = min(by + bh, r.y1);
   if (x0 >= x1 || y0 >= y1) return;
   const uint8_t *from = cardBlock(b) + (y0 - by) * (bw >> 1);
   for (; y0 < y1; y0++, from += bw >> 1) stripRow(from, x0 - bx, gfx_fb + (y0 - camY) * GFX_FB_STRIDE, x0 - camX, x1 - x0);
@@ -422,34 +433,34 @@ static void copyBlock(uint32_t b, int16_t bx, int16_t by, int16_t bw, int16_t bh
 enum : uint8_t { PicV, PicH, PicS, PicU, PicC };
 constexpr uint8_t blockBits[3][2] = { { 2, 8 }, { 8, 2 }, { 5, 5 } };   // V, H, S: block width and height as powers of 2
 // The map picture in a screen rectangle, from the copy on the card that takes the fewest blocks.
-static void fillMap(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
+static void fillMap(int x0, int y0, int x1, int y1) {
   if (x0 >= x1 || y0 >= y1) return;
   COUNT(map, (x1 - x0) * (y1 - y0));
   AWRect r = { int16_t(x0 + camX), int16_t(y0 + camY), int16_t(x1 + camX), int16_t(y1 + camY) };
   uint8_t best = 255, pic = 0;
-  int16_t c0 = 0, r0 = 0, c1 = 0, r1 = 0;
-  for (uint8_t i = 0; i < 3; i++) {   // the pictures start 48 left of and 24 above the map (Left, Top in tools/dxcard.py)
+  int c0 = 0, r0 = 0, c1 = 0, r1 = 0;
+  for (int i = 0; i < 3; i++) {   // the pictures start 48 left of and 24 above the map (Left, Top in tools/dxcard.py)
     uint8_t wb = blockBits[i][0], hb = blockBits[i][1];
-    int16_t a = (r.x0 + 48) >> wb, b = (r.y0 + 24) >> hb, c = (r.x1 + 47) >> wb, d = (r.y1 + 23) >> hb;
-    uint8_t n = (c - a + 1) * (d - b + 1);
+    int a = (r.x0 + 48) >> wb, b = (r.y0 + 24) >> hb, c = (r.x1 + 47) >> wb, d = (r.y1 + 23) >> hb;
+    int n = (c - a + 1) * (d - b + 1);
     if (n < best) { best = n; pic = i; c0 = a; r0 = b; c1 = c; r1 = d; }
   }
   if (best > 1) {   // or a tile's own blocks: what a unit there covers (U), or the cursor (C)
     // the tile whose cursor place holds the top left corner: x = (c-r)*24 + originX, y = (c+r)*12 + 16
     for (uint8_t k = 0; k < 2; k++) {
-      int16_t w = k ? 48 : 24, h = k ? 24 : 40, ox = originX + (k ? 0 : 12);
+      int w = k ? 48 : 24, h = k ? 24 : 40, ox = originX + (k ? 0 : 12);
       if (r.x1 - r.x0 > w || r.y1 - r.y0 > h) continue;
-      int16_t d = (r.x0 - ox + 24 * 64) / 24 - 64;   // c - r
+      int d = (r.x0 - ox + 24 * 64) / 24 - 64;   // c - r
       if (r.x1 > d * 24 + ox + w) continue;
-      for (int16_t s = (r.y0 + 24) / 12 + 1; s >= 0; s--) {   // c + r, a few tries
+      for (int s = (r.y0 + 24) / 12 + 1; s >= 0; s--) {   // c + r, a few tries
         if ((s + d) & 1) continue;
-        int16_t c = (s + d) >> 1, q = (s - d) >> 1;
+        int c = (s + d) >> 1, q = (s - d) >> 1;
         if (uint16_t(c) >= mapW || uint16_t(q) >= mapH) continue;
-        int16_t ty = s * 12 + (k ? 16 : -5 - liftAt(c, q));
+        int ty = s * 12 + (k ? 16 : -5 - liftAt(c, q));
         if (ty > r.y0) continue;
         if (r.y1 > ty + h) break;
-        uint16_t t = q * mapW + c;
-        int16_t tx = d * 24 + ox;
+        int t = q * mapW + c;
+        int tx = d * 24 + ox;
         if (!k) copyBlock(mapPics[PicU] + t, tx, ty, 24, 40, r);
         else for (uint8_t j = 0; j < 2; j++) copyBlock(mapPics[PicC] + t * 2 + j, tx, ty + j * 12, 48, 12, r);
         return;
@@ -457,9 +468,33 @@ static void fillMap(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
     }
   }
   uint8_t wb = blockBits[pic][0], hb = blockBits[pic][1];
-  for (int16_t by = r0; by <= r1; by++)
-    for (int16_t bx = c0; bx <= c1; bx++)
+  for (int by = r0; by <= r1; by++)
+    for (int bx = c0; bx <= c1; bx++)
       copyBlock(mapPics[pic] + by * (mapHdr.wide << (8 - wb)) + bx, (bx << wb) - 48, (by << hb) - 24, 1 << wb, 1 << hb, r);
+}
+
+// ---- The sea ----
+
+// Sun glints 4 pixels wide that come and go from right to left, a step every 8 pictures: one per 48 columns on every other row. They are
+// put into the finished picture before it is sent and taken out after it, so nothing else knows them and the card is not read.
+// A glint shows where 4 pixels in a row are open sea (color 13).
+static __attribute__((noinline)) void glints(bool on) {
+  static uint8_t lit[12];   // a bit for each that shows
+  if (scene != AWScene::Map && scene != AWScene::Story) return;
+  uint8_t n = 0, time = uint8_t(pictureCount - !on) >> 3;
+  for (int y = shownY & 1; y < HEIGHT; y += 2) {
+    int m = (shownY + y) / 2 + 48, t = (time + m * 7) & 15;
+    if (t > 7) continue;
+    uint32_t look = 0x44440000u >> t * 4;   // turns 13 into 9
+    for (int x = (m * 20 - shownX + 4800) % 48; x < WIDTH - 2; x += 48, n++) {
+      uint8_t *p = gfx_fb + y * GFX_FB_STRIDE + (x >> 1);
+      if (on && p[0] == 0xDD && p[1] == 0xDD) setBit(lit, n);
+      if (!bitAt(lit, n)) continue;
+      p[0] ^= look;
+      p[1] ^= look >> 8;
+    }
+  }
+  if (!on) memset(lit, 0, sizeof lit);
 }
 
 // ---- Drawing the view ----
@@ -470,7 +505,7 @@ static bool isPlane(uint8_t kind) { return uint8_t(kind - FirstPlane) < FirstShi
 // The place of an item on the map picture joins the dirty rectangle, and the cursor's rectangle (its tops do not count:
 // they show only inside it).
 static void itemRect(const AWDrawItem &d, AWRect &to) {
-  int16_t w = 16, h = 16, y = d.y;
+  int w = 16, h = 16, y = d.y;
   if (d.pic == AWPic::Top || d.pic == AWPic::Bar) return;
   if (d.pic == AWPic::Cursor) { w = 48; h = 24; }
   if (d.pic >= AWPic::UnitA) { w = 24; h = 24; if (isPlane(itemKind(d))) { y -= PlaneLift; h += PlaneLift; } }
@@ -480,7 +515,7 @@ static void itemRect(const AWDrawItem &d, AWRect &to) {
 
 // The picture of a unit, as a piece number.
 static __attribute__((noinline)) uint16_t unitPiece(const AWDrawItem &d) {
-  uint8_t which = (uint8_t(d.pic) & 15) - uint8_t(AWPic::UnitA);   // bit 0 the side, bit 1 done
+  int which = (uint8_t(d.pic) & 15) - uint8_t(AWPic::UnitA);   // bit 0 the side, bit 1 done
   return (((which & 1) * KindCount + itemKind(d)) * 2 + (uint8_t(d.pic) >> 5 & 1)) * 8 + (which & 2 ? 0 : idleStep[d.unit] & 7);
 }
 // The card reads of a picture have a limit while the camera moves, so it never comes late: at the new edge a unit that
@@ -500,7 +535,7 @@ static AWRect topRect(const AWDrawItem &d, const AWRect &r) {
 }
 // A top only gives back what something covered: it is worth its card reads only over a unit, a mark, the cursor, the arrow,
 // or shaded tiles. at: its place in the draw order. t: its place on the map picture.
-static bool topNeeded(uint8_t at, const AWRect &t, uint8_t from) {
+static bool topNeeded(int at, const AWRect &t, uint8_t from) {
   if (t.x0 >= t.x1 || t.y0 >= t.y1) return false;
   if (arrowOn && t.x0 < arrowBox.x1 && t.x1 > arrowBox.x0 && t.y0 < arrowBox.y1 && t.y1 > arrowBox.y0) return true;
   const AWDrawItem &d = drawItems[drawOrder[at]];
@@ -515,7 +550,7 @@ static bool topNeeded(uint8_t at, const AWRect &t, uint8_t from) {
   }
   return false;
 }
-static void drawTop(uint8_t at, int16_t x, int16_t y, uint8_t from) {
+static void drawTop(uint8_t at, int x, int y, uint8_t from) {
   const AWDrawItem &d = drawItems[drawOrder[at]];
   AWRect t = topRect(d, { int16_t(clipX0 + camX), int16_t(clipY0 + camY), int16_t(clipX1 + camX), int16_t(clipY1 + camY), 0 });
   if (!topNeeded(at, t, from)) return;
@@ -527,18 +562,19 @@ static void drawTop(uint8_t at, int16_t x, int16_t y, uint8_t from) {
   }
 }
 
-static void drawUnit(const AWDrawItem &d, int16_t x, int16_t y) {
+static void drawUnit(const AWDrawItem &d, int x, int y) {
   uint8_t pic = uint8_t(d.pic), facing = pic >> 4 & 3, which = (pic & 15) - uint8_t(AWPic::UnitA), lift = isPlane(itemKind(d)) ? PlaneLift : 0;
   uint16_t piece = unitPiece(d);
   if (limited && noRead(piece, ReadLimit)) { idleStep[d.unit] |= Missed; return; }
-  drawPiece(piece, x, y - lift, (facing == 1 || facing == 2 ? DrawMirror : 0) | (which & 2 ? DrawDone : 0));
+  drawPiece(piece, x, y - lift, (facing == 1 || facing == 2 ? DrawMirror : 0) | (which & 2 && d.unit + 1 != spot ? DrawDone : 0));   // the one a card points at stays bright
   if (lift || (pic & PicFortified)) drawPicture(PicSandbags + (lift != 0), x, y + 15);   // sandbags, or a plane's shadow
 }
 
 // Everything in a screen rectangle again. From: the map picture (read from the card), the ground (the map picture is fresh
 // there), or only what lies on it (nothing gets uncovered).
 uint8_t viewTop = MapTop, viewBottom = HEIGHT;   // the rows of the map on screen. The wipe opens them
-static void redraw(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t from = FromMap) {
+static void darken(int y0, int y1) { for (; y0 < y1; y0++) span(y0, 0, WIDTH, 0x77777777u, 0); }   // the colors of the fog
+static void redraw(int x0, int y0, int x1, int y1, uint8_t from = FromMap) {
   setClip(x0, max(y0, viewTop), x1, min(y1, viewBottom));
   if (clipX0 >= clipX1 || clipY0 >= clipY1) return;
   if (from == FromMap) fillMap(clipX0, clipY0, clipX1, clipY1);
@@ -548,10 +584,13 @@ static void redraw(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t from 
     drawTiles(rangePhase, false, false);   // the outline
   }
   const AWRect all = { clipX0, clipY0, clipX1, clipY1 };
-  for (uint8_t i = 0; i < drawCount; i++) {
+  uint8_t only = 0;   // the second round, on the dark map: this unit alone
+again:
+  for (int i = 0; i < drawCount; i++) {
     uint8_t n = drawOrder[i];
     AWDrawItem &d = drawItems[n];
-    int16_t x = d.x - camX, y = d.y - camY;
+    if (only && (d.pic < AWPic::UnitA || d.unit + 1 != only)) continue;
+    int x = d.x - camX, y = d.y - camY;
     if (!(d.pic == AWPic::Cursor && arrowOn) && (x >= clipX1 || x + 48 <= clipX0 || y - 20 >= clipY1 || y + 48 <= clipY0)) continue;   // the arrow reaches far from the cursor
     if (d.pic >= AWPic::UnitA) {
       if (x + 24 > clipX0 && y + 24 > clipY0 && y - (isPlane(itemKind(d)) ? PlaneLift : 0) < clipY1) drawUnit(d, x, y);
@@ -573,15 +612,21 @@ static void redraw(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t from 
   }
   // A hurt unit shows its health at its bottom right, over everything, so a unit in front can not hide it.
   // A building under capture: a bar under its tile's unit, 1 pixel per point left.
-  for (uint8_t i = 0; i < drawCount; i++) {
+  for (int i = 0; i < drawCount; i++) {
     AWDrawItem &d = drawItems[i];
+    if (only && (d.pic < AWPic::UnitA || d.unit + 1 != only)) continue;
     uint8_t health = d.frame >> 4;
-    int16_t x = d.x - camX, y = d.y - camY;
+    int x = d.x - camX, y = d.y - camY;
     if (d.pic == AWPic::Bar) {
       fillRect(x + 13, y + 35, d.frame + 2, 4, Black);
       fillRect(x + 14, y + 36, d.frame, 2, White);
-    } else if (d.pic >= AWPic::UnitA && health < 10 && x + 24 > clipX0 && x + 18 < clipX1 && y + 24 > clipY0 && y + 17 < clipY1) drawBadge(x + 18, y + 17, health);
+    } else if (d.pic >= AWPic::UnitA && health < 10 && x + 24 > clipX0 && x + 18 < clipX1 && y + 24 > clipY0 && y + 16 < clipY1) drawBadge(x + 18, y + 17, health);
   }
+  if (only == spot) return;
+  darken(clipY0, clipY1);
+  only = spot;
+  if (clipX0 < boxed.x1 && clipX1 > boxed.x0 && clipY0 < boxed.y1 && clipY1 > boxed.y0) cardHit = true;
+  goto again;
 }
 static void redraw(const AWRect &r, uint8_t from = FromMap) { if (r.x0 < r.x1) redraw(r.x0 - camX, r.y0 - camY, r.x1 - camX, r.y1 - camY, from); }
 
@@ -589,7 +634,7 @@ static void redrawPart(const AWRect &r, uint8_t from = FromMap) { crowded = true
 
 // All pictures in a rectangle on the map picture are in RAM. Reads the missing ones as far as the limit allows.
 static bool ready(const AWRect &r, uint8_t from = FromMap) {
-  for (uint8_t i = 0; i < drawCount; i++) {
+  for (int i = 0; i < drawCount; i++) {
     const AWDrawItem &d = drawItems[drawOrder[i]];
     uint16_t piece;
     AWPicture box = { 0, 1, 0, -PlaneLift, 24, 24 };
@@ -616,7 +661,6 @@ static bool ready(const AWRect &r, uint8_t from = FromMap) {
 bool fogChanged, fogDone;   // tiles changed since the last time, and the work on them is done
 constexpr uint8_t PartReads = 5;       // a picture starts no further part of a big rectangle after so many card reads
 bool rangeShown, arrowShown;   // the picture in the screen buffer has them
-int16_t shownX, shownY;   // the camera of the picture in the screen buffer
 constexpr uint8_t IdlePerPicture = 4;   // at most so many units take their next idle step in one picture
 constexpr uint8_t IdleReads = 5;        // and none once the picture has read so many blocks
 constexpr uint8_t IdleReadsMoving = 2;  // the same while the camera moves, then one unit per picture
@@ -625,22 +669,23 @@ constexpr uint8_t IdleReadsMoving = 2;  // the same while the camera moves, then
 // card reads for them never pile up. With many different units in view they skip steps instead of slowing the game.
 static void idle(bool moving) {
   static uint8_t at, waited;
-  uint8_t want = pictureCount >> 3 & 7, done = 0;
-  for (uint8_t i = 0; i < 2 * listCount && done < (moving ? 1 : IdlePerPicture); i++) {   // first the missed units, then the others
+  int want = pictureCount >> 3 & 7, done = 0;
+  for (int i = 0; i < 2 * listCount && done < (moving ? 1 : IdlePerPicture); i++) {   // first the missed units, then the others
     at = (at + 1) % listCount;
     if (i >= listCount && pictureReads >= (moving ? IdleReadsMoving : IdleReads)) return;
     AWDrawItem &d = drawItems[at];
     if (d.pic < AWPic::UnitA) continue;
+    if (spot && i >= listCount && d.unit + 1 != spot) continue;   // on the dark map the others stand still
     uint8_t &step = idleStep[d.unit];
     if (i < listCount ? !(step & Missed) : (uint8_t(d.pic) & 15) > uint8_t(AWPic::UnitB) || step == want) continue;
-    int16_t top = d.y - (isPlane(itemKind(d)) ? PlaneLift : 0);
-    int16_t bottom = step & Missed ? d.y + 24 : top + 24;   // a plane that was not drawn yet: its shadow too
+    int top = d.y - (isPlane(itemKind(d)) ? PlaneLift : 0);
+    int bottom = step & Missed ? d.y + 24 : top + 24;   // a plane that was not drawn yet: its shadow too
     step = step & Missed ? step & 7 : want;
-    int16_t x = d.x - camX, y = top - camY;
+    int x = d.x - camX, y = top - camY;
     if (x >= WIDTH || x <= -24 || y >= HEIGHT || bottom - camY <= MapTop) continue;
-    if (!ready({ d.x, top, int16_t(d.x + 24), int16_t(bottom), 0 }) && ++waited < 4) { step |= Missed; at += listCount - 1; return; }   // its pictures come first, the same unit goes on in the next picture
+    if (!ready({ d.x, top, d.x + 24, bottom, 0 }) && ++waited < 4) { step |= Missed; at += listCount - 1; return; }   // its pictures come first, the same unit goes on in the next picture
     waited = 0;
-    redrawPart({ d.x, top, int16_t(d.x + 24), bottom, 0 });
+    redrawPart({ d.x, top, d.x + 24, bottom, 0 });
     done++;
   }
 }
@@ -651,7 +696,7 @@ static void growView(AWRect &r) { grow(r, camX, camY + MapTop, camX + WIDTH, cam
 // The next part of a rectangle: a small one whole, of a big one at most `wide` pixels of a row of the card's 32 x 32 blocks.
 // Only what is on screen. False: nothing is left.
 static bool isBig(const AWRect &r) { return r.x > r.x0 || r.x1 - r.x0 > 48 || r.y1 - r.y0 > 40; }   // begun as a big one: still one
-static int16_t rowEnd(int16_t y) { return ((y + 24) & ~31) + 32 - 24; }
+static int rowEnd(int y) { return ((y + 24) & ~31) + 32 - 24; }
 static bool nextPart(AWRect &r, AWRect &p, uint8_t wide, bool split = false) {
   p.y0 = max(r.y0, camY + MapTop);
   if (p.y0 >= rowEnd(r.y0)) r.x = r.x0;   // the camera went past the begun row: nothing of the next one is done
@@ -741,9 +786,9 @@ static void checkPicture() {
 #endif
 
 static void drawMap() {
-  gfx_wait();
+  sent();
   bool blink = pictureCount * 3 >> 5 & 1;   // black and white swap every 10 to 11 pictures
-  if (blink != cursorBlink) {
+  if (blink != cursorBlink && !spot) {
     cursorBlink = blink;
     if (cursorOn && cursorShown) grow(dirtyNext, tileX(cursorC, cursorR), tileY(cursorC, cursorR) + 16, tileX(cursorC, cursorR) + 48, tileY(cursorC, cursorR) + 40);
   }
@@ -752,7 +797,7 @@ static void drawMap() {
   if (rangeOn != rangeShown || arrowOn != arrowShown) growView(later);
   rangeShown = rangeOn;
   arrowShown = arrowOn;
-  int16_t dx = shownX - camX, dy = shownY - camY;   // how far the old picture moves on screen
+  int dx = shownX - camX, dy = shownY - camY;   // how far the old picture moves on screen
   uint16_t ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
   if (some(boxed) && !(some(was) && was.x0 <= boxed.x0 && was.y0 <= boxed.y0 && was.x1 >= boxed.x1 && was.y1 >= boxed.y1))   // it is gone, or a smaller one came
     grow(later, boxed.x0 + shownX, boxed.y0 + shownY, boxed.x1 + shownX, boxed.y1 + shownY);
@@ -765,7 +810,7 @@ static void drawMap() {
     drawAll = true;
   } else if ((dx || dy) && !drawAll) {
     gfx_scroll(MapTop, HEIGHT - MapTop, dx, dy);
-    int16_t top = dy > 0 ? MapTop + dy : MapTop, bottom = dy < 0 ? HEIGHT + dy : HEIGHT;   // the rows that only moved
+    int top = dy > 0 ? MapTop + dy : MapTop, bottom = dy < 0 ? HEIGHT + dy : HEIGHT;   // the rows that only moved
     limited = true;
     if (dy) redraw(0, dy > 0 ? MapTop : bottom, WIDTH, dy > 0 ? top : HEIGHT);
     if (dx) redraw(dx > 0 ? 0 : WIDTH + dx, top, dx > 0 ? dx : WIDTH, bottom);
@@ -817,6 +862,7 @@ static void drawMap() {
 
 // The wipe opens the map: `shift` rows at the top and the bottom are still black. Draws the rows that came free.
 static void openMap(uint8_t shift) {
+  sent();
   static uint8_t shown = HEIGHT / 2;
   uint8_t top = max(shift, MapTop);
   if (shown == HEIGHT / 2) none(later);
@@ -844,11 +890,11 @@ static void panCamera() {
   if (b & (UP_BUTTON | DOWN_BUTTON)) camY += b & DOWN_BUTTON ? speed : -speed;
 }
 
-static __attribute__((noinline)) int16_t clampTo(int16_t v, int16_t top) { return v < 0 ? 0 : v > top ? top : v; }
+static __attribute__((noinline)) int clampTo(int v, int top) { return v < 0 ? 0 : v > top ? top : v; }
 
 // Once per picture, after the camera moved: blocks, cursor and draw list.
 static void updateMapView() {
-  int16_t span = (mapW + mapH) * 12;
+  int span = (mapW + mapH) * 12;
   // One tile past the map on every side, so the screen center reaches the corner tiles (the strips on the card hold the black around the map).
   camX = clampTo(camX + 48, 2 * span - WIDTH + 96) - 48;
   camY = clampTo(camY + 24, span + 72 - HEIGHT) - 24;

@@ -1,12 +1,12 @@
 #pragma once
 // The battle scene: the FX scene (see Battle.h there) on 128 rows, stand-in pictures and layout. The attacker stands in the left half, the defender in
-// the right half, each on the background of its own tile. On top of each half a plate: health bar, number, a shield per point of cover.
+// the right half, each on the background of its own tile. On top of each half a plate in the army's color: name, health as bar and number, a shield per point of cover.
 // One figure per 3 or so health points. The attacker fires, the shot flies across, the defender's health counts down and its figures
-// flicker out one by one. Then the counterattack, then back. The rules are decided in fight() (Turn.h) before the scene plays.
+// blow up one by one. Then the counterattack, then back. The rules are decided in fight() (Turn.h) before the scene plays.
 // Only the rows that change are drawn again. The backgrounds come straight from the card (8 blocks a half), the figures through the cache.
 constexpr uint8_t ShotFrame = 2, SparkFrame = 3, NoFx = 255;
-const int8_t figureXY[3][2] = { { -14, 40 }, { 14, 50 }, { 0, 68 } };   // in the left half, back to front. n figures use the last n
-constexpr uint8_t FightTop = 28, FightBottom = 117, PlateH = 17, LabelY = 121;   // the rows of the figures, the plate, the names
+const int8_t figureXY[3][2] = { { 15, 40 }, { -4, 56 }, { 14, 73 } };   // in the left half, back to front, on the ground. n figures use the last n. Planes fly AirUp rows higher
+constexpr uint8_t FightTop = 24, FightBottom = 122, PlateH = 21, ShotY = 62, AirUp = 16, PressY = 119, NameBottom = 10;   // the rows of the figures, the plate with its shields, the shot, PRESS B
 
 static __attribute__((noinline)) uint8_t figures(uint8_t health) { return uint8_t(health * 3 + 9) / 10; }   // 10-7: 3, 6-4: 2, 3-1: 1
 
@@ -17,72 +17,74 @@ static void setFighter(uint8_t h, uint8_t side, const AWUnit &u) {
   f.health = u.health;
   f.dx = 0;
   uint8_t b = buildingAt(u.c, u.r);
-  bool plane = isPlane(f.kind);
-  f.back = plane ? 13 : b == 255 ? terrainAt(u.c, u.r) : bldKind == 0 && ownerOf(b) == 2 ? 12 : 7 + (bldKind == Lab ? 1 : bldKind);   // a lab fights on the city's
+  uint8_t sort = f.kind - FirstPlane;   // 0-3 a plane, 4-7 a ship
+  bool plane = sort < 4;
+  f.back = plane ? 13 : sort < 8 ? 3 : b == 255 ? terrainAt(u.c, u.r) : bldKind == 0 && ownerOf(b) == 2 ? 12 : 7 + (bldKind == Lab ? 1 : bldKind);   // ships always at sea, a lab fights on the city's
   f.shields = plane ? 0 : coverAt(u.c, u.r) + (u.fortified ? FortifyBonus : 0);
 }
 
-static void effect(int16_t x, int16_t y, uint8_t frame, uint8_t how = 0) { drawCells(x, y, 32, 32, EffectPieces + frame * EffectRoom, how); }
-static uint8_t idle(uint8_t h) { return (pictureCount + h * 4) >> 3; }   // the halves step in turn: never both in one picture
-static void battleRows(int16_t y0, int16_t y1, uint8_t halves) {
+// A picture in half h, x from the outer edge: the right half is the left one mirrored.
+static __attribute__((noinline)) void inHalf(int h, int x, int y, int w, int high, int piece) { drawCells(h ? WIDTH - x - w : x, y, w, high, piece, h ? DrawMirror : 0); }
+static __attribute__((noinline)) void effect(int h, int x, int y, int frame) { inHalf(h, x, y, 32, 32, EffectPieces + frame * EffectRoom); }
+static int idle(uint8_t h) { return (pictureCount + h * 4) >> 3; }   // the halves step in turn: never both in one picture
+static int boomStep(uint8_t h) { return arena.boomHalf == h ? (arena.boomTime + 7) >> 3 : 0; }   // a lost figure: 2 the explosion, 1 its smoke, 0 gone
+// halves: 1 left, 2 right, + 4 only the plate without its name, whose letters would be reads: from row 0 on the number, from NameBottom on all.
+static void battleRows(int y0, int y1, uint8_t halves) {
   gfx_wait();
   for (uint8_t h = 0; h < 2; h++) {
     if (!(halves & 1 << h)) continue;
     const AWFighter &f = arena.fighters[h];
     uint8_t x0 = h * 64;
-    setClip(x0, y0, x0 + 64, y1);
+    setClip(halves & 4 && !y0 ? x0 + 46 : x0, y0, x0 + 64, y1);
     if (clipY0 >= clipY1) break;
-    screenRows(BacksStrip + f.back * 8, x0, 64);
-    // The figure lost last flickers out in its place: it is the slot before the first figure left.
-    uint8_t first = 3 - figures(f.health), step = idle(h);
-    if (arena.boomTime & 2 && arena.boomHalf == h) first--;
+    if (!(halves & 4)) screenRows(BacksStrip + f.back * 8, x0, 64);
+    int first = 3 - figures(f.health), step = idle(h);
     if (uint8_t(f.kind - 3) > 7 && f.kind != Airlift) step >>= 1;   // wheels and rotors step every 8 pictures, the rest every 16
-    uint16_t piece = FighterPieces + ((f.side * KindCount + f.kind) * 4 + (step & 3)) * FighterRoom;
-    for (uint8_t i = first; i < 3; i++) {
-      int16_t x = figureXY[i][0] + f.dx, y = figureXY[i][1];
-      if (h) x = WIDTH - x - 48;
-      drawCells(x, y, 48, 48, piece, h ? DrawMirror : 0);
-      if (arena.fxFrame != NoFx && arena.fxHalf == h) effect(x + (arena.fxFrame < SparkFrame ? (h ? -12 : 28) : 8), y + 12, arena.fxFrame, h ? DrawMirror : 0);   // muzzle flash at the front, sparks in the middle
+    int piece = FighterPieces + ((f.side * KindCount + f.kind) * 4 + (step & 3)) * FighterRoom;
+    // Ship, battleship and lander: one large ship whose rear the screen's edge cuts off. Every third of its health lost is an explosion on it.
+    // The figure lost last blows up in its place: it is the slot before the first figure left.
+    int boom = boomStep(h);
+    uint8_t ship = f.kind - FirstShip;
+    if (ship < 3 && (first < 3 || boom > 1)) inHalf(h, f.dx - 2, FightTop, 64, 96, ShipPieces + ((f.side * 3 + ship) * 4 + (step & 3)) * ShipRoom);
+    for (int i = first - (boom > 0); i < 3; i++) {
+      int x = figureXY[i][0] + f.dx, y = figureXY[i][1];
+      if (f.back == 13) y -= AirUp;
+      if (i < first || ship >= 3) inHalf(h, x, y, 48, 48, i < first ? BoomPieces - BoomRoom + boom * BoomRoom : piece);
+      if (ship < 3 && arena.fxFrame < SparkFrame) { if (i < 2) continue; y = ship == 1 ? 26 : 46; }   // one muzzle flash, at its gun
+      if (i >= first && arena.fxFrame != NoFx && arena.fxHalf == h) effect(h, x + (arena.fxFrame < SparkFrame ? 24 : 8), y + 16, arena.fxFrame);   // muzzle flash at the front, sparks in the middle
     }
     if (clipY0 < PlateH) {
-      drawCells(x0, 0, 64, PlateH, PlatePieces + f.shields * PlateRoom, 0);
-      fillRect(x0 + 4, 4, f.health * 4, 4, White);
+      drawCells(x0, 0, 64, PlateH, PlatePieces + ((f.side * 11 + f.health) * 8 + f.shields) * PlateRoom, 0);
+      fillRect(x0 + 3 + f.health * 4, 10, (arena.was[h] - f.health) * 4, 4, 7);   // the health lost in this fight, in yellow
       textWhite = true;
-      printNumber(x0 + 48, 4, f.health);
-    }
-    if (clipY1 > LabelY - 2) {   // YOU and ENEMY, or PLAYER 1 and PLAYER 2 in white on a black checker
-      AWText label = f.side == match.aiSide ? TX(LOCA_enemy) : match.aiSide != NoAI ? TX(LOCA_you) : f.side ? TX(LOCA_player2) : TX(LOCA_player1);
-      uint8_t w = textWidth(label, 3), lx = h ? WIDTH - w : 0;
-      for (uint8_t y = LabelY - 2; y < HEIGHT; y++) span(y, lx, lx + w, y & 1 ? 0x0F0F0F0F : 0xF0F0F0F0, 0);
-      textWhite = true;
-      printAt(lx + 2, LabelY, label);
+      if (!(halves & 4)) printAt(x0 + 3, 1, sideName(f.side, TX(LOCA_player1), TX(LOCA_player2)));
     }
     textWhite = false;
   }
   setClip(0, y0, WIDTH, y1);
-  if (arena.shotX != NoFx) effect(arena.shotX, 62, ShotFrame, arena.fxHalf ? DrawMirror : 0);
+  if (arena.shotX != NoFx) effect(arena.fxHalf, arena.shotX, ShotY, ShotFrame);
   fillRect(63, 0, 2, HEIGHT, Black);   // the line between the halves
   noClip();
 }
 static void drawBattle() {
   uint8_t halves = 0;
-  for (uint8_t h = 0; h < 2; h++) {   // only a half that looks different from the last picture
+  for (uint8_t i = 0; i < 2 && !halves; i++) {   // only a half that looks different from the last picture, one per picture, in turn
+    uint8_t h = (pictureCount + i) & 1;
     AWFighter &f = arena.fighters[h];
-    uint16_t look = f.health << 8 | (idle(h) & 7) | (f.dx & 3) << 3 | (arena.fxHalf == h ? arena.fxFrame & 7 : 7) << 5;
-    if (arena.boomHalf == h) look |= (arena.boomTime & 2) << 12;
+    int look = f.health << 8 | (idle(h) & 7) | (f.dx & 3) << 3 | (arena.fxHalf == h ? arena.fxFrame & 7 : 7) << 5 | boomStep(h) << 12;
     if (look != f.shown) halves |= 1 << h;
     f.shown = look;
   }
   if (halves) battleRows(FightTop, FightBottom, halves);
-  if (arena.shotX != NoFx) battleRows(62, 94, 3);   // the shot in flight
+  if (arena.shotX != NoFx) battleRows(ShotY, ShotY + 32, 3);   // the shot in flight
 #ifdef CHSIM
-  checkScreen(116, [] { battleRows(0, HEIGHT, 3); });
+  if (!halves) checkScreen(116, [] { battleRows(0, HEIGHT, 3); });   // else the other half may still wait
 #endif
 }
 
 // n steps of the scene, a picture each. With A held 2 of 3 steps have no picture: 3 times as fast. A lost figure's
-// flicker runs on by itself.
-static void battlePictures(uint8_t n) {
+// explosion runs on by itself.
+static void battlePictures(int n) {
   static uint8_t skip;
   for (; n; n--) {
     if (skip) skip--;
@@ -100,26 +102,27 @@ static void battleShot(uint8_t h, uint8_t left) {
   AWFighter &s = arena.fighters[h], &t = arena.fighters[h ^ 1];
   playSound(SoundThump);
   arena.fxHalf = h;
-  for (uint8_t i = 0; i < 16; i++) {   // muzzle flash, recoil, then the shot flies across the middle
+  for (int i = 0; i < 16; i++) {   // muzzle flash, recoil, then the shot flies across the middle
     if (i < 8) { arena.fxFrame = i / 4; s.dx = i < 4 ? -2 : -1; }
-    else { arena.fxFrame = NoFx; s.dx = 0; arena.shotX = h ? 64 - 4 * (i - 8) : 32 + 4 * (i - 8); }
+    else { arena.fxFrame = NoFx; s.dx = 0; arena.shotX = 32 + 4 * (i - 8); }
     battlePictures(1);
   }
   arena.shotX = NoFx;
-  battleRows(62, 94, 3);
+  battleRows(ShotY, ShotY + 32, 3);
   playSound(SoundHit);
   arena.fxHalf = h ^ 1;
-  for (uint8_t i = 0, k = 0, sp = 0; i < 24 || t.health > left; i++) {   // sparks, shake, health counts down
+  for (int i = 0, k = 0, sp = 0; i < 24 || t.health > left; i++) {   // sparks, shake, health counts down
     arena.fxFrame = SparkFrame + sp;
     t.dx = i & 2 ? -1 : 1;
     if (k == 2 && t.health > left) {
       uint8_t before = figures(t.health);
       if (figures(--t.health) < before) {
         arena.boomHalf = h ^ 1;
-        arena.boomTime = 12;
+        arena.boomTime = 16;
         playSound(t.health ? SoundHit : SoundDestroyed);
       }
-      battleRows(0, PlateH, 2 >> h);
+      battleRows(0, PlateH, (2 >> h) + 4);
+      battleRows(NameBottom, PlateH, (2 >> h) + 4);
     }
     if (++k == 3) { k = 0; sp ^= 1; }
     battlePictures(1);
@@ -134,6 +137,7 @@ static void battleShot(uint8_t h, uint8_t left) {
 static void battle(uint8_t left0, uint8_t left1) {
   arena.fxFrame = arena.shotX = NoFx;
   arena.boomTime = 0;
+  for (uint8_t h = 0; h < 2; h++) arena.was[h] = arena.fighters[h].health;
   enter(AWScene::Battle);
   wipe(true);
   battlePictures(PicturesPerSecond);   // 1 s to see who fights where
@@ -141,8 +145,8 @@ static void battle(uint8_t left0, uint8_t left1) {
   if (left0 < arena.fighters[0].health) battleShot(1, left0);
   do {   // A or B goes back to the map, PRESS B blinks
     drawBattle();
-    battleRows(LabelY - 4, HEIGHT, 3);
-    pressB(LabelY);
+    if (!(pictureCount & 31)) battleRows(PressY - 1, HEIGHT, 3);   // it comes or goes
+    pressB(PressY);   // every time: a figure drawn again covers its upper rows
     nextPicture();
   } while (!(confirmed() || backed()));
   enter(AWScene::Map);

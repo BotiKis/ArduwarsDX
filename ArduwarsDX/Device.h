@@ -81,7 +81,7 @@ static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) {
 }
 
 // Slots from byte `from` of the pool on, all empty.
-static void clearCache(uint16_t from) {
+static void clearCache(int from) {
   from = (from + 3) & ~3;
   slots = pool + from;
   slotCount = min((PoolSize - from) / SlotSize, MaxSlots);
@@ -90,19 +90,20 @@ static void clearCache(uint16_t from) {
 // 648 bytes for the move range: the cache's last 3 slots, what was in them comes from the card again. The library's send
 // buffers are too small for it, they hold 1 row of the screen instead of 2 (tools/game.py), which saves 512 bytes.
 static uint8_t *workArea() {
-  for (uint8_t i = slotCount - 3; i < slotCount; i++) slotTag[i] = NoTag;
+  for (int i = slotCount - 3; i < slotCount; i++) slotTag[i] = NoTag;
   return slots + (slotCount - 3) * SlotSize;
 }
 static __attribute__((noinline)) int8_t findSlot(uint16_t tag) {
-  for (uint8_t i = 0; i < slotCount; i++) if (slotTag[i] == tag) return i;
+  for (int i = 0; i < slotCount; i++) if (slotTag[i] == tag) return i;
   return -1;
 }
 // A piece or a data window, from its slot or the card. Stays valid until the next call.
 static __attribute__((noinline)) const uint8_t *cached(uint16_t tag) {
-  int8_t s = findSlot(tag);
+  static uint8_t last;   // texts ask for the same slot again and again
+  int s = slotTag[last] == tag ? last : findSlot(tag);
   if (s < 0) {   // the slot used the longest time ago
     s = 0;
-    for (uint8_t i = 0; i < slotCount; i++) {
+    for (int i = 0; i < slotCount; i++) {
       if (slotTag[i] == NoTag) { s = i; break; }
       if (crowded ? uint16_t(slotClock - slotUsed[i]) < uint16_t(slotClock - slotUsed[s]) : uint16_t(slotClock - slotUsed[i]) > uint16_t(slotClock - slotUsed[s])) s = i;
     }
@@ -112,6 +113,7 @@ static __attribute__((noinline)) const uint8_t *cached(uint16_t tag) {
     slotTag[s] = tag;
   }
   slotUsed[s] = ++slotClock;
+  last = s;
   return slots + s * SlotSize;
 }
 
@@ -132,11 +134,11 @@ static uint8_t fxByte() { return FX::readPendingUInt8(); }
 
 // ---- Drawing ----
 
-int16_t clipX0, clipY0, clipX1 = WIDTH, clipY1 = HEIGHT;   // nothing is drawn outside
-struct AWRect { int16_t x0, y0, x1, y1, x; };   // x: a big one is drawn in parts, its first row is done up to here
+int clipX0, clipY0, clipX1 = WIDTH, clipY1 = HEIGHT;   // nothing is drawn outside
+struct AWRect { int x0, y0, x1, y1, x; };   // x: a big one is drawn in parts, its first row is done up to here
 AWRect over;             // what was drawn since the map was drawn (boxes, wipes, menus): drawMap repairs it
 
-static void grow(AWRect &a, int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
+static void grow(AWRect &a, int x0, int y0, int x1, int y1) {
   if (a.x0 >= a.x1) { a = { x0, y0, x1, y1, x0 }; return; }
   if (x0 < a.x0) a.x0 = x0;
   if (y0 < a.y0) a.y0 = y0;
@@ -144,7 +146,7 @@ static void grow(AWRect &a, int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
   if (y1 > a.y1) a.y1 = y1;
   a.x = a.x0;
 }
-static void setClip(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
+static void setClip(int x0, int y0, int x1, int y1) {
   clipX0 = max(x0, 0);
   clipY0 = max(y0, 0);
   clipX1 = min(x1, int16_t(WIDTH));
@@ -161,7 +163,7 @@ RAMFUNC(awSpan) static void rowSpan(uint8_t y, uint8_t x0, uint8_t x1, uint32_t 
   m &= end;
   *w = (*w & (keep | ~m)) | (set & m);
 }
-static __attribute__((noinline)) void span(int16_t y, int16_t x0, int16_t x1, uint32_t keep, uint32_t set) {
+static __attribute__((noinline)) void span(int y, int x0, int x1, uint32_t keep, uint32_t set) {
   if (y < clipY0 || y >= clipY1) return;
   if (x0 < clipX0) x0 = clipX0;
   if (x1 > clipX1) x1 = clipX1;
@@ -207,22 +209,22 @@ RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, uint8_t h
     }
   }
 }
-static __attribute__((noinline)) void drawPiece(uint16_t piece, int16_t x, int16_t y, uint8_t how) {
+static __attribute__((noinline)) void drawPiece(int piece, int x, int y, uint8_t how) {
   const uint8_t *p = cached(piece);
   COUNT(pieces, 1);
   COUNT(pixels, p[0] * 8 * p[1]);
   pieceRows(p, x, y, how, clipX0, clipY0, clipX1, clipY1);
 }
-static __attribute__((noinline)) void drawPicture(uint8_t picture, int16_t x, int16_t y, uint8_t how = 0) {
+static __attribute__((noinline)) void drawPicture(int picture, int x, int y, uint8_t how = 0) {
   const AWPicture &p = pictures[picture];
   if (x + p.x0 >= clipX1 || x + p.x1 <= clipX0 || y + p.y0 >= clipY1 || y + p.y1 <= clipY0) return;   // not worth a read
-  for (uint8_t i = 0; i < p.count; i++) drawPiece(p.first + i, x, y, how);
+  for (int i = 0; i < p.count; i++) drawPiece(p.first + i, x, y, how);
 }
 
 enum : uint8_t { Black = 0, Dark = 8, Light = 1, White = 9 };   // palette numbers (standin_colors.py)
-static __attribute__((noinline)) void fillRect(int16_t x, int16_t y, uint8_t w, uint8_t h, uint8_t gray) {
+static __attribute__((noinline)) void fillRect(int x, int y, int w, uint8_t h, uint8_t gray) {
   grow(over, x, y, x + w, y + h);
-  for (int16_t r = y; r < y + h; r++) span(r, x, x + w, 0, gray * 0x11111111u);
+  for (int r = y; r < y + h; r++) span(r, x, x + w, 0, gray * 0x11111111u);
 }
 
 // ---- Buttons and pictures ----

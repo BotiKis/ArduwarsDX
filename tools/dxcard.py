@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens
+import story, songs, screens, boxfont, continentwater
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -132,7 +132,7 @@ def texts():   # loca.txt: (name or None, text)
     for line in open(os.path.join(ROOT, 'ArduwarsFX/fxdata/loca.txt')):
         line = line.split("'")
         if len(line) == 3 and 'string' in line[0] and not line[0].startswith('//'):
-            out.append((line[0].split('=')[0].strip() if '=' in line[0] else None, line[1]))
+            out.append((line[0].split('=')[0].strip() if '=' in line[0] else None, ''.join(n.ljust(12, '\0') for n in line[1].split('|')) if '|' in line[1] else boxfont.text(line[1])))
     return out
 
 def runJob(f): return job(f)
@@ -183,6 +183,8 @@ def main(names):
     hack = Image.open(os.path.join(ART, 'map/hackCard_128x40.png')).convert('RGBA')   # mission 15, two halves a picture
     cells('Hack', hack, grid(hack, 64, 40), 'Map')
     screens.sprites(cells, color, ART, head)   # battle, menus, dust
+    press = boxfont.picture(dict(texts())['LOCA_pressB'], 40, 9, 3, 1); press.putdata([color.RGB[9 if p[0] else 0] + (255,) for p in press.getdata()])
+    keep = color.paint; color.paint = lambda im, c, water=(): im; cells('Press', press, [(0, 0, 40, 9)], 'Map'); color.paint = keep   # as painted() in screens.py
     if len(lines) % 2: lines.append(bytes(8))   # a map's pieces start a block
     const('MapPieces', len(lines))
 
@@ -243,7 +245,9 @@ def main(names):
                        + len(ram).to_bytes(2, 'big') + firstAt.to_bytes(2, 'big') + (firstAt + len(first)).to_bytes(2, 'big') + routeAt.to_bytes(3, 'big')
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
         print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, map blocks {[len(p) // 512 for p in parts]}')
-    parts, _, W = layouts(color.paint(A('continentIso_128x128.png'), color.Paper), 11, 11, [0] * 121, 'Story')
+    sea = A('continentIso_128x128.png'); isle = color.paint(sea, color.Paper)
+    for xy in continentwater.waterPixels(sea): isle.putpixel(xy, color.rgb(color.Sets['Story'][13]) + (255,))
+    parts, _, W = layouts(isle, 11, 11, [0] * 121, 'Story')
     const('ContinentStrip', len(strip) // 512); const('ContinentWide', W // 256)
     head.append('const uint16_t continentPart[3] = { ' + ', '.join(str(sum(map(len, parts[:i])) // 512) for i in range(3)) + ' };')
     strip += b''.join(parts[:3])
@@ -257,14 +261,21 @@ def main(names):
     const('mapLists', len(data)); at = 0
     for run, rows in listLines: data += bytes([at, len(rows)]) + number(run).to_bytes(2, 'little'); at += len(rows)
     const('mapLines', len(data)); data += bytes(m for _, rows in listLines for m in rows)
+    data += bytes(-len(data) % 512)   # 32 glyphs in one read: signs and digits, capitals, small letters
+    const('boxFont', len(data)); data += boxfont.Data
+    pick = [m for m in listLines[0][1] if m != 255]; assert listLines[0][1] == listLines[1][1], 'one dial for both lists: every map must be in both'
+    firsts = [i - listLines[0][1][:i].count(255) for i, m in enumerate(listLines[0][1]) if m == 255]   # where each category starts on the dial
+    const('PickCount', len(pick)); const('pickMaps', len(data))   # per place on the dial: the map, the first place of the category before and after
+    for i, m in enumerate(pick): c = sum(f <= i for f in firsts) - 1; data += bytes([m, firsts[c - 1], firsts[(c + 1) % len(firsts)]])
     const('mapText', len(data))
-    for t in text: data += t.encode() + b'\0'
+    lineOf = {l for _, l in goals}
+    for t in text: data += (boxfont.say if t in lineOf else boxfont.title)(t).encode() + b'\0'
     data += bytes(-len(data) % 32)   # 32 bytes each: one lies in one read
     const('palettes', len(data))
     for s in color.Sets.values(): data += b''.join(color.c565(v).to_bytes(2, 'little') for v in s)
     for name, t in texts():
         if name: const(name, len(data))
-        data += t.encode() + b'\0'
+        data += t.encode('latin-1') + b'\0'
 
     src = open(os.path.join(ROOT, 'Assets/Story/story.txt')).read().replace('ARDUWARS FX', 'ARDUWARS DX')   # the FX game's script, with this game's name
     cast, blob, rec, credit, lostAt = story.build(src, MAPS)

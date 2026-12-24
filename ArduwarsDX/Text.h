@@ -1,53 +1,80 @@
 #pragma once
-// The letters: the first 128 bytes of TinyfontSprite.c (Arduboy-TinyFont), space to underscore. The game prints
-// no lower case. The ^ is a pawn (the last 4 low nibbles): the top bar's mark for units that can still act.
-const uint8_t TINYFONT_SPRITE[] PROGMEM = {
-  0x00, 0xB0, 0x00, 0x00, 0xA1, 0x70, 0xE1, 0x50, 0x96, 0x4F, 0x26, 0x90, 0x0F, 0x1D, 0x07, 0x0C,
-  0x00, 0x96, 0x69, 0x00, 0x4A, 0xE4, 0x4A, 0x00, 0x48, 0x44, 0x40, 0x00, 0x80, 0x68, 0x10, 0x00,
-  0x0F, 0x99, 0xFB, 0x8F, 0x9D, 0xBD, 0xBB, 0xFB, 0x77, 0xD4, 0xD4, 0xDF, 0x1F, 0x1A, 0x1A, 0xFE,
-  0x7F, 0x5D, 0x5D, 0xFF, 0x80, 0x5A, 0x00, 0x00, 0xA0, 0xA4, 0xAA, 0x00, 0x10, 0xBA, 0x34, 0x00,
-  0xFF, 0x59, 0x53, 0xF3, 0xFF, 0x9B, 0x9B, 0x9E, 0xFF, 0xB9, 0xB9, 0x96, 0xFF, 0x95, 0x95, 0xD1,
-  0x9F, 0xF4, 0x94, 0x0F, 0xFC, 0x29, 0x5F, 0x91, 0xFF, 0x18, 0x38, 0xF8, 0xFF, 0x92, 0x94, 0xFF,
-  0xFF, 0x95, 0xD5, 0xF7, 0xBF, 0xB5, 0xDD, 0xD7, 0xF1, 0x8F, 0x81, 0xF1, 0xF7, 0x88, 0xC8, 0xF7,
-  0x79, 0xC6, 0x46, 0x79, 0x09, 0xFD, 0x9B, 0x09, 0x01, 0x96, 0xF8, 0x00, 0x8C, 0x8F, 0x8F, 0x8C,
-};
-
+// The letters come from the SD card (boxFont, tools/boxfont.py): 16 bytes each, how far the next one is, then 9 rows of 8 pixels.
+// Capitals are 7 rows high, 2 more hang below the line. The ^ is a pawn: the top bar's mark for units that can still act.
+constexpr uint8_t Pine = 3, Line = 10, Green = 11, Moss = 2, Blue = 4, LetterH = 9, SmallDigits = 223;   // SmallDigits + 1 to 9: the health badge
 uint8_t printY;
-uint8_t printGray;   // the letters' gray, black by default. textWhite goes over it
-// One Tinyfont letter at printX, printY in black (white with textWhite), then printX moves on. Two letters share 4 bytes,
-// one byte per column: the even letter in the low 4 bits, the odd one in the high 4 bits.
+bool textBold;
+uint8_t printGray;   // the letters' color, black by default. textWhite goes over it
+static __attribute__((noinline)) const uint8_t *glyph(uint8_t c) {
+  if (textBold && c >= 32) c += 96;
+  return cached(DataTag | (boxFont / WindowSize + (c >> 3))) + (c & 7) * 16;
+}
+// One letter at printX, printY, then printX moves on. Icons (under 32) sit a row higher and are green where letters are not white.
 static __attribute__((noinline)) void printChar(char c) {
-  uint8_t n = c - 32;
-  const uint8_t *letter = TINYFONT_SPRITE + uint8_t((n & 0xFE) << 1);   // 4 bytes for 2 letters
-  grow(over, printX, printY, printX + 4, printY + 4);
-  for (uint8_t x = 0; x < 4; x++) {
-    uint8_t bits = letter[x] >> (n & 1) * 4 & 15;
-    for (uint8_t y = 0; bits; y++, bits >>= 1)
-      if (bits & 1) span(printY + y, int8_t(printX) + x, int8_t(printX) + x + 1, 0, (textWhite ? White : printGray) * 0x11111111u);
+  const uint8_t *g = glyph(c);
+  uint8_t row = printY, gray = textWhite ? White : printGray;
+  if (uint8_t(c) < 32) { row--; if (!textWhite) gray = Green; }
+  grow(over, printX, row, printX + 8, row + LetterH);
+  int left = int8_t(printX), from = clipX0 - left, to = left + 8 - clipX1;   // so many pixels outside the clip rectangle
+  printX += *g++;
+  uint32_t inside = from > 7 || to > 7 ? 0 : ~0u;
+  if (from > 0) inside &= ~0u << from * 4;
+  if (to > 0) inside &= ~0u >> to * 4;
+  for (int j = LetterH; j; j--, row++) {   // 8 pixels at once: a bit becomes 4
+    uint32_t m = *g++, s = (left & 7) * 4;
+    if (row < clipY0 || row >= clipY1) continue;
+    m = (m | m << 12) & 0x000F000F;
+    m = (m | m << 6) & 0x03030303;
+    m = ((m | m << 3) & 0x11111111) * 15 & inside;
+    uint32_t *w = (uint32_t *)(gfx_fb + row * GFX_FB_STRIDE) + (left >> 3), part = m << s, v = gray * 0x11111111u;
+    if (part) *w = (*w & ~part) | (v & part);
+    if (s && (part = m >> (32 - s))) w[1] = (w[1] & ~part) | (v & part);
   }
-  printX += 5;
+}
+// A box with round corners: how much the first rows are cut on each side, 4 bits each.
+static __attribute__((noinline)) void cardRect(int x, int y, int w, int h, uint32_t cuts, uint8_t gray) {
+  for (int j = 0; j < h; j++) {
+    int k = min(j, h - 1 - j), cut = k < 8 ? cuts >> k * 4 & 15 : 0;
+    fillRect(x + cut, y + j, w - 2 * cut, 1, gray);
+  }
 }
 
-// The health badge of a hurt unit at screen x, y: a black box of 6x7, its inside of 5x6 at the bottom
-// right white, the digit in black.
-static void drawBadge(int16_t x, int16_t y, uint8_t health) {
-  fillRect(x, y, 6, 7, Black);
-  fillRect(x + 1, y + 1, 5, 6, White);
+// The look of every box: a white card with round corners and a black edge. tip, point: the middle of its pointer, a diamond, half of it behind the card. 0 none.
+struct AWCard { int x, y, w, h, tip, point; };
+static __attribute__((noinline)) void drawCard(const AWCard &c) {
+  if (c.tip) cardRect(c.tip - 5, c.point - 5, 11, 11, 0x12345, Black);
+  cardRect(c.x - 1, c.y - 1, c.w + 2, c.h + 2, 0x11235, Black);
+  cardRect(c.x, c.y, c.w, c.h, 0x1124, White);
+  if (c.tip) cardRect(c.tip - 4, c.point - 4, 9, 9, 0x1234, White);
+}
+// A disc, row by row.
+static __attribute__((noinline)) void drawDisc(int cx, int cy, int r, uint8_t gray) {
+  int x = 0;
+  for (int j = -r; j <= r; j++) {
+    const int room = r * r + r - j * j;
+    while ((x + 1) * (x + 1) <= room) x++;
+    while (x * x > room) x--;
+    fillRect(cx - x, cy + j, 2 * x + 1, 1, gray);
+  }
+}
+
+// The health badge of a hurt unit at screen x, y: a black box of 6x8, white inside, the digit in black.
+static void drawBadge(int x, int y, uint8_t health) {
+  fillRect(x, y - 1, 6, 8, Black);
+  fillRect(x + 1, y, 5, 7, White);
   if (x < -6 || x > WIDTH) return;
   printX = x + 2;   // as int8_t: may start off the left edge
-  printY = y + 2;
-  printChar('0' + health);
+  printY = y + 1;
+  printChar(SmallDigits + health);
 }
 
-// The card does not answer or holds no AWDATA.BIN. The only text in the program: the others are on the card.
+// The card does not answer or holds no AWDATA.BIN: a white card with a black ! on it. The letters are on the card.
 static void cardError() {
   noClip();
-  fillRect(0, 60, WIDTH, 8, Black);
-  textWhite = true;
-  printX = 12;
-  printY = 62;
-  for (const char *p = "SD CARD: AWDATA.BIN?"; *p; p++) printChar(*p);
-  textWhite = false;
+  cardRect(50, 44, 28, 40, 0x1124, Black);
+  cardRect(51, 45, 26, 38, 0x113, White);
+  fillRect(62, 52, 4, 14, Black);
+  fillRect(62, 70, 4, 4, Black);
   gfx_flush();
   mapNew = drawAll = true;
 }

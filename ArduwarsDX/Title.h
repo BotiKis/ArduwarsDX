@@ -2,52 +2,49 @@
 // The start screen, the menu screen and the results, after Title.h of the FX game, on 128 rows. Stand-in pictures and layout.
 // B confirms, A goes back.
 
-// The menu screen: every row comes from the card again (8 rows a block), so only the rows that changed are drawn.
-constexpr uint8_t MenuX = 54, MenuY = 36, MenuStep = 15, MenuRows = 6;   // the plates: left edge, first top, steps, whole rows on screen
-constexpr uint8_t PinupW = 84, PinupTop = 32, ChosenOut = 6;
-enum : uint8_t { HeadMenu, HeadMaps, HeadCredits, HeadVictory, HeadDefeat, HeadDraw };
+// The menu, the map picker and the results: finished screens on the card (spikes/menu/bake.py), 8 rows a block. Only the results draw a box on theirs.
+constexpr uint8_t ResultTop = 64;   // the heading sits on the edge of their box
+enum : uint8_t { HeadVictory, HeadDefeat, HeadDraw };
 
-static __attribute__((noinline)) bool isHeading(int8_t line) { return list.heading == HeadMaps && fxPeek(mapLines + list.at + line) == 255; }
-static int8_t rowOf(int8_t line) { return line - list.top + (list.heading == HeadMaps && !isHeading(list.top)); }   // the maps: the top row holds the category
-static uint8_t rowY(int8_t line) { return MenuY + MenuStep * rowOf(line); }
-static void drawHeading(uint8_t y, AWText text) {   // a category of the maps: white letters on a black strip
-  fillRect(42, y + 3, 82, 9, Black);
-  textWhite = true;
-  printAt(46, y + 5, text);
+// The end of a match: both sides face each other, the winner on green, bars show the share of units and buildings.
+static void resultBox() {
+  drawCard({ 4, ResultTop + 10, 120, 52, 0, 0 });
+  uint8_t n[2][2] = { { match.unitCount[0], match.unitCount[1] }, { 0, 0 } };
+  for (int i = 0; i < buildingCount; i++) { uint8_t o = ownerOf(i); if (o) n[1][o - 1]++; }
+  printGray = Pine;
+  printAt(49, 84, TX(LOCA_day));
+  printNumber(printX, 84, match.day);
+  printGray = Black;
+  for (int j = 0; j < 2; j++) {
+    AWText text = j ? TX(LOCA_buildings) : TX(LOCA_units);
+    int y = 97 + 14 * j, sum = n[j][0] + n[j][1], a = sum ? 104 * n[j][0] / sum : 52;
+    printAt(64 - textWidth(text, 0) / 2, y, text);
+    fillRect(12, y + 9, a, 3, winner == 1 ? Green : Blue);
+    fillRect(12 + a, y + 9, 104 - a, 3, winner == 2 ? Green : Blue);
+    fillRect(11 + a, y + 9, 2, 3, White);
+  }
+  for (uint8_t side = 0; side < 2; side++) {
+    AWText name = sideName(side, TX(LOCA_p1), TX(LOCA_p2));
+    if (name == TX(LOCA_enemy)) name = TX(LOCA_ai);
+    int w = titleWidth(name) + 9, x = side ? 118 - w : 10;
+    textWhite = winner == side + 1;
+    textBold = true;
+    if (textWhite) cardRect(x, 81, w, CardRow, 0x113, Green);
+    printAt(textWhite ? x + 5 : side ? x + 8 : 12, 84, name);
+    textWhite = false;
+    for (uint8_t j = 0; j < 2; j++) if (side) printRight(117, 97 + 14 * j, n[j][1]); else printNumber(12, 97 + 14 * j, n[j][0]);
+    textBold = false;
+  }
 }
-static __attribute__((noinline)) void menuRows(int16_t y0, int16_t y1, uint8_t x1 = WIDTH) {   // x1: up to this column, without the list
+static __attribute__((noinline)) void menuRows(int y0, int y1, int x1 = WIDTH) {   // x1: up to this column, without the box
   gfx_wait();
   setClip(0, y0, x1, y1);
   if (clipY0 < clipY1) {
-    screenRows(MenuStrip + (list.pinupX ? 0 : 16), 0, x1);
-    if (list.pinupX) drawCells(list.pinupX, PinupTop, PinupW, 96, PinupPieces, 0);
-    if (x1 < WIDTH) return noClip();
-    drawCells(46, 10, 80, 16, HeadPieces + list.heading * HeadRoom, 0);
-    AWText next = list.first, head = 0;
-    for (uint8_t i = 0; i < list.count; i++) {
-      AWText text = next;
-      next += textLength(text) + 1;
-      bool h = isHeading(i);
-      if (h && i <= list.top) head = text;
-      if (i < list.top) continue;
-      int8_t row = rowOf(i);
-      if (row > MenuRows) break;
-      uint8_t y = MenuY + MenuStep * row;
-      if (h) { drawHeading(y, text); continue; }
-      if (text == TX(LOCA_soundOn) && storyWon & SoundOff) text = TX(LOCA_soundOff);
-      bool chosen = i == list.chosen;
-      uint8_t x = MenuX - (chosen ? list.slide : 0);
-      drawCells(x, y, 80, 16, MenuPlatePieces + chosen * MenuPlateRoom, 0);
-      textWhite = !chosen;
-      printAt(x + 9, y + 5, text);
+    screenRows(list.screen + list.pin * 16, 0, WIDTH);   // the results: a screen per step of Mira's slide
+    if (scene == AWScene::Menu && x1 == WIDTH) {
+      resultBox();
+      drawCells(24, ResultTop, 80, 16, HeadPieces + list.heading * HeadRoom, 0);
     }
-    if (list.heading == HeadMaps) {   // the category stays while its maps scroll by, a bar shows where the cursor is
-      if (head) drawHeading(MenuY, head);
-      noClip();   // its mark may move outside the rows drawn again
-      fillRect(126, MenuY, 2, 90, Light);
-      fillRect(126, MenuY + list.chosen * 84 / (list.count - 1), 2, 6, Dark);
-    }
-    textWhite = false;
   }
   noClip();
   none(over);
@@ -55,48 +52,59 @@ static __attribute__((noinline)) void menuRows(int16_t y0, int16_t y1, uint8_t x
 static void drawMenu() { AWRect o = over; menuRows(o.y0, some(o) ? o.y1 : o.y0); }   // behind a box: what it covered
 
 // No map from here on: the whole pool is cache.
-static void menuBegin() {
-  enter(AWScene::Menu);
+static void menuBegin(AWScene s) {
+  enter(s);
   mapBytes = 0;
   clearCache(0);
+  list.pin = 0;
 }
-// `count` texts from `first` on as a list on the menu screen. Returns the chosen line on B, -1 on A.
-static __attribute__((noinline)) int8_t menu(uint8_t heading, AWText first, uint8_t count, int8_t chosen) {
-  list.first = first;
-  list.count = count;
-  list.heading = heading;
-  list.chosen = chosen;
-  list.top = list.slide = 0;
-  if (isHeading(chosen)) list.chosen++;
-  int16_t y0 = 0, y1 = HEIGHT;   // the rows to draw again
-  while (true) {
-    menuRows(y0, y1);
+// A finished screen, all of it, only when it is another one.
+static __attribute__((noinline)) void showScreen(uint32_t n) {
+  if (list.screen != n) { list.screen = n; menuRows(0, HEIGHT); }
 #ifdef CHSIM
-    if (!list.pinupX) checkScreen(HEIGHT, [] { menuRows(0, HEIGHT); });
+  checkScreen(HEIGHT, [] { menuRows(0, HEIGHT); });
 #endif
-    nextPicture();
-    y0 = HEIGHT; y1 = 0;
-    if (list.pinupX) {   // slides in beside the list, slower at the end. In its place it is part of the background
-      list.pinupX = list.pinupX * 3 / 4;
-      if (list.pinupX) menuRows(PinupTop, HEIGHT, 48);
-      else { y0 = PinupTop; y1 = HEIGHT; }
+  nextPicture();
+}
+
+// The picture tiles: CONTINUE, STORY, VS AI, VS PLAYER, SOUND, CREDITS. Where up, down, left and right lead from each, 4 bits a way.
+enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileSound, TileCredits };
+const uint16_t tileWays[] = { 0x4411, 0x2200, 0x1135, 0x1142, 0x0053, 0x0024 };
+const uint8_t wayButtons[] = { UP_BUTTON, DOWN_BUTTON, LEFT_BUTTON, RIGHT_BUTTON };
+static uint8_t tileMenu(uint8_t chosen, bool saved) {   // the chosen tile on B, 255 on A
+  menuBegin(AWScene::Tiles);
+  list.screen = 0;
+  while (true) {
+    showScreen(TilesStrip + (chosen + saved * 6 + (storyWon & SoundOff ? 12 : 0)) * 16);
+    if (confirmed()) return chosen;
+    if (backed()) return 255;
+    uint16_t ways = tileWays[chosen];
+    for (uint8_t b : wayButtons) {
+      if (justPressed(b)) { chosen = ways & 15; if (!chosen && !saved) chosen = TileStory; break; }
+      ways >>= 4;
     }
-    if (confirmed()) return list.chosen;
-    if (backed()) return -1;
-    int8_t was = list.chosen, now = stepChoice(was, count);
-    while (now != was && isHeading(now)) now = justPressed(UP_BUTTON) ? (now ? now - 1 : count - 1) : (now + 1 == count ? 0 : now + 1);
-    if (list.slide < ChosenOut || now != was) { y0 = min(y0, rowY(was) - 1); y1 = max(y1, rowY(was) + 16); }
-    list.slide += (ChosenOut - list.slide + 1) >> 1;
-    if (now == was) continue;
-    list.chosen = now;
-    list.slide = 0;
-    int8_t top = list.top;
-    if (now < top) top = now;
-    int8_t rows = MenuRows - (heading == HeadMaps);
-    if (now >= top + rows) top = now - rows + 1;
-    if (now == 1 && isHeading(0)) top = 0;
-    if (top != list.top) { list.top = top; y0 = min(y0, MenuY - 1); y1 = HEIGHT; }
-    else { y0 = min(y0, rowY(now) - 1); y1 = max(y1, rowY(now) + 16); }
+  }
+}
+
+// The map picker: a dial with all maps, 4 screens from one to the next. Up and down turn it, held it goes on. Left and right: the next category.
+static uint8_t pickMap() {   // the map, 255 on A
+  menuBegin(AWScene::Picker);
+  list.screen = 0;
+  uint8_t at = 0, to = 0, held = 0;   // the screen, the one to go to, pictures UP or DOWN is held
+  while (true) {
+    showScreen(PickerStrip + at * 16);
+    if (backed()) return 255;
+    uint32_t place = pickMaps + to / 4 * 3;
+    if (confirmed()) return fxPeek(place);
+    if (at != to) at = (at + (uint8_t(to - at + PickCount * 4) % (PickCount * 4) < PickCount * 2 ? 1 : PickCount * 4 - 1)) % (PickCount * 4);
+    uint8_t b = buttonsNow;
+    held = b & (UP_BUTTON | DOWN_BUTTON) ? held + 1 : 0;
+    if (held == 1 || held > 15) {
+      if (held > 15) held -= 5;
+      to = (to + (b & DOWN_BUTTON ? 4 : PickCount * 4 - 4)) % (PickCount * 4);
+    }
+    if (justPressed(LEFT_BUTTON)) at = to = fxPeek(place + 1) * 4;
+    if (justPressed(RIGHT_BUTTON)) at = to = fxPeek(place + 2) * 4;
   }
 }
 
@@ -108,21 +116,21 @@ static __attribute__((noinline)) void glide(int8_t &lean, int8_t target) {
   int8_t d = (target - lean) >> 3;
   lean += d ? d : (target > lean) - (target < lean);
 }
-static void titleRows(int16_t y0, int16_t y1, uint16_t picture, uint16_t drift) {
+static void titleRows(int y0, int y1, uint16_t picture, uint16_t drift) {
   gfx_wait();
   setClip(0, y0, WIDTH, y1);
   screenRows(TitleStrip + picture * 16, 0, WIDTH);
-  for (uint8_t i = 0; i < 5; i++)   // 5 parts of 64 columns, round and round
+  for (int i = 0; i < 5; i++)   // 5 parts of 64 columns, round and round
     drawCells((i * 64 + 320 - drift / 2) % 320 - 96, DustY, 64, DustH, DustPieces + i * DustRoom, 0);
   pressB(118);
   noClip();
 }
 static __attribute__((noinline)) void startScreen() {
   playTheme(ThemeMenu);
-  menuBegin();
+  menuBegin(AWScene::Title);
   crowded = true;
   int8_t lean = 0, leanY = 0;   // -64 to 64
-  uint16_t drift = 0, held = 0, shown = 999;
+  int drift = 0, held = 0, shown = 999;
   while (true) {
     uint16_t picture = ((lean + FullLean) >> 2) + (leanY + FullLean) / 12 * 33;
     if (picture != shown) titleRows(0, HEIGHT, picture, drift);
@@ -152,44 +160,47 @@ static uint8_t titleScreens(bool back) {
       startScreen();
     }
     bool saved = !back && loadMatch() && match.day;   // a finished match is saved with day 0
-    int8_t chosen = 0;
+    uint8_t chosen = saved ? TileContinue : TileStory;
     while (true) {
-      int8_t line = 0;   // 0 is STORY
       if (!back) {
-        menuBegin();
-        list.pinupX = -PinupW;
         playTheme(ThemeMenu);
-        chosen = menu(HeadMenu, saved ? TX(LOCA_continue) : TX(LOCA_mainMenu), 5 + saved, chosen);
-        if (chosen < 0) break;
-        line = chosen - saved;
-        if (line < 0) return Continue;
+        chosen = tileMenu(chosen, saved);
+        if (chosen == 255) break;
+        if (chosen == TileContinue) return Continue;
         randomState += pictureCount;
       }
-      if (line == 3) { storyWon ^= SoundOff; if (!saved) match.day = 0; saveMatch(); }
-      if (line == 4) { playTheme(ThemeScene4); playScene(TX(storyCredits)); }   // the story's credits roll, A or B leaves
-      if (line > 2) continue;
+      if (chosen == TileSound) { storyWon ^= SoundOff; if (!saved) match.day = 0; saveMatch(); }
+      if (chosen == TileCredits) { playTheme(ThemeScene4); playScene(TX(storyCredits)); }   // the story's credits roll, A or B leaves
+      if (chosen > TilePlayer) continue;
       if (saved && showBox(TX(LOCA_giveUpBattle), noYes, 3) != 1) continue;   // a new match takes the save's place
-      if (!line) {
+      if (chosen == TileStory) {
         uint8_t m = storyScreens(back);
         back = false;
         if (m != Continue) return m;
         continue;
       }
-      struct { uint8_t at, count; AWText names; } maps;   // each list shows its own lines
-      FX::seekData(mapLists + line * 4 - 4);
-      fxReadBytes((uint8_t *)&maps, sizeof(maps));
-      list.at = maps.at;
-      int8_t map = menu(HeadMaps, maps.names, maps.count, 0);
-      if (map >= 0) return fxPeek(mapLines + maps.at + map) | (line == 1 ? VsAI : 0);
+      uint8_t map = pickMap();
+      if (map != 255) return map | (chosen == TileAI ? VsAI : 0);
     }
   }
 }
 
-// The end of a match: the menu screen with VICTORY, DEFEAT or DRAW on top and the result on a plate, B goes on.
+// The end of a match: Mira slides in under VICTORY, DEFEAT or DRAW, a box with the numbers. B or A goes on.
 static void results() {
   bool hotSeat = match.aiSide == NoAI, won = winner == viewer + 1;
-  menuBegin();
-  list.pinupX = -PinupW;
-  menu(winner == 3 ? HeadDraw : hotSeat || won ? HeadVictory : HeadDefeat,
-       winner == 3 ? TX(LOCA_draw) : !hotSeat ? (won ? TX(LOCA_youWin) : TX(LOCA_youLose)) : winner == 1 ? TX(LOCA_p1Wins) : TX(LOCA_p2Wins), 1, 0);
+  menuBegin(AWScene::Menu);
+  list.pin = MenuSlides - 1;
+  list.heading = winner == 3 ? HeadDraw : hotSeat || won ? HeadVictory : HeadDefeat;
+  list.screen = MenuStrip + (list.heading == HeadDefeat ? MenuSlides * 16 : 0);
+  menuRows(0, HEIGHT);
+  while (true) {
+#ifdef CHSIM
+    if (!list.pin) checkScreen(HEIGHT, [] { menuRows(0, HEIGHT); });
+#endif
+    nextPicture();
+    if (confirmed() || backed()) return;
+    if (!list.pin) continue;
+    if (--list.pin) menuRows(0, ResultTop, WIDTH - 2);   // above the box, slower at the end
+    else menuRows(0, HEIGHT);
+  }
 }

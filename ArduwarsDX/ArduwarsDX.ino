@@ -2,8 +2,8 @@
 // 128x128, 16 colors, 50 pictures a second at most. Maps, pictures and texts lie on the SD card in AWDATA.BIN
 // (tools/dxcard.py makes it, card.h says where everything is). The program holds only code and small tables.
 // Not final: the pictures, their colors and the layout of the start screen, the menus and the battle.
-// Two compiler settings that make the code smaller, for everything below.
-#pragma GCC optimize ("no-move-loop-invariants", "no-tree-loop-im")
+// Compiler settings that make the code smaller, for everything below. Together about 500 bytes less than with the first two alone.
+#pragma GCC optimize ("no-move-loop-invariants", "no-tree-loop-im", "no-caller-saves", "no-tree-loop-optimize", "no-ssa-phiopt", "no-guess-branch-probability")
 #include "Device.h"
 #include "Match.h"
 #include "MapView.h"
