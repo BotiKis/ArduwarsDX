@@ -257,11 +257,12 @@ static void barIn(bool on) {
   static uint8_t under[HEIGHT * GFX_FB_STRIDE];
   static bool in;
   if (!on && in) memcpy(gfx_fb, under, sizeof under);
-  in = on && (barOn || shut);
+  in = on && (barOn || shut || lineSide);
   if (!in) return;
   memcpy(under, gfx_fb, sizeof under);
   for (int y = 0; y < HEIGHT; y++) if (y < shut || y >= HEIGHT - shut) memset(gfx_fb + y * GFX_FB_STRIDE, 0, GFX_FB_STRIDE);
   if (barOn) for (int y = 0; y < BarH; y++) barLine(y, (uint32_t *)(under + y * GFX_FB_STRIDE), (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE));
+  for (int y = 0; y < HEIGHT; y++) if (lineRow(y)) sideLines(y, (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE));
 }
 #endif
 // Sends the picture and returns at the start of the next one: the game thinks while it is on the wire.

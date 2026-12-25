@@ -15,7 +15,7 @@ static void readyBand() {
   sent();
   wiping = true;   // other colors: without the top bar
   darkRows(0, HEIGHT);
-  leadColors(9, who - 1, 0);
+  leadColors(who == Pip ? 11 : 9, who - 1, 0);
   playSound(SoundCaptured);
   int t = 0;
   do {

@@ -304,7 +304,7 @@ static bool chooseLeads(bool ai) {
   int t = 0;
   do {
     sent();
-    if (!t) leadColors(8, leads.who[0] - 1, leads.who[1] - 1);
+    if (!t) leadColors(10, leads.who[0] - 1, leads.who[1] - 1);
     for (int s = 0; s < 2; s++) film(VsFilm + (((leads.who[s] - 1) * 2 + s) * 84 + t) * 8, s * 64, 64);
     if (t == 5 || t == 16) playSound(SoundHit);
     if (++t == 84) t = 20;

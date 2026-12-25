@@ -29,7 +29,12 @@ static __attribute__((noinline)) void sendLine(int row) {
   static uint32_t blank[GFX_FB_STRIDE / 4];
   if (row < shut || row >= 128 - shut) s = blank;
   if (barOn && row < BarH) { barLine(row, s, line); s = line; }
+  uint32_t *w = (uint32_t *)s;
+  const uint32_t left = w[0], right = w[15];
+  const bool lines = lineRow(row) && s != blank;
+  if (lines) sideLines(row, w);
   convertRow((const uint16_t *)s, rowsOut + (row & 1) * RowOut);
+  if (lines) { w[0] = left; w[15] = right; }   // nobody else saw it: the game draws when all is sent, and this is an interrupt
 }
 static void spiIdle() { while (!(SPI1->STATR & 2)) {} while (SPI1->STATR & 0x80) {} }
 static void spiPut(int v) { spiIdle(); SPI1->DATAR = v; }

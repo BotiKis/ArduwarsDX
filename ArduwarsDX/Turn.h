@@ -17,16 +17,30 @@ static void drawMenu();
 static void battleRows(int y0, int y1, uint8_t halves);
 
 // Sends the picture just drawn. It returns at the start of the next one, with the buttons read: then think.
+static bool hinted;   // hints stand in the lowest rows
 static bool wiping;   // the map opens or closes, or a leader slides in with other colors: without the top bar
 // The enemy's turn with A held goes fast (hurry). After 2.5 seconds B Skip shows (skipHint): B, and the rest of the turn has no pictures at all.
 constexpr uint8_t SkipTime = PicturesPerSecond * 5 / 2;
 static uint8_t held;
 static bool skipping;
 static __attribute__((noinline)) bool hurry() { return aiTurn && (skipping || buttonsNow & A_BUTTON); }
+constexpr int LinesOwn = 1 << Mira | 1 << Pip | 1 << Branka | 1 << Vree | 1 << Orm, LinesNext = 1 << Twins | 1 << Sable;   // the ultimates of the own turn, and those through the enemy's
+static uint8_t patched;   // PATCH UP is over at once: so many pictures its lines still run
 static void nextPicture() {
   musicWork();
   glints(true);
   barOn = scene == AWScene::Map && !wiping;
+  int whose = 0;   // no lines over a list or a band
+  if (barOn && !spot) {
+    const int side = match.side;
+    if (patched) patched--;
+    if (patched || (LinesOwn | LinesNext) >> skillOn(side) & 1) whose = side + 1;
+    else if (LinesNext >> skillOn(side ^ 1) & 1) whose = 2 - side;
+  }
+  lineSide = whose;
+  lineEnd = hinted ? HEIGHT - 16 : HEIGHT;
+  hinted = false;
+  if (whose) stepLines();
 #ifdef CHSIM
   barIn(true);
 #endif
@@ -184,6 +198,9 @@ enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OSig
 extern const AWText orders[];
 // A list of strips to pick from. The options are the texts of `list` whose bit is set in `shown`, `number` goes in front of the first one.
 // B picks: returns the text's place in the list. A: -1. title 0: none.
+static void loadColors(uint32_t at);
+static void explainColors();
+static void explain();
 static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0, int skill = 0) {   // skill: the picture for a text 0
   AWStrips s = {};
   uint8_t at[8];
@@ -193,7 +210,9 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
     s.add(!list[i] ? skill : label(list[i]) + (number && !i ? number * LabelSize : 0));   // N LEFT: a picture for each number
   }
   s.x = scene == AWScene::Story && !title ? StoryX : 57;
-  const int y = (scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
+  const int y = (skill ? 67 : scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
+  const bool locked = skill && leads.charge[match.side] < FullCharge;   // ULTIMATE is always there and tells what it does, B needs the full bar
+  if (skill) { s.chosen = locked && at[0] == 1; explainColors(); }
   int8_t pick = -1;
   openCard(false);
   cardHit = true;
@@ -202,14 +221,18 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
     if (cardHit && scene == AWScene::Map) viewAgain();
     cardHit = false;
     s.draw(y);
+    const bool ultimate = skill && at[s.chosen] == 1;
+    if (ultimate) explain();
     if (scene == AWScene::Map) over = { 0, 0, WIDTH, HEIGHT, 0 };   // the map leaves it alone
     nextPicture();
-    if (confirmed()) { pick = at[s.chosen]; break; }
+    if (ultimate && locked) { if (justPressed(B_BUTTON)) playSound(SoundMiss); }
+    else if (confirmed()) { pick = at[s.chosen]; break; }
     if (backed()) break;
     const int was = s.chosen;
     s.chosen = stepChoice(was, s.count);
     if (s.chosen != was) { cardHit = true; if (scene == AWScene::Story) drawAll = true; }
   }
+  if (skill) { sent(); loadColors(palettes + uint8_t(scene) * 32); }
   closeCard(WholeView);
   return pick;
 }
@@ -218,7 +241,6 @@ const AWText noYes[] = { TX(LOCA_no), TX(LOCA_yes), TX(LOCA_no) };   // noYes + 
 extern const AWText orders[] = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture), TX(LOCA_unload), TX(LOCA_fortify), TX(LOCA_skipTurn), TX(LOCA_moveOrder), 0, TX(LOCA_return) };
 
 // One line on a band across the screen, B or A closes it. unit: with the selected unit on it, away from where it stands. A map's goal has nobody.
-static void loadColors(uint32_t at);
 static void newColors(int n);
 static void armyColors(bool light);
 static void leadBand(int who, int say);
@@ -245,9 +267,10 @@ static void dialog(AWText text, bool unit = false) {
   band({ 1, y, WIDTH - 2, BandH, 0, 0 }, BandFilm + textPlace(text) + army() * 448, 0, 0, unit ? (selSide * KindCount + selected().kind()) * 16 : -1);
 }
 // A turn begins: the leader slides in, larger than the band. Around it only the map's dark colors show, so the leader brings the others along.
-static void turnBand() {
+static void turnBand(bool over) {   // over: the own ultimate of the last turn lasted until now
   if (const int who = leads.who[match.side]) {
     leadBand(who, match.side * 2 + (match.aiSide != NoAI));
+    if (over) leadBand(who, 5);
     const int foe = skillOn(match.side ^ 1);   // two players: what the other one's skill does to this turn
     if (match.aiSide == NoAI && (1 << Twins | 1 << Sable) >> foe & 1) leadBand(foe, 4);
     return;
@@ -426,8 +449,8 @@ static void upkeep() {
     uint8_t port = kind < FirstShip ? 3 : 4;   // planes heal at airports, ships at shipyards
     if (kind < FirstPlane || kind == Bulwark ? bldKind != 3 && bldKind != 4 : bldKind == port) heal(on, 2);
   }
-  if (skillOn(side ^ 1) == Twins) {   // FUNNEL FUNDS: half of it, 8000 at most
-    const int part = min(pay / 2, 80);
+  if (skillOn(side ^ 1) == Twins) {   // FUNNEL FUNDS: half of it, 4000 at most
+    const int part = min(pay / 2, 40);
     pay -= part;
     earn(side ^ 1, part);
   }
@@ -542,6 +565,7 @@ static void startTurn() {
   if (skipping) drawAll = true;
   skipping = false;
   viewer = shown;
+  const bool over = !aiTurn && LinesNext >> skillOn(side) & 1;
   leads.signal[side] = 0;   // the own skill of the last turn is over, a new unit may signal
   saveMatch();   // the match as the turn starts
   upkeep();
@@ -555,7 +579,7 @@ static void startTurn() {
     refreshMap();   // the units stand ready again, the top bar shows the new day and money
   }
   if (!aiTurn) playSound(SoundTurn);
-  turnBand();
+  turnBand(over);
   randomState += pictureCount;   // the damage roll depends on when B was pressed
   if (onMap) return;
   computeFog();
@@ -576,6 +600,7 @@ static void startTurn() {
 
 static void endTurn() {
   if (match.side && match.day == 255) { winner = 3; return; }   // after 255 days: a draw
+  if (!aiTurn && LinesOwn >> skillOn(match.side) & 1) { leadBand(leads.who[match.side], 5); refreshMap(); }   // it is over
   // The units that acted stand ready again, so the other player sees them as usual. Units inside a carrier
   // stay done: they do not count as ready.
   for (int i = 0; i < match.unitCount[match.side]; i++) unitOf(match.side, i).moved = inside(match.side, i);
@@ -1095,7 +1120,7 @@ static void endTurnMenu() {
   static const AWText options[] = { TX(LOCA_unitsLeft), 0, TX(LOCA_endTurn), TX(LOCA_back), TX(LOCA_giveUp) };
   uint8_t ready = readyUnits(match.side);
   const int side = match.side;
-  int8_t chosen = showBox(0, options, 28 | (leads.charge[side] == FullCharge) << 1 | !!ready, ready, SkillLabel + side * LabelSize);   // BACK (3) and A (-1) close it
+  int8_t chosen = showBox(0, options, 28 | !!leads.who[side] << 1 | !!ready, ready, leads.who[side] ? SkillLabel + side * LabelSize : 0);   // BACK (3) and A (-1) close it
   if (chosen == 1) useSkill();
   if (chosen == 2) endTurn();
   if (chosen == 4 && showBox(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle), noYes, 3) == 1) winner = Quit;

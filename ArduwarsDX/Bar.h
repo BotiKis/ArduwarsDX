@@ -15,6 +15,34 @@ struct AWBar {
 static AWBar bar;
 static volatile uint8_t shut;   // the wipe: so many rows at the top and the bottom go out black
 static volatile bool barOn;   // the picture being sent has it
+// While an ultimate is on, lines in its character's color race up both sides of the map (user, 2026-12-25), on their way to the screen as the bar.
+// Rows below the bar go out by interrupt, 64 us each, and the conversion takes 50. So: only the outer 8 columns, a word on each side, worked out once
+// for 2 rows, all that a whole picture shares in lineStart (spikes/characters/test/tear.sh checks it).
+static volatile uint8_t lineSide, lineEnd = 128;   // whose colors: 1 or 2, 0 no lines. The row where they end: a hint is there
+struct AWLine { uint32_t left, right; uint8_t start, length, speed, dim; };   // its columns, a digit each
+static const AWLine sideLine[] = {
+  { 0x000000FF, 0xFF000000, 10, 26, 4, 0 }, { 0x00000FF0, 0x0FF00000, 44, 12, 2, 0 }, { 0x000000FF, 0xFF000000, 74, 18, 4, 0 },
+  { 0x0000FF00, 0x00FF0000, 98, 24, 2, 0 }, { 0x00F00000, 0x00000F00, 114, 22, 2, 0 }, { 0x0F000000, 0x000000F0, 30, 20, 2, 1 }, { 0xF0000000, 0x0000000F, 4, 26, 2, 1 } };
+constexpr int LineCount = sizeof sideLine / sizeof *sideLine;
+static uint8_t lineStart[LineCount];
+static __attribute__((noinline)) void stepLines() { for (int i = 0; i < LineCount; i++) lineStart[i] += sideLine[i].speed; }   // 256 is twice the way round
+static __attribute__((noinline)) void sideLines(int y, uint32_t *w) {   // right into the row. The caller puts w[0] and w[15] back
+  static uint32_t on[2], ink[2];   // the pixels of the lines and their colors, for this row and the next one
+  if (!(y & 1)) {
+    uint32_t a = 0, b = 0, inkA = 0, inkB = 0;
+    const uint8_t *at = lineStart;
+    for (const AWLine *l = sideLine; l < sideLine + LineCount; l++) {
+      const int k = y + *at++ - l->start, n = l->length;
+      const int i = k & 127, j = (k + 56) & 127;
+      if (i < n) { a |= l->left; inkA = (inkA & ~l->left) | (l->left & (i < 6 ? 0x99999999 : (l->dim ? 0x55555555 : 0xDDDDDDDD) + 0x11111111 * lineSide)); }
+      if (j < n) { b |= l->right; inkB = (inkB & ~l->right) | (l->right & (j < 6 ? 0x99999999 : (l->dim ? 0x55555555 : 0xDDDDDDDD) + 0x11111111 * lineSide)); }
+    }
+    on[0] = a; on[1] = b; ink[0] = inkA; ink[1] = inkB;
+  }
+  w[0] = (w[0] & ~on[0]) | ink[0];
+  w[15] = (w[15] & ~on[1]) | ink[1];
+}
+static bool lineRow(int y) { return lineSide && y >= BarH && y < lineEnd; }
 
 // The strip in a row of the screen: 6 pixels of its end at x, all before them (right: after them) in one color.
 static __attribute__((noinline)) void barStrip(uint32_t *w, int x, uint32_t fill, uint32_t end, bool right) {

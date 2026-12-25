@@ -24,7 +24,7 @@ static __attribute__((noinline)) void stamp(int n, int x, int y, int h) {
 // A hint in the lower right corner, a button and what it does: number i of the hints from n on, 64 steps each
 constexpr int HintTop = HEIGHT - 16;
 enum : uint8_t { PromptNext, PromptStart, PromptReplay, PromptSkip };   // of PromptStamp (tools/prompts.py)
-static __attribute__((noinline)) void hint(int n, int i) { stamp(n + (i * 64 + tick()) * 2, 32, HintTop, 16); }
+static __attribute__((noinline)) void hint(int n, int i) { hinted = true; stamp(n + (i * 64 + tick()) * 2, 32, HintTop, 16); }
 // Rows as wide as the screen, 8 a block
 static __attribute__((noinline)) void film(int n, int y, int h) { rowsAt(BakeBlock + n, y, h, 0, 64); }
 static int textPlace(AWText text) { return ((const uint16_t *)cardBlock(BakeBlock + TextIndex + text / 256))[text % 256]; }
