@@ -161,7 +161,7 @@ static void openCard(bool unit) {
   if (!unit) return;
   AWUnit &u = selected();
   int x = unitX(u), y = unitY(u);
-  redrawPart({ x, y - PlaneLift, x + 24, y + 24, 0 });
+  redrawPart({ x - 1, y - PlaneLift, x + 25, y + 25, 0 });
   noClip();
 }
 static void growCard(const AWCard &c, AWRect &r, int dx, int dy) { grow(r, dx + c.x - 1, dy + c.y - 7, dx + c.x + c.w + 1, dy + c.y + c.h + 7); }
@@ -231,7 +231,7 @@ static void band(AWCard card, int film0, int in, int top, int unit) {   // in: t
     if (scene == AWScene::Map && at < in) viewAgain();
     if (top) stamp(film0 + at * 9, 0, card.y, 16);
     film(film0 + at * (top ? 9 : 7) + top, card.y + top * 8, BandH);
-    if (unit >= 0) drawPiece(unit + (pictureCount >> 3 & 7), 7, card.y + 13, 0);
+    if (unit >= 0) drawUnitPic(unit + (pictureCount >> 3 & 7), 7, card.y + 13, 0);
     if (++at == in + 64) at = in;
     over = { 0, card.y, WIDTH, card.y + card.h, 0 };
     if (fogSweeping) fogSweep(FogPerBox);   // YOUR TURN on the map: the fog is worked out under the band
@@ -719,7 +719,7 @@ static __attribute__((noinline)) void mapHit(int h, const AWUnit &u) {
   drawAll = true;   // no unit is missing when it starts
   for (int k = HitPictures; k && !skipping; k--) {
     flash = k & 4 ? &u - match.units[0] + 1 : 0;
-    grow(dirty, x, y, x + 24, y + 24);
+    grow(dirty, x - 1, y - 1, x + 25, y + 25);
     drawMap();
     fillRect(x - camX + 3, y - camY - 11, 18, 11, Black);
     textWhite = true;
@@ -944,7 +944,7 @@ static void drawDial(int kind, int chosen, int turn) {
     int y = far * 9, x = DialX - y * y / (150 - y / 2);   // about a circle
     y = p < 0 ? DialY - y : DialY + y;
     int u = shopUnit(kind, (chosen + d + 2 * count) % count);
-    if (far) drawPiece((match.side * KindCount + u) * 16, x - 12, y - 12, canPay(u) ? 0 : DrawDone);
+    if (far) drawUnitPic((match.side * KindCount + u) * 16, x - 12, y - 12, canPay(u) ? 0 : DrawDone);
   }
   noClip();
 }
@@ -989,8 +989,8 @@ static void shop(uint8_t kind) {
     if (step != (pay && !turn ? pictureCount >> 3 & 7 : 0)) {   // the chosen unit moves
       step = pay && !turn ? pictureCount >> 3 & 7 : 0;
       drawDisc(DialX, DialY, 15, Light);
-      if (!turn) drawPiece((match.side * KindCount + k) * 16 + step, DialX - 12, DialY - 12, pay ? 0 : DrawDone);
-      else { setClip(DialX - 14, DialY - 13, DialX + 15, DialY + 14); drawPiece((match.side * KindCount + k) * 16, DialX - 12, DialY - 12 + turn * 9, pay ? 0 : DrawDone); noClip(); }
+      if (!turn) drawUnitPic((match.side * KindCount + k) * 16 + step, DialX - 12, DialY - 12, pay ? 0 : DrawDone);
+      else { setClip(DialX - 14, DialY - 13, DialX + 15, DialY + 14); drawUnitPic((match.side * KindCount + k) * 16, DialX - 12, DialY - 12 + turn * 9, pay ? 0 : DrawDone); noClip(); }
     }
     dirtyDial = turn;
     if (turn) turn += turn < 0 ? 1 : -1;

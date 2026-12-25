@@ -130,6 +130,8 @@ static bool isPlane(int kind) { return unsigned(kind - FirstPlane) < FirstShip -
 // Their health number and crate stay on the ground (32 bytes instead of 112, user 2026-11-30).
 constexpr uint8_t PlaneLift = 14;
 static __attribute__((noinline)) int planeLift(int kind) { return isPlane(kind) ? PlaneLift : 0; }
+// A unit's picture is 24 x 24 with its outline 1 pixel outside. It starts so far above the place it stands on: a plane has none on top.
+static int unitRise(int kind) { int lift = planeLift(kind); return lift ? lift : 1; }
 // The first unit of a side from unit `from` on that stands on (c, r), 255 for none. from + InCarrier: that is inside the carrier there.
 constexpr uint8_t InCarrier = 0x80;
 static __attribute__((noinline)) uint8_t findUnit(uint8_t side, uint8_t c, uint8_t r, uint8_t from) {
@@ -417,7 +419,7 @@ static void fillMap(int x0, int y0, int x1, int y1) {
   if (best > 1) {   // or a tile's own blocks: what a unit there covers (U), or the cursor (C)
     // the tile whose cursor place holds the top left corner: x = (c-r)*24 + originX, y = (c+r)*12 + 16
     for (uint8_t k = 0; k < 2; k++) {
-      int w = k ? 48 : 24, h = k ? 24 : 40, ox = originX + (k ? 0 : 12);
+      int w = k ? 48 : 26, h = k ? 24 : 39, ox = originX + (k ? 0 : 11);
       if (r.x1 - r.x0 > w || r.y1 - r.y0 > h) continue;
       int d = (r.x0 - ox + 24 * 64) / 24 - 64;   // c - r
       if (r.x1 > d * 24 + ox + w) continue;
@@ -425,12 +427,12 @@ static void fillMap(int x0, int y0, int x1, int y1) {
         if ((s + d) & 1) continue;
         int c = (s + d) >> 1, q = (s - d) >> 1;
         if (uint16_t(c) >= mapW || uint16_t(q) >= mapH) continue;
-        int ty = s * 12 + (k ? 16 : -5 - liftAt(c, q));
+        int ty = s * 12 + (k ? 16 : -4 - liftAt(c, q));
         if (ty > r.y0) continue;
         if (r.y1 > ty + h) break;
         int t = q * mapW + c;
         int tx = d * 24 + ox;
-        if (!k) copyBlock(mapPics[PicU] + t, tx, ty, 24, 40, r);
+        if (!k) copyBlock(mapPics[PicU] + t, tx, ty, 26, 39, r);
         else for (uint8_t j = 0; j < 2; j++) copyBlock(mapPics[PicC] + t * 2 + j, tx, ty + j * 12, 48, 12, r);
         return;
       }
@@ -472,15 +474,15 @@ static __attribute__((noinline)) void glints(bool on) {
 // The place of an item on the map picture joins the dirty rectangle, and the cursor's rectangle (its tops do not count:
 // they show only inside it).
 static void itemRect(const AWDrawItem &d, AWRect &to) {
-  int w = 16, h = 16, y = d.y;
+  int w = 16, h = 16, x = d.x, y = d.y;
   if (d.pic == AWPic::Top || d.pic == AWPic::Bar) return;
   if (d.pic == AWPic::Cursor) { w = 48; h = 24; }
-  if (d.pic >= AWPic::Unit) { w = 24; h = 24; int lift = planeLift(d.frame & 31); y -= lift; h += lift; }
-  grow(cursorRect, d.x, y, d.x + w, y + h);
-  grow(to, d.x, y, d.x + w, y + h);
+  if (d.pic >= AWPic::Unit) { x--; w = 26; h = 25; int rise = unitRise(d.frame & 31); y -= rise; h += rise; }
+  grow(cursorRect, x, y, x + w, y + h);
+  grow(to, x, y, x + w, y + h);
 }
 
-// The picture of a unit, as a piece number.
+// The picture of a unit, its number (drawUnitPic).
 static __attribute__((noinline)) uint16_t unitPiece(const AWDrawItem &d) {
   return (((d.unit >= MaxUnits) * KindCount + (d.frame & 31)) * 2 + (d.frame >> 6 & 1)) * 8 + (d.frame & LookDone ? 0 : idleStep[d.unit] & 7);
 }
@@ -512,7 +514,7 @@ static bool topNeeded(int at, const AWRect &t, uint8_t from) {
     const AWDrawItem &e = drawItems[drawOrder[at]];
     if (e.pic == AWPic::Top || e.pic == AWPic::Bar) continue;
     bool unit = e.pic >= AWPic::Unit, cursor = e.pic == AWPic::Cursor;
-    if (e.x < t.x1 && e.x + (cursor ? 48 : 24) > t.x0 && e.y - (unit ? planeLift(e.frame & 31) : 0) < t.y1 && e.y + 24 > t.y0) return true;
+    if (e.x - unit < t.x1 && e.x + (cursor ? 48 : 24 + unit) > t.x0 && e.y - (unit ? unitRise(e.frame & 31) : 0) < t.y1 && e.y + 24 + unit > t.y0) return true;
   }
   return false;
 }
@@ -531,8 +533,8 @@ static void drawTop(uint8_t at, int x, int y, uint8_t from) {
 uint8_t flash;   // this unit + 1 is all white (mapHit)
 static void drawUnit(const AWDrawItem &d, int x, int y) {
   int facing = d.frame >> 5 & 3, lift = planeLift(d.frame & 31), piece = unitPiece(d);
-  if (limited && noRead(piece, ReadLimit)) { idleStep[d.unit] |= Missed; return; }
-  drawPiece(piece, x, y - lift, (facing == 1 || facing == 2 ? DrawMirror : 0) | (d.frame & LookDone && d.unit + 1 != spot ? DrawDone : 0) | (d.unit + 1 == flash ? DrawFlash : 0));   // the one a card points at stays bright
+  if (limited && noRead(piece * 2, ReadLimit)) { idleStep[d.unit] |= Missed; return; }
+  drawUnitPic(piece, x, y - lift, (facing == 1 || facing == 2 ? DrawMirror : 0) | (d.frame & LookDone && d.unit + 1 != spot ? DrawDone : 0) | (d.unit + 1 == flash ? DrawFlash : 0));   // the one a card points at stays bright
   if (lift || (uint8_t(d.pic) & PicFortified)) drawPicture(PicSandbags + (lift != 0), x, y + 15);   // sandbags, or a plane's shadow
 }
 
@@ -556,9 +558,9 @@ again:
     AWDrawItem &d = drawItems[n];
     if (only && (d.pic < AWPic::Unit || d.unit + 1 != only)) continue;
     int x = d.x - camX, y = d.y - camY;
-    if (!(d.pic == AWPic::Cursor && arrowOn) && (x >= clipX1 || x + 48 <= clipX0 || y - 20 >= clipY1 || y + 48 <= clipY0)) continue;   // the arrow reaches far from the cursor
+    if (!(d.pic == AWPic::Cursor && arrowOn) && (x > clipX1 || x + 48 <= clipX0 || y - 20 >= clipY1 || y + 48 <= clipY0)) continue;   // the arrow reaches far from the cursor
     if (d.pic >= AWPic::Unit) {
-      if (x + 24 > clipX0 && y + 24 > clipY0 && y - planeLift(d.frame & 31) < clipY1) drawUnit(d, x, y);
+      if (x + 25 > clipX0 && x - 1 < clipX1 && y + 25 > clipY0 && y - unitRise(d.frame & 31) < clipY1) drawUnit(d, x, y);
       continue;
     }
     switch (d.pic) {
@@ -602,8 +604,8 @@ static bool ready(const AWRect &r, uint8_t from = FromMap) {
   for (int i = 0; i < drawCount; i++) {
     const AWDrawItem &d = drawItems[drawOrder[i]];
     uint16_t piece;
-    AWPicture box = { 0, 1, 0, -PlaneLift, 24, 24 };
-    if (d.pic >= AWPic::Unit) piece = unitPiece(d);
+    AWPicture box = { 0, 1, -1, -PlaneLift, 25, 25 };
+    if (d.pic >= AWPic::Unit) piece = unitPiece(d) * 2;
     else if (d.pic == AWPic::Bar) continue;
     else {
       if (d.pic == AWPic::Top) { const AWBox &b = topBoxes[d.frame]; box = { 0, 1, b.x0, b.y0, b.x1, b.y1 }; } else box = pictures[d.pic == AWPic::Mark ? PicMarks + d.frame : PicCursor];
@@ -615,7 +617,7 @@ static bool ready(const AWRect &r, uint8_t from = FromMap) {
     for (; box.count; box.count--, piece++) {
       if (noRead(piece, ReadyLimit)) return false;
       const uint8_t *p = cached(piece);
-      if (d.pic == AWPic::Top) box.count = (p[4] & 15) + 1;
+      if (d.pic == AWPic::Top || d.pic >= AWPic::Unit) box.count = (p[4] & 15) + 1;
     }
   }
   return !arrowOn || drawArrow(&r);
@@ -626,8 +628,8 @@ static bool ready(const AWRect &r, uint8_t from = FromMap) {
 bool fogChanged, fogDone;   // tiles changed since the last time, and the work on them is done
 constexpr uint8_t PartReads = 5;       // a picture starts no further part of a big rectangle after so many card reads
 bool rangeShown, arrowShown;   // the picture in the screen buffer has them
-constexpr uint8_t IdlePerPicture = 4;   // at most so many units take their next idle step in one picture
-constexpr uint8_t IdleReads = 5;        // and none once the picture has read so many blocks
+constexpr uint8_t IdlePerPicture = 3;   // at most so many units take their next idle step in one picture
+constexpr uint8_t IdleReads = 4;        // and none once the picture has read so many blocks
 constexpr uint8_t IdleReadsMoving = 2;  // the same while the camera moves, then one unit per picture
 
 // The units' idle steps, 8 steps of 8 pictures. All units want the same step. A few take it in each picture, so the
@@ -643,14 +645,14 @@ static void idle(bool moving) {
     if (spot && i >= listCount && d.unit + 1 != spot) continue;   // on the dark map the others stand still
     uint8_t &step = idleStep[d.unit];
     if (i < listCount ? !(step & Missed) : d.frame & LookDone || step == want) continue;
-    int top = d.y - planeLift(d.frame & 31);
-    int bottom = step & Missed ? d.y + 24 : top + 24;   // a plane that was not drawn yet: its shadow too
+    const int lift = planeLift(d.frame & 31), top = d.y - unitRise(d.frame & 31);
+    int bottom = d.y + 25 - (step & Missed ? 0 : lift);   // a plane that was not drawn yet: its shadow too
     step = step & Missed ? step & 7 : want;
     int x = d.x - camX, y = top - camY;
-    if (x >= WIDTH || x <= -24 || y >= HEIGHT || bottom <= camY) continue;
-    if (!ready({ d.x, top, d.x + 24, bottom, 0 }) && ++waited < 4) { step |= Missed; at += listCount - 1; return; }   // its pictures come first, the same unit goes on in the next picture
+    if (x > WIDTH || x <= -25 || y >= HEIGHT || bottom <= camY) continue;
+    if (!ready({ d.x - 1, top, d.x + 25, bottom, 0 }) && ++waited < 4) { step |= Missed; at += listCount - 1; return; }   // its pictures come first, the same unit goes on in the next picture
     waited = 0;
-    redrawPart({ d.x, top, d.x + 24, bottom, 0 });
+    redrawPart({ d.x - 1, top, d.x + 25, bottom, 0 });
     done++;
   }
 }

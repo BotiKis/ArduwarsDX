@@ -225,6 +225,13 @@ static __attribute__((noinline)) void drawPiece(int piece, int x, int y, uint8_t
   COUNT(pixels, p[0] * 8 * p[1]);
   pieceRows(p, x, y, how, clipX0, clipY0, clipX1, clipY1);
 }
+// Picture n of the units (tools/dxcard.py): 1 or 2 pieces in one block, the first one's unused nibble says if one follows.
+static __attribute__((noinline)) void drawUnitPic(int n, int x, int y, uint8_t how) {
+  n *= 2;
+  const int more = cached(n)[4] & 15;
+  drawPiece(n, x, y, how);
+  if (more) drawPiece(n + 1, x, y, how);
+}
 static __attribute__((noinline)) void drawPicture(int picture, int x, int y, uint8_t how = 0) {
   const AWPicture &p = pictures[picture];
   if (x + p.x0 >= clipX1 || x + p.x1 <= clipX0 || y + p.y0 >= clipY1 || y + p.y1 <= clipY0) return;   // not worth a read

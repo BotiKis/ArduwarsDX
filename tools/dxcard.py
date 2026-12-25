@@ -8,10 +8,12 @@
 # - pieces (block PieceBlock on): every sprite, 2 pieces of up to 224 bytes in a block, so one read brings a whole unit
 #   picture. A piece: cells of 8 pixels per row, rows, x, y (int8), its 7 colors out of the 16 (4 bits each, the first
 #   nibble unused), then 3 bits a pixel (0 see-through), 3 bytes a cell. A bigger picture is cut into pieces.
-#   Units first: piece = ((side * 19 + kind) * 2 + back) * 8 + step. The left facings are mirrored by the game.
+#   Units first, 2 places each (one block): picture = ((side * 19 + kind) * 2 + back) * 8 + step. The left facings are mirrored by the game.
+#   Color sheets: Assets/GamespritesColor/map/unitsAldren_24x24.png and unitsEnemy_24x24.png, drawn without an outline: it is added here, white,
+#   1 pixel outside. A side without a color sheet gets the gray one of Gamesprites/units, painted, with the outline it has.
 # - the map picture, 4 bits a pixel, five times, so whatever is needed again takes few reads:
 #   V: blocks 4 wide, 256 high. H: 256 wide, 4 high (the new edge of a pan). S: 32 x 32 (any rectangle).
-#   U: one block per tile, the 24 x 40 pixels a unit on it can cover. C: two blocks per tile, the 48 x 24 of the cursor.
+#   U: one block per tile, the 26 x 39 pixels a unit on it can cover. C: two blocks per tile, the 48 x 24 of the cursor.
 # - the songs (block MusicBlock on), made by songs.py from Assets/Music/tunes.txt, 16 pieces of 32 bytes a block.
 import multiprocessing, os, re, struct, sys
 from PIL import Image, ImageOps
@@ -47,6 +49,39 @@ def pieces(rows, x0=0, y0=0):
     for r in rows:
         for b in range(w): out += sum((0 if v is None else used.index(v) + 1) << 3 * i for i, v in enumerate(r[b * 8:b * 8 + 8])).to_bytes(3, 'little')
     return [bytes(out)]
+
+def unitRows(side, kind, col):   # a unit picture with its white outline: rows of palette numbers from x -1, y -1 on
+    name = ('unitsAldren', 'unitsEnemy')[side] + '_24x24.png'
+    path = os.path.join(ROOT, 'Assets/GamespritesColor/map', name)
+    if not os.path.exists(path):
+        im = unitsheet.load(os.path.join(ART, 'units', name)).crop((col * 24, kind * 24, col * 24 + 24, kind * 24 + 24))
+        return [[None] * 26] + [[None] + r + [None] for r in indexes(color.paint(im, color.Army[side]))] + [[None] * 26]
+    where = f'{name}, row {kind + 1}, column {col + 1}'
+    im = Image.open(path).convert('RGBA')
+    if im.size != (384, 24 * unitsheet.Kinds): sys.exit(f'{name} is {im.size[0]}x{im.size[1]}, it must be 384x{24 * unitsheet.Kinds}: a row per unit')
+    im = im.crop((col * 24, kind * 24, col * 24 + 24, kind * 24 + 24))
+    odd = {p[:3] for p in im.getdata() if p[3] >= 128} - set(color.Index['Picker'])
+    if odd: sys.exit(f'{where}: not colors of the map: ' + ', '.join('#%02X%02X%02X' % c for c in odd))
+    rows = indexes(im, 'Picker')
+    if not any(v is not None for r in rows for v in r): sys.exit(f'{where} is empty')
+    if any(r[i:i + 4] == [13] * 4 for r in rows for i in range(21)): sys.exit(f'{where}: 4 pixels of water blue side by side would get sun glints')
+    return outline(rows, 10 <= kind < 14)
+
+def outline(rows, plane=False):   # a plane has no room for it above its first row (the map under it, U, ends there)
+    h, w = len(rows), len(rows[0])
+    at = lambda x, y: rows[y][x] if 0 <= x < w and 0 <= y < h else None
+    ring = lambda x, y: 9 if (y >= 0 or not plane) and any(at(x + a, y + b) is not None for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))) else None
+    return [[ring(x, y) if at(x, y) is None else at(x, y) for x in range(-1, w + 1)] for y in range(-1, h + 1)]
+
+def twoPieces(rows, x0, y0):   # one piece, else cut across or down, as near the middle as each half has at most 7 colors. None: it does not fit
+    p = pieces([r[:] for r in rows], x0, y0)
+    if len(p) == 1: return p
+    for down in (False, True):
+        n = len(rows[0]) if down else len(rows)
+        for c in sorted(range(1, n), key=lambda c: abs(2 * c - n)):
+            p = (pieces([r[:c] for r in rows], x0, y0) + pieces([r[c:] for r in rows], x0 + c, y0) if down
+                 else pieces([r[:] for r in rows[:c]], x0, y0) + pieces([r[:] for r in rows[c:]], x0, y0 + c))
+            if len(p) == 2: return p
 
 def fewest(rows):   # a big colorful picture: cut in two from top to bottom where that takes the fewest pieces, each half in rows as long as 7 colors and the room last
     def stack(rows, x0):
@@ -101,7 +136,7 @@ def layouts(pic, w, h, grid, s='Map'):   # the map picture as V, H, S, U, C, the
     parts = [b''.join(cut(x, y, bw, bh) for y in range(0, H, bh) for x in range(0, W, bw)) for bw, bh in ((4, 256), (256, 4), (32, 32))]
     at = lambda c, r: ((c - r) * 24 + (h - 1) * 24 + Left, (c + r) * 12 + Top)
     tiles = [(*at(c, r), lift(grid[r * w + c])) for r in range(h) for c in range(w)]
-    parts.append(b''.join(cut(x + 12, y + 10 - l - 15, 24, 40) for x, y, l in tiles))
+    parts.append(b''.join(cut(x + 11, y + 10 - l - 14, 26, 39) for x, y, l in tiles))
     parts.append(b''.join(cut(x, y + 16, 48, 12) + cut(x, y + 28, 48, 12) for x, y, l in tiles))
     return parts, px, W
 
@@ -164,15 +199,14 @@ def main(names):
 
     # ---- the pieces ----
     lines, table = [], []
-    for side, f in enumerate(('unitsAldren_24x24.png', 'unitsEnemy_24x24.png')):
-        sheet = unitsheet.load(os.path.join(ART, 'units', f))
-        for kind in range(19):
+    for side in range(2):
+        for kind in range(unitsheet.Kinds):
             for col in range(16):   # front-right steps 0-7, back-right steps 0-7
-                rows = indexes(color.paint(sheet.crop((col * 24, kind * 24, col * 24 + 24, kind * 24 + 24)), color.Army[side]))
-                p = pieces(rows)
-                assert len(p) == 1, 'a unit picture must fit one piece'
-                assert paint(p, 32, 24) == [r + [None] * 8 for r in rows]
-                lines += p
+                rows = unitRows(side, kind, col)
+                p = twoPieces(rows, -1, -1)
+                if not p: sys.exit(f'player {side + 1}, unit row {kind + 1}, column {col + 1}: too many colors')
+                assert [r[:26] for r in paint(p, 40, 26, -1, -1)] == rows
+                lines += [q[:4] + bytes([q[4] | len(p) - 1 - i]) + q[5:] for i, q in enumerate(p)] + [bytes(8)] * (2 - len(p))   # the unused nibble: how many follow
     def add(name, pics):
         head.append(f'constexpr uint8_t {name} = {len(table)};')
         for im, x, y in pics:
@@ -402,6 +436,10 @@ def test():
     assert all(len(q) <= MaxPiece for q in p) and [r[:60] for r in paint(p, 80, 50, 3, -9)] == rows
     rows = [[(x + y) // 5 % 11 if (x - 28) ** 2 + (y - 40) ** 2 < 1500 else None for x in range(56)] for y in range(80)]
     assert paint(fewest(rows), 56, 80) == rows
+    rows = [[x // 12 + y // 4 if (x + y) % 23 else None for x in range(24)] for y in range(24)]   # up to the edges, 7 colors and the outline
+    p = twoPieces(outline(rows), -1, -1)
+    assert len(p) == 2 and [r[:26] for r in paint(p, 40, 26, -1, -1)] == outline(rows)
+    assert outline([[5]]) == [[None, 9, None], [9, 5, 9], [None, 9, None]] and outline([[5]], True)[0] == [None] * 3
     print('dxcard: test ok')
 
 if __name__ == '__main__':

@@ -4,7 +4,7 @@ constexpr uint8_t NoOrder = 254;
 static uint8_t placeTarget;   // ATTACK: the enemy
 static void onTop(const AWUnit &u, uint8_t side) {   // a unit over what was drawn on its tile
   int x = unitX(u) - camX, y = unitY(u) - camY;
-  drawPiece(((side * KindCount + u.kind()) * 2 + (u.facing >> 1)) * 8 + (pictureCount >> 3 & 7), x, y - planeLift(u.kind()), u.facing == 1 || u.facing == 2 ? DrawMirror : 0);
+  drawUnitPic(((side * KindCount + u.kind()) * 2 + (u.facing >> 1)) * 8 + (pictureCount >> 3 & 7), x, y - planeLift(u.kind()), u.facing == 1 || u.facing == 2 ? DrawMirror : 0);
   if (u.health < 10) drawBadge(x + 18, y + 17, u.health);
 }
 static void sight(int x, int y, bool on, int tick) {    // x odd or even: a picture for each
