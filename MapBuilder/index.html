@@ -172,6 +172,21 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
 .files button:hover, .files button.sel { background: var(--accent); color: var(--accent-fg); }
 .files .n { font-family: var(--mono); }
 .files .m { opacity: .7; font-size: 12px; }
+.dialog.import { width: min(1180px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+.icols { display: grid; grid-template-columns: 280px minmax(0, 1fr) 270px; gap: 16px; }
+.import h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 6px; min-height: 22px; }
+.import h3 .tbtn { padding: 0 8px; } .import h3 [data-i=name] { flex: 1; } .import canvas { image-rendering: pixelated; display: block; flex: none; }
+.iview { height: 250px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: grid; place-items: center; background: #77aa55; color: #111122; }
+.iview[data-i=file] { background: repeating-conic-gradient(#fff 0 25%, #e4e6ea 0 50%) 0 0 / 16px 16px; } .iview[data-i=file] canvas.big { image-rendering: auto; }
+.iset { display: grid; gap: 11px; align-content: start; } .iset label { display: grid; grid-template-columns: 108px minmax(0, 1fr) 34px; align-items: center; gap: 8px; } .iset label:has([type=number]) { grid-template-columns: 108px minmax(0, 1fr) 58px; } .iset input[type=number] { width: 100%; min-width: 0; box-sizing: border-box; padding: 2px 4px; } .iset label.c { grid-template-columns: 1fr auto; }
+.iset input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); } .iset output { text-align: right; font-variant-numeric: tabular-nums; }
+.istrip { display: flex; gap: 8px; } .ihalf { display: grid; grid-template-columns: 3fr 5fr; gap: 16px; }
+.itile { flex: 1 1 0; min-width: 0; background: none; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px; font: inherit; font-size: 12px; cursor: pointer; display: grid; gap: 4px; }
+.itile:hover:not(:disabled) { border-color: var(--accent); } .itile[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); } .itile:disabled { opacity: .45; cursor: default; }
+.ipic { height: 76px; background: #77aa55; border-radius: 3px; display: grid; place-items: center; overflow: hidden; }
+.icolors { display: flex; flex-wrap: wrap; gap: 4px; } .icolors button { width: 30px; height: 24px; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; padding: 0; }
+.icolors button[aria-pressed=false] { background: linear-gradient(to top right, transparent 46%, var(--warn) 46% 54%, transparent 54%) !important; }
+@media (max-width: 1000px) { .icols, .ihalf { grid-template-columns: 1fr; } .istrip { flex-wrap: wrap; } .itile { flex-basis: 100px; } }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 1050px) { .work { grid-template-columns: 200px minmax(0, 1fr); } .props { grid-column: 1 / -1; } }
 @media (max-width: 1050px) { .app { height: auto; } .stage { height: 70vh; } }
@@ -379,12 +394,23 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
 </template>
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="tip" id="tip" hidden></div>
+<template id="importTpl">
+<div class="icols">
+<div><h3><span data-i="name"></span><button type="button" class="tbtn" data-i="prev" aria-label="File before">&lt;</button><button type="button" class="tbtn" data-i="next" aria-label="Next file">&gt;</button></h3><div class="iview" data-i="file"></div></div>
+<div><h3 data-i="size">On the map</h3><div class="iview" data-i="big"></div></div>
+<div><h3>Settings</h3><div class="iset"><label><span>Width</span><input type="range" data-i="width" min="1" max="64" value="64"><input type="number" data-i="num" min="1" aria-label="Width in pixels"></label><label class="c"><span>Remove background</span><input type="checkbox" data-i="bg"></label><label><span>Brightness</span><input type="range" data-i="bright" min="-40" max="40" value="0"><output data-o="bright"></output></label><label><span>Contrast</span><input type="range" data-i="contrast" min="-40" max="80" value="0"><output data-o="contrast"></output></label><label><span>Saturation</span><input type="range" data-i="sat" min="-50" max="100" value="0"><output data-o="sat"></output></label><label><span>Dither strength</span><input type="range" data-i="strength" min="5" max="100" value="50"><output data-o="strength"></output></label></div></div>
+</div>
+<div><h3>Shrink with <span data-i="note" style="text-transform:none;letter-spacing:0;font-weight:400"></span></h3><div class="istrip" data-i="how"></div></div>
+<div class="ihalf"><div><h3>Match colors by</h3><div class="istrip" data-i="match"></div></div><div><h3>Dithering</h3><div class="istrip" data-i="dither"></div></div></div>
+<div><h3>Map colors to use, click one to leave it out</h3><div class="icolors" data-i="colors"></div></div>
+</template>
 <div class="veil" id="veil" hidden><div class="dialog" id="dialog" role="dialog" aria-modal="true"></div></div>
 <input type="file" id="fileIn" accept=".tmx" hidden>
 <input type="file" id="spriteIn" accept="image/png,image/gif,image/webp" multiple hidden>
 
 <script src="vendor/jszip.min.js"></script>
 <script src="art.js"></script>
+<script src="import.js"></script>
 <script>
 // ---- Game data (from tools/mapconv.py, tools/story.py and Rules.h) ----
 const TERRAIN = [
@@ -461,7 +487,6 @@ const num = v => String(Math.round(v * 100) / 100);
 // Custom sprites (uploaded): a piece whose kind is a name, [name, x, y, top]. The pictures stay in the map:
 // m.sprites[name] = a PNG in base64 in the map's 16 colors (4 grays from before), any size. top: painted over all ground, buildings and scenery.
 const CUSTOM = k => typeof k === 'string';
-const SPRITE_MAX = [1600, 900];   // nothing bigger than the largest map's picture could ever show
 function pngSize(b64) { const d = atob(b64.slice(0, 32)), n = i => [0, 1, 2, 3].reduce((v, j) => v * 256 + d.charCodeAt(i + j), 0); return [n(16), n(20)]; }
 const spriteOk = b64 => /^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(b64) && pngSize(b64).every((v, i) => v > 0 && v <= SPRITE_MAX[i]);
 const sizeOf = (m, p) => CUSTOM(p[0]) ? pngSize(m.sprites[p[0]]) : BIG[p[0]] ? pngSize(BIG[p[0]]) : [48, 64];
@@ -492,18 +517,6 @@ function spritePicture(b64, name) {
   return s;
 }
 const INMAP = new Set(PALETTE.map(([r, g, b]) => r << 16 | g << 8 | b));
-const labOf = (r, g, b) => {   // OKLab: distances in it are close to what the eye sees
-  [r, g, b] = [r, g, b].map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
-  const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
-  return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s];
-};
-const LABS = PALETTE.map(c => labOf(...c)), nearest = new Map();
-const GRAYS = [0, 1, 8, 9];   // black, light gray, dark gray, white: a gray pixel takes one of these, no green or brown
-function mapColor(r, g, b) {   // the closest of the map's 16 colors
-  const id = r << 16 | g << 8 | b; let q = nearest.get(id);
-  if (!q) { const p = labOf(r, g, b), gray = Math.hypot(p[1], p[2]) < .01, far = c => (c[0] - p[0]) ** 2 + (c[1] - p[1]) ** 2 + (c[2] - p[2]) ** 2; q = PALETTE[LABS.reduce((n, c, i) => (!gray || GRAYS.includes(i)) && far(c) < far(LABS[n]) ? i : n, 0)]; nearest.set(id, q); }
-  return q;
-}
 const shadeOf = (a, i) => Math.floor((Math.floor((a[i] * 299 + a[i + 1] * 587 + a[i + 2] * 114) / 1000) * 3 + 127) / 255);   // the nearest of 4 grays, as tools/graysprite.py
 // A piece p = [kind, x, y] (x, y as a building's object: centred on tile (c, r) is 24c+24, 24r+24). Canvas coordinates as the baker places it.
 const pieceXY = (m, p) => { const [w, h] = sizeOf(m, p); return [pyRound(p[1] - p[2] + 24 * m.h - w / 2), pyRound((p[1] + p[2]) / 2 - 24) + PAD - 16 + 64 - h]; };   // picture left and top on the canvas: its bottom middle where a 48x64 slot's is
@@ -1758,28 +1771,24 @@ markTool();
 let toolTop = 0, spriteSig = null;
 const sameName = (name, but) => Object.keys(cur.sprites || {}).find(n => n !== but && n.toLowerCase() === name.toLowerCase());
 $('spriteAdd').addEventListener('click', () => $('spriteIn').click());
-async function spriteFrom(file) {   // one picture to a sprite in the map's colors, or { err }
-  let img; try { img = await createImageBitmap(file); } catch (e) { return { err: 'is not a picture' }; }
-  if (img.width > SPRITE_MAX[0] || img.height > SPRITE_MAX[1]) return { err: `is ${img.width}x${img.height}, at most ${SPRITE_MAX.join('x')}` };
-  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-  const x = c.getContext('2d'); x.drawImage(img, 0, 0);
-  const d = x.getImageData(0, 0, c.width, c.height), a = d.data; let holes = false;
-  for (let i = 0; i < a.length; i += 4) {   // see-through under half
-    const there = a[i + 3] >= 128, v = there ? mapColor(a[i], a[i + 1], a[i + 2]) : [0, 0, 0];
-    a[i] = v[0]; a[i + 1] = v[1]; a[i + 2] = v[2]; a[i + 3] = there ? 255 : 0; holes ||= !there;
-  }
-  x.putImageData(d, 0, 0);
-  const b64 = c.toDataURL('image/png').split(',')[1];
-  return { b64, holes };
-}
-async function addSprites(files) {   // many files, one undo step
-  const made = [], bad = [];
+async function addSprites(files) {   // open the files, let the player set how they come in, then add them
+  const got = [], bad = [];
   for (const f of files) {
-    const r = await spriteFrom(f);
-    if (r.err) { bad.push(`${f.name} ${r.err}`); continue; }
-    made.push({ ...r, base: bigName(spriteName(f.name.replace(/\.[^.]+$/, ''))) });
+    let img; try { img = await createImageBitmap(f); } catch (e) { bad.push(`${f.name} is not a picture`); continue; }
+    got.push(importFile(f.name, img)); img.close();
   }
-  if (!made.length) return toast(bad.join('. ') + '.', true);
+  if (!got.length) return toast(bad.join('. ') + '.', true);
+  importWindow(got, o => {
+    const made = [];
+    for (const f of got) {
+      const c = importPicture(f, o); if (!c) { bad.push(`${f.name} has nothing to show with these settings`); continue; }
+      const d = cx(c).getImageData(0, 0, c.width, c.height).data; let holes = false; for (let k = 3; k < d.length && !holes; k += 4) holes = !d[k];
+      made.push({ b64: c.toDataURL('image/png').split(',')[1], holes, base: bigName(spriteName(f.name.replace(/\.[^.]+$/, ''))) });
+    }
+    made.length ? placeSprites(made, bad) : toast(bad.join('. ') + '.', true);
+  });
+}
+function placeSprites(made, bad) {   // many pictures, one undo step
   snapshot(); let added = 0, replaced = 0, name, holes;
   for (const m of made) {   // a file with a sprite's name replaces its picture
     const had = sameName(m.base); name = had || m.base; holes = m.holes;
@@ -1789,6 +1798,51 @@ async function addSprites(files) {   // many files, one undo step
   const done = made.length === 1 ? (replaced ? `Replaced the picture of ${name}.` : `Added ${name}.`) : [added && `Added ${added} sprites`, replaced && `replaced ${replaced}`].filter(Boolean).join(', ') + '.';
   const tail = bad.length ? ` Skipped: ${bad.join('. ')}.` : made.length === 1 ? (holes ? ' Click on the map to place it.' : ' It has no see-through pixels, so it covers a full rectangle.') : ' Pick one and click on the map to place it.';
   toast(done + tail, bad.length > 0 || (made.length === 1 && !holes));
+}
+// The import window: the file, the picture on the map, and how one becomes the other (import.js). All files get the same settings.
+const IMPORT_HOW = [['sharp', 'Sharp'], ['soft', 'Soft'], ['ssim', 'Perceptual'], ['dpid', 'Keep details'], ['kcent', 'Main color'], ['slic', 'Superpixels'], ['edge', 'Contrast']];
+const IMPORT_MATCH = [['near', 'Closest color'], ['light', 'Brightness'], ['hue', 'Hue']];
+const IMPORT_DITHER = [['', 'None'], ['smooth', 'Smooth'], ['light', 'Smooth, light'], ['pattern', 'Pattern'], ['checker', 'Checker']];
+function importWindow(files, add) {
+  const o = { width: null, how: 'dpid', match: 'near', off: new Set(), dither: '', strength: 50, bright: 0, contrast: 0, sat: 0, bg: null };
+  const body = $('importTpl').content.cloneNode(true), q = s => body.querySelector(s), el = {}; let at = 0, timer = 0, raf = 0;
+  for (const n of ['name', 'file', 'prev', 'next', 'size', 'big', 'width', 'num', 'bg', 'strength', 'how', 'match', 'dither', 'colors', 'note']) el[n] = q(`[data-i="${n}"]`);
+  const outs = Object.fromEntries([...body.querySelectorAll('output')].map(x => [x.dataset.o, x])), sliders = [...body.querySelectorAll('input[type=range]')], tiles = [];
+  const fit = (c, w, h, whole = true) => { const k = Math.min(w / c.width, h / c.height), z = k >= 1 && whole ? Math.floor(k) : Math.min(k, 4); c.style.width = c.width * z + 'px'; c.style.height = c.height * z + 'px'; return c; };
+  const strip = (key, list) => { for (const [v, label] of list) {
+    const b = document.createElement('button'), pic = document.createElement('span'); b.type = 'button'; b.className = 'itile'; pic.className = 'ipic'; b.append(pic, label);
+    b.addEventListener('click', () => { o[key] = v; show(); }); el[key].append(b); tiles.push({ b, pic, key, v });
+  } };
+  strip('how', IMPORT_HOW); strip('match', IMPORT_MATCH); strip('dither', IMPORT_DITHER);
+  const swatches = PALETTE.map((c, n) => {
+    const b = document.createElement('button'); b.type = 'button'; b.style.background = `rgb(${c})`; b.setAttribute('aria-label', `Map color ${n + 1}`);
+    b.addEventListener('click', () => { if (o.off.has(n)) o.off.delete(n); else if (o.off.size < PALETTE.length - 1) o.off.add(n); show(); }); el.colors.append(b); return b;
+  });
+  const show = () => {   // the settings now, the big picture in the next frame, the small ones when the hand rests
+    const f = files[at], [w, most] = importWidth(f, o), same = w === importBase(f, o).box.w;
+    el.name.textContent = `${files.length > 1 ? `File ${at + 1} of ${files.length}` : 'Your file'}, ${f.w} x ${f.h}`; el.file.replaceChildren(fit(f.view ??= scaledCopy(f.src), 276, 226)); el.file.title = f.name; f.view.classList.toggle('big', f.big);
+    el.prev.hidden = el.next.hidden = files.length < 2; el.width.max = Math.max(w, Math.min(most, 256)); el.width.value = w; el.num.max = most; if (document.activeElement !== el.num) el.num.value = w;
+    el.bg.checked = cutsBg(f, o); el.bg.disabled = f.alpha; el.strength.disabled = !o.dither;
+    for (const s of sliders) if (s !== el.width) outs[s.dataset.i].textContent = s.value;
+    for (const t of tiles) { t.b.setAttribute('aria-pressed', o[t.key] === t.v); if (t.key === 'how') t.b.disabled = same; }
+    swatches.forEach((b, n) => b.setAttribute('aria-pressed', !o.off.has(n)));
+    el.note.textContent = same ? 'At its own size there is nothing to shrink.' : '';
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(() => {
+      const c = importPicture(f, o); el.big.replaceChildren(c ? fit(c, el.big.clientWidth - 16, 234) : 'Nothing is left of the picture.');
+      el.size.textContent = c ? `On the map, ${c.width} x ${c.height} pixels` : 'On the map';
+    });
+    clearTimeout(timer); let n = 0; const next = () => {
+      if (!el.big.isConnected || n >= tiles.length) return; const t = tiles[n++], c = importPicture(f, { ...o, [t.key]: t.v }, 96);
+      t.pic.replaceChildren(...(c ? [fit(c, (t.pic.clientWidth || 100) - 4, 72, false)] : [])); timer = setTimeout(next);
+    }; timer = setTimeout(next, 120);
+  };
+  const scaledCopy = src => { const k = Math.min(1, 552 / src.width, 452 / src.height), c = mk(Math.round(src.width * k), Math.round(src.height * k)), x = cx(c); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; };
+  for (const s of sliders) s.addEventListener('input', () => { o[s.dataset.i] = +s.value; show(); });
+  el.num.addEventListener('input', () => { if (el.num.value >= 1) { o.width = Math.round(el.num.value); show(); } }); el.num.addEventListener('blur', () => show());
+  el.bg.addEventListener('change', () => { o.bg = el.bg.checked; show(); });
+  el.prev.addEventListener('click', () => { at = (at + files.length - 1) % files.length; show(); }); el.next.addEventListener('click', () => { at = (at + 1) % files.length; show(); });
+  dialog(files.length > 1 ? `Add ${files.length} pictures` : 'Add a picture', null, body, [['Cancel', () => {}], ['Add to the map', () => { closeDialog(); add(o); return false; }, true]]);
+  $('dialog').classList.add('import'); show();
 }
 $('spriteIn').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) addSprites(fs); });
 function syncSprites() {   // one button for each of this map's sprites, with an X on hover
@@ -2160,7 +2214,7 @@ function copy() {
 
 // ---- Dialogs (the page builds its own) ----
 function dialog(title, text, body, buttons) {
-  const d = $('dialog'); d.textContent = '';
+  const d = $('dialog'); d.textContent = ''; d.className = 'dialog';
   const h = document.createElement('h2'); h.textContent = title; d.append(h);
   if (text) { const p = document.createElement('p'); p.textContent = text; d.append(p); }
   if (body) d.append(body);
@@ -2174,7 +2228,9 @@ function dialog(title, text, body, buttons) {
   (d.querySelector('input, .files button, .primary') || d).focus();
 }
 function closeDialog() { $('veil').hidden = true; }
-$('veil').addEventListener('click', e => { if (e.target === $('veil')) closeDialog(); });
+let veilDown = false;   // a slider dragged out of the window does not close it
+$('veil').addEventListener('pointerdown', e => { veilDown = e.target === $('veil'); });
+$('veil').addEventListener('click', e => { if (veilDown && e.target === $('veil')) closeDialog(); });
 function askUnsaved(next) {
   if (!dirty) return next();
   dialog('Save changes?', `${cur.name}.tmx has changes that are not saved.`, null, [
