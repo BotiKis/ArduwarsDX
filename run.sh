@@ -4,7 +4,7 @@
 #   ./run.sh build   build only (prints flash and RAM use)
 #   ./run.sh order   build, then find a new order of the functions that makes the program smaller (about 2 minutes)
 #   ./run.sh setup   first time on a machine: install board support
-#   ./run.sh mapbuilder   copy the tile sheet and unit sheets into MapBuilder/ (run it after the art changes)
+#   ./run.sh mapbuilder   copy the color tiles, units and map pictures into MapBuilder/ (run it after the art changes)
 # Needs arduino-cli, and Python 3 with Pillow. Building in the Arduino IDE instead: ArduinoIDE/README.md.
 set -e
 cd "$(dirname "$0")"
@@ -28,10 +28,7 @@ if [ "$1" = setup ]; then
 fi
 
 if [ "$1" = mapbuilder ]; then   # keeps the web Map Builder's art in sync with the game's
-  cp $ART/map/tiles.png MapBuilder/tiles.png
-  "$PY" tools/unitsheet.py --stills $ART/units/unitsAldren_24x24.png MapBuilder/units.png   # step 0 of the Aldren units
-  "$PY" tools/unitsheet.py --stills $ART/units/unitsEnemy_24x24.png MapBuilder/unitsEnemy.png   # player 2
-  echo "Map Builder art copied: tiles.png, units.png, unitsEnemy.png"
+  "$PY" tools/builderart.py
   exit 0
 fi
 

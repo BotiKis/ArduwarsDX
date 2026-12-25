@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
-<title>Arduwars FX Map Builder: guide</title>
+<title>Arduwars DX Map Builder: guide</title>
 <style>
 @font-face { font-family: "Silkscreen"; font-weight: 400; font-display: swap; src: url(fonts/silkscreen-latin-400-normal.woff2) format("woff2"); }
 @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap; src: url(fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
@@ -30,8 +30,8 @@ li { margin: 3px 0; }
 <body>
 <main>
 <h1>Map Builder guide</h1>
-<p class="muted">Arduwars FX Map Builder, version 1.0. <a href="index.html">Open the builder</a></p>
-<p>Paint a map in your browser, put it into the game and play it on your Arduboy FX or FX Mini. Use a computer with a mouse. Phones are not supported.</p>
+<p class="muted">Arduwars DX Map Builder, version 1.0. <a href="index.html">Open the builder</a></p>
+<p>Paint a map in your browser, put it into the game and play it in the simulator. Use a computer with a mouse. Phones are not supported.</p>
 <ol>
 <li><a href="#paint">Paint the ground</a></li>
 <li><a href="#buildings">Buildings, units and scenery</a></li>
@@ -81,7 +81,7 @@ li { margin: 3px 0; }
 <li>Select a Player 2 unit and tick <b>Hold position</b>. The AI keeps it on its tile until it can walk up and attack one of your units in one turn. From then on it moves like the other units. Type a day into <b>Until day</b> and it moves from that day on at the latest. A red HOLD tag shows it. Only in VS AI matches.</li>
 </ul>
 <h3>Scenery</h3>
-<p>Scenery changes only the looks, never the rules: barns, ruins, buoys, grass, trees, dirt roads and ground textures. With <b>Custom Scenery +</b> you add your own picture. The builder turns it into 4 grays and keeps it inside the map file.</p>
+<p>Scenery changes only the looks, never the rules: barns, ruins, buoys, grass, trees, stones, dirt roads and ground textures. <b>Rocky ground</b> also goes on forest, hills and mountains: it shows where the tile shows grass, trees and peaks stay in front. With <b>Custom Scenery +</b> you add your own picture. The builder turns it into 4 shades and keeps it inside the map file. The game shows it in black, brown, sand and white.</p>
 
 <h2 id="rules">3. Map settings and win conditions</h2>
 <p>Choose <b>Edit, Map settings</b>.</p>
@@ -128,24 +128,16 @@ li { margin: 3px 0; }
 </ul>
 
 <h2 id="play">6. Build the game with your map</h2>
-<p>A map becomes part of the game when you build the game on your computer.</p>
+<p>A map becomes part of the game when the game's card file is made again. This happens on your computer.</p>
 <ol>
-<li>Install <a href="https://git-scm.com/downloads">Git</a>, <a href="https://arduino.github.io/arduino-cli/latest/installation/">arduino-cli</a> and <a href="https://www.python.org/downloads/">Python 3</a>. Then install Pillow:
-<pre>python3 -m pip install Pillow</pre>
-On Windows use <b>Git Bash</b> for all commands, and <code>python</code> instead of <code>python3</code>.</li>
-<li>Get the game:
-<pre>git clone https://github.com/BotiKis/ArduwarsFX.git
-cd ArduwarsFX
-./run.sh setup</pre></li>
+<li>You need the folder of Arduwars DX with the <code>CHGame</code> folder next to it, Python 3 with Pillow, and SDL2 (on a Mac: <code>brew install sdl2</code>).</li>
 <li>Copy your <code>.tmx</code> file into the folder <code>Assets/MapData</code>. Do not put it into <code>Story</code>.</li>
-<li>Build:
-<pre>./run.sh build</pre>
-For the <b>FX Mini</b>:
-<pre>BOARD=arduboy-mini OUT=build/mini ./run.sh build</pre></li>
-<li>The game is now in <code>build/ArduwarsFX.arduboy</code> (FX Mini: <code>build/mini/ArduwarsFX.arduboy</code>). Upload this file to your device, or open it in the <a href="https://github.com/tiberiusbrown/Ardens">Ardens</a> emulator. With Ardens installed, <code>./run.sh</code> builds and opens it for you.</li>
+<li>Play:
+<pre>./play.sh</pre>
+It makes the card file again after a change and opens the game in the simulator.</li>
 </ol>
 <p>In the game, your map is in the lists that you ticked under <b>Playable in</b>. The game needs at least one map in each list.</p>
-<p>If the build stops, its last line names the map file and the problem. More about building: <a href="https://github.com/BotiKis/ArduwarsFX#readme">game readme</a>.</p>
+<p>If it stops, its last line names the map file and the problem.</p>
 
 <h2 id="share">7. Share your map</h2>
 <p>Do you want other players to get your map? Put the <code>.tmx</code> file into a zip, open <a href="https://github.com/BotiKis/ArduwarsFX/issues/new?title=Map%3A%20" target="_blank" rel="noopener">a new post on GitHub</a> and drag the zip into it. Write a few words about the map. You need a GitHub account. Good maps can become part of a later release. By posting a map you allow that.</p>
@@ -167,8 +159,8 @@ For the <b>FX Mini</b>:
 
 <h2 id="about">9. Privacy, license and credits</h2>
 <p><b>Privacy:</b> your maps stay in your browser. The builder sends nothing and loads nothing from other sites. GitHub, which hosts this page, may log visits.</p>
-<p><b>License:</b> the code of the builder is under the <a href="https://github.com/BotiKis/ArduwarsFX/blob/master/LICENSE">BSD 3-Clause license</a>. The Arduwars art is for Arduwars FX maps and fan projects. Do not offer it as an asset pack of its own. Do not use it to train AI models.</p>
-<p><b>Credits:</b> Arduwars FX by Boti Kis. Art made with the help of Sprite Fusion and Retro Diffusion. Fonts: Silkscreen and IBM Plex (SIL Open Font License). Zip files: JSZip (MIT license).</p>
+<p><b>License:</b> the code of the builder is under the <a href="https://github.com/BotiKis/ArduwarsFX/blob/master/LICENSE">BSD 3-Clause license</a>. The Arduwars art is for Arduwars maps and fan projects. Do not offer it as an asset pack of its own. Do not use it to train AI models.</p>
+<p><b>Credits:</b> Arduwars DX by Boti Kis. Art made with the help of Sprite Fusion and Retro Diffusion. Fonts: Silkscreen and IBM Plex (SIL Open Font License). Zip files: JSZip (MIT license).</p>
 <p><b>Problems:</b> <a href="https://github.com/BotiKis/ArduwarsFX/issues/new?title=Map%20Builder%201.0%3A%20" target="_blank" rel="noopener">report a problem</a> on GitHub.</p>
 </main>
 </body>

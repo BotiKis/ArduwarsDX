@@ -1,0 +1,32 @@
+# Copies the game's color art into the Map Builder, through the card tool's own functions, so both show the same.
+# usage: python3 tools/builderart.py   (./run.sh mapbuilder, needs Pillow). Run it after the art changes.
+# Writes into MapBuilder/: tiles.png (as it is), custom/ (the maps' own pictures in color, by sprite name),
+# units.png and unitsEnemy.png (cells of 26x26: step 0 with the outline the game adds, a row per kind,
+# columns front-right, back-right, front-left, back-left) and art.js (the colors, and which custom pictures there are).
+import json, os, shutil
+from PIL import Image, ImageOps
+import dxcard, unitsheet
+import standin_colors as color
+OUT = os.path.join(dxcard.ROOT, 'MapBuilder')
+
+def main():
+    shutil.copyfile(os.path.join(color.ColorArt, 'tiles.png'), os.path.join(OUT, 'tiles.png'))
+    shutil.rmtree(os.path.join(OUT, 'custom'), ignore_errors=True)
+    shutil.copytree(os.path.join(color.ColorArt, 'custom'), os.path.join(OUT, 'custom'), ignore=lambda d, names: [n for n in names if not n.endswith('.png')])
+    for side, name in enumerate(('units.png', 'unitsEnemy.png')):
+        sheet = Image.new('RGBA', (26 * 4, 26 * unitsheet.Kinds))
+        for kind in range(unitsheet.Kinds):
+            for i, step in enumerate((0, 8)):   # front-right, back-right: the left facings are their mirrors
+                im = Image.new('RGBA', (26, 26))
+                im.putdata([(0, 0, 0, 0) if v is None else color.RGB[v] + (255,) for r in dxcard.unitRows(side, kind, step) for v in r])
+                sheet.paste(im, (i * 26, kind * 26)); sheet.paste(ImageOps.mirror(im), (i * 26 + 52, kind * 26))
+        sheet.save(os.path.join(OUT, name))
+    names = sorted(f[:-4] for f in os.listdir(os.path.join(OUT, 'custom')))
+    with open(os.path.join(OUT, 'art.js'), 'w') as f:
+        f.write('// Made by tools/builderart.py. Do not edit.\n'
+                f'const BLACK = {json.dumps("#%02x%02x%02x" % color.RGB[0])};   // the empty space around the map\n'
+                f'const SAND = {json.dumps([color.RGB[i] for i in color.House])};   // an uploaded picture without a color version: its 4 grays in the game, dark to light\n'
+                f'const COLORED = {json.dumps(names)};   // pictures with a color version in custom/\n')
+    print('Map Builder art copied: tiles.png, units.png, unitsEnemy.png, custom/, art.js')
+
+if __name__ == '__main__': main()

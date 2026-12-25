@@ -454,6 +454,15 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
     def stand(art, x, y):
         pic.alpha_composite(art, (x, y))
         if lay: lay.paste((0, 0, 0, 0), (x, y, x + art.width, y + art.height), art.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
+    def onRock(k, px, s):   # rocky ground on a forest, hill or mountain tile only where that tile shows grass: its trees and peaks stay in front
+        im, d = pieces[k], (px - (h - 1) * 24) // 24
+        t = tiles[(s + d) // 2 + (s - d) // 2 * w]
+        if k not in Rocky or terrainKind(t) not in (1, 2, 6): return im
+        im = im.copy(); q = terrain[t].load(); p = im.load(); off = im.height - 48; lawn = terrain[15].getpixel((24, 28))
+        for j in range(im.height):
+            for i in range(48):
+                if j < off or q[i, j - off] != lawn: p[i, j] = (0, 0, 0, 0)
+        return im
     for s in range(w + h - 1):
         for c in range(w):
             r = s - c
@@ -461,15 +470,9 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
                 t, x = tiles[r * w + c], (c - r) * 24 + (h - 1) * 24
                 if tall.get(t): stand(terrain[t], x, s * 12)
                 else: pic.alpha_composite(terrain[t], (x, s * 12))
-        ground = [(k, pieces[k], px, py + 48 - pieces[k].height) for k, px, py, key in scenery if k in GroundSlots and key == 24 * s + 48]
+        ground = [(k, onRock(k, px, s), px, py + 48 - pieces[k].height) for k, px, py, key in scenery if k in GroundSlots and key == 24 * s + 48]
         ground += [(k, im, x, y) for k, d, im, x, y in parts if d == s]
         for k, im, x, y in sorted(ground, key=lambda p: (p[0] not in TextureSlots, p[0])):
-            t = tiles[((x - (h - 1) * 24) // 24 + s) // 2 + (s - (x - (h - 1) * 24) // 24) // 2 * w] if k in Rocky and x % 24 == 0 else None
-            if t is not None and terrainKind(t) in (1, 2, 6):   # rock only where the tile shows grass: its trees and peaks stay in front
-                im = im.copy(); q = terrain[t].load(); p = im.load(); off = im.height - 48; lawn = terrain[15].getpixel((24, 28))
-                for j in range(im.height):
-                    for i in range(48):
-                        if j < off or q[i, j - off] != lawn: p[i, j] = (0, 0, 0, 0)
             pic.alpha_composite(im, (x, y))   # ground pieces lie on their own tile, textures in slot order under a dirt road: art of the tiles in front still covers them
         for k, px, py, key in scenery:   # a flat piece lies over the diagonals before and after its own: right after the terrain of the next one
             if k in FlatSlots and min(min(max(round(key / 24 - 2), 0), w + h - 2) + 1, w + h - 2) == s: pic.alpha_composite(pieces[k], (px, py + 48 - pieces[k].height))
