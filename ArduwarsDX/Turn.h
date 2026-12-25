@@ -967,17 +967,28 @@ static void shop(uint8_t kind) {
 
 // ---- The save ----
 
-// The match in one flash page (at most 244 bytes): all of AWMatch, but the units packed in 3 bytes each (unpack in Match.h).
+// The match in one block of the card (at most 507 bytes): all of AWMatch, but the units packed in 3 bytes each (unpack in Match.h).
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
-constexpr uint32_t SaveMagic = save::magic("AWDX");
-constexpr uint8_t SaveVersion = 3;
+// AWSAVE.BIN has two blocks, written in turn: when the power goes in the middle of a save, the one before is still there.
+// A block: the sum of what follows (4 bytes), which save it is (1 byte, counts up), the match.
+constexpr uint8_t SaveVersion = 4;   // another one after every change of what is in it: older saves then do not count
 constexpr uint16_t SaveHead = offsetof(AWMatch, units), SaveTail = sizeof(AWMatch) - offsetof(AWMatch, cargo);
 constexpr uint16_t SaveSize = SaveHead + SaveTail + 2 * MaxUnits * 3 + 2 + sizeof(AWLeads) + sizeof quiet;   // the won missions, then the characters, then the sound levels
-static_assert(SaveSize <= save::MAX_DATA, "the match must fit a save page");
+static_assert(SaveSize <= 507, "the match must fit a block");
+static uint8_t saveCount;   // the last save's number
+static __attribute__((noinline)) uint32_t saveSum(const uint8_t *b) {
+  uint32_t s = SaveVersion;
+  for (int i = 4; i < 512; i++) s = s * 33 + b[i];
+  return s;
+}
+static const uint8_t *savedAt(int i) {   // 0: no good save there
+  const uint8_t *b = cardBlock(SaveBlock + i);
+  return *(const uint32_t *)b == saveSum(b) ? b + 4 : nullptr;
+}
 static void saveMatch() {
-  if (!save::available()) return;
-  scratch();   // the save's buffer may be the same bytes
-  uint8_t *p = (uint8_t *)save::buffer();
+  uint8_t *b = scratch(), *p = b + 5;
+  const uint8_t n = saveCount + 1;
+  b[4] = n;
   memcpy(p, &match, SaveHead);
   memcpy(p + SaveHead, match.cargo, SaveTail);
   p += SaveHead + SaveTail;
@@ -991,12 +1002,17 @@ static void saveMatch() {
   *p++ = storyWon >> 8;
   memcpy(p, &leads, sizeof leads);
   memcpy(p + sizeof leads, quiet, sizeof quiet);
-  save::write(SaveMagic, SaveVersion, SaveSize);
+  *(uint32_t *)b = saveSum(b);
+  if (saveWrite(n & 1, b)) saveCount = n;   // else the next save tries the same block again
+  else cardRunCount = 0;                    // and the card starts anew
 }
 static bool loadMatch() {
-  scratch();
-  const uint8_t *p = (const uint8_t *)save::read(SaveMagic, SaveVersion, SaveSize);
+  const uint8_t *p = savedAt(0);
+  const int even = p ? *p : -1;
+  p = savedAt(1);
+  if (even >= 0 && (!p || int8_t(even - *p) > 0)) p = savedAt(0);
   if (!p) return false;
+  saveCount = *p++;
   memcpy(&match, p, SaveHead);
   memcpy(match.cargo, p + SaveHead, SaveTail);
   p += SaveHead + SaveTail;

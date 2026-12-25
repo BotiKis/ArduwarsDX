@@ -70,6 +70,7 @@ static void drawBadge(int x, int y, uint8_t health) {
 
 // The card does not answer or holds no AWDATA.BIN: a white card with a black ! on it. The letters are on the card.
 static void cardError() {
+  if (!gfx_pal[White]) { gfx_pal[White] = 0xFFFF; gfx_setPalette(gfx_pal, 16); }   // at the start: the colors come from the card too
   noClip();
   cardRect(50, 44, 28, 40, 0x1124, Black);
   cardRect(51, 45, 26, 38, 0x113, White);

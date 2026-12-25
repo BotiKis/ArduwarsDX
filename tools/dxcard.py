@@ -1,7 +1,7 @@
 # Packs all data of Arduwars DX (CHGame) into one file for the SD card.
 # usage: python3 tools/dxcard.py [MAP ...]     the maps to play outside the story, without .tmx, default: all   (needs Pillow)
 #        python3 tools/dxcard.py --test        runs its own check
-# Reads Assets/, writes ArduwarsDX/sdcard/AWDATA.BIN and ArduwarsDX/card.h (the places in it).
+# Reads Assets/, writes ArduwarsDX/sdcard/AWDATA.BIN, an empty AWSAVE.BIN and ArduwarsDX/card.h (the places in it).
 #
 # A card block is 512 bytes and takes about 1 ms, so the file is laid out by what is read together:
 # - data (block 0 on): the texts and the map records, read byte by byte in windows of 128 bytes (Card.h, FX::seekData).
@@ -348,6 +348,8 @@ def main(names):
     out = bytes(data) + b''.join(p.ljust(256, b'\0') for p in lines).ljust(pieceBlocks * 512, b'\0') + bytes(strip) + notes.ljust(-(-len(notes) // 512) * 512, b'\0')
     os.makedirs(os.path.join(GAME, 'sdcard'), exist_ok=True)
     open(os.path.join(GAME, 'sdcard/AWDATA.BIN'), 'wb').write(out)
+    save = os.path.join(GAME, 'sdcard/AWSAVE.BIN')   # empty, the game writes into it. It belongs on the card next to AWDATA.BIN. One that is there stays
+    if not os.path.exists(save): open(save, 'wb').write(bytes(1024))
     open(os.path.join(GAME, 'card.h'), 'w').write('\n'.join(head) + '\n')
     now = menupics.source(texts(), [mapconv.mapName(files[m]) for m in pick])
     old = [k for k in now if now[k] != menu['from'].get(k)] + [l for l in (goals[m][1] for m in pick) if l and l not in menu['texts']]

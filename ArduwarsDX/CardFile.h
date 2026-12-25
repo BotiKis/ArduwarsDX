@@ -1,6 +1,34 @@
 #pragma once
-// Finds AWDATA.BIN on the card: FAT16 or FAT32, in the root folder. The library's fat:: does the same with more checks and folders, 340 bytes more.
-// It only reads. What it can not read gives false, then the game shows the card error and tries again.
+// Finds AWDATA.BIN (the game's data) and AWSAVE.BIN (the save, 2 blocks) on the card: FAT16 or FAT32, in the root folder. The library's fat:: does
+// the same with more checks and folders, 340 bytes more. What it can not read gives false, then the game shows the card error and tries again.
+// Only the 2 blocks of AWSAVE.BIN are ever written, never the file system: so the file has to be there already.
+#ifndef CHSIM   // the library's card driver under our own name, with a write added. The library's stays out of the program
+#pragma GCC push_options
+namespace card { using sd::BlockFn; }
+#define sd card
+#define micros() (now() * 1000)   // its waits need no finer clock
+#include <SdSpi.cpp>
+#undef micros
+namespace card {
+static __attribute__((noinline)) bool write(uint32_t lba, const uint8_t *from) {
+  claim();
+  bool ok = wait(false) == 0xFF && !cmd(24, hc ? lba : lba << 9);
+  if (ok) {
+    xfer(0xFF);
+    xfer(0xFE);   // the data begins
+    for (int i = 0; i < 512; i++) xfer(from[i]);
+    xfer(0xFF);   // the CRC16, not checked
+    xfer(0xFF);
+    ok = (xfer(0xFF) & 31) == 5 && wait(false) == 0xFF;   // taken, and written
+  }
+  release();
+  return ok;
+}
+}
+#pragma GCC pop_options
+#endif
+constexpr uint32_t SaveBlock = 0x80000000;   // cardBlock(SaveBlock + 0 or 1): the save's blocks
+static uint32_t saveLba;
 struct CardRun { uint32_t lba, blocks; };
 constexpr uint8_t MaxRuns = 4;   // so many pieces of the file at most: copy it onto a fresh card in one go
 CardRun cardRuns[MaxRuns];
@@ -18,6 +46,7 @@ static __attribute__((noinline)) uint32_t nextCluster(uint32_t c, uint8_t *b) {
   return n < last ? n : 0;
 }
 static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in too many pieces
+  saveLba = 0;
   if (!sd::init() || !sd::read(0, b)) return 0;
   uint32_t base = 0;
   auto isVolume = [&] { return b[11] == 0 && b[12] == 2 && b[13]; };   // 512 bytes a block. A partition table has something else there, exFAT too
@@ -33,7 +62,11 @@ static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in
   uint32_t lba = volume.fat + b[16] * size;
   volume.data = lba + left;
   const uint8_t *d = b + 512;
-  for (int guard = 4096; ; d += 32) {
+  uint32_t first = 0, bytes = 0;
+#ifdef CHSIM
+  saveLba = 1;
+#endif
+  for (int guard = 4096; !first || !saveLba; d += 32) {
     if (d == b + 512) {
       if (!left) {
         if (c < 2 || !--guard) return 0;
@@ -47,11 +80,13 @@ static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in
       d = b;
     }
     if (!*d) return 0;   // the end of the folder
-    if (!memcmp(d, "AWDATA  BIN", 11) && !(d[11] & 0x1A)) break;   // a file, not hidden, no folder
+    if (memcmp(d, "AW", 2) || memcmp(d + 6, "  BIN", 5) || d[11] & 0x1A) continue;   // a file, not hidden, no folder
+    const uint32_t at = half(d + 26) | (volume.wide ? half(d + 20) << 16 : 0), n = *(uint32_t *)(d + 28);
+    if (!memcmp(d + 2, "DATA", 4)) { first = at; bytes = n; }
+    if (!memcmp(d + 2, "SAVE", 4) && at > 1 && n >= 1024 && volume.spc > 1) saveLba = clusterAt(at);   // both blocks lie in its first cluster
   }
-  c = half(d + 26);
-  if (volume.wide) c |= half(d + 20) << 16;
-  left = (*(uint32_t *)(d + 28) + 511) >> 9;
+  c = first;
+  left = (bytes + 511) >> 9;
   volume.sector = 0;
   int n = 0;
   while (true) {
@@ -65,7 +100,18 @@ static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in
     c = nextCluster(c, b);
   }
 }
+#ifdef CHSIM   // the simulator's card has no save file and can not write
+static uint8_t simSave[2][512];
+static bool saveWrite(int i, const uint8_t *b) { memcpy(simSave[i], b, 512); return true; }
+#else
+static bool saveWrite(int i, const uint8_t *b) { return card::write(saveLba + i, b); }
+#endif
 static bool cardRead(uint32_t n, int count, uint8_t *b) {
+#ifdef CHSIM
+  if (n >= SaveBlock) { memcpy(b, simSave[n & 1], 512); return true; }
+#else
+  if (n >= SaveBlock) return sd::read(saveLba + (n & 1), b);
+#endif
   for (int i = 0; i < count; i++) {
     if (n < cardRuns[i].blocks) return sd::read(cardRuns[i].lba + n, b);
     n -= cardRuns[i].blocks;
