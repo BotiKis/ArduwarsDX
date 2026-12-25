@@ -49,8 +49,8 @@ static __attribute__((noinline)) uint8_t aimFirst() {
     onTop(u, selSide);
     for (int i = 0; i < count; i++) if (i != chosen) sight(fx(i) - camX, fy(i) - camY, false, tick);
     sight(fx(chosen) - camX, fy(chosen) - camY, true, tick);
-    stamp(HintStamp, 0, HEIGHT - 16, 16);
-    stamp(HintStamp + 2 + (army() * 64 + ::tick()) * 2, 32, HEIGHT - 16, 16);
+    stamp(HintStamp, 0, HintTop, 16);
+    hint(HintStamp + 2, army());
     noClip();
     over = { 0, HEIGHT, 0, HEIGHT };   // no box: the map moves on under it
     nextPicture();

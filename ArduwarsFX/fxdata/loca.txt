@@ -71,13 +71,24 @@ string 'Cruiser'
 string 'Battleship'
 
 // Title: start screen and menu screen
-LOCA_pressB      = string 'Press B'
+// The button prompts B Next, B Start, B Replay, B Skip: tools/prompts.py writes them into its pictures
+LOCA_promptNext   = string 'Next'
+LOCA_promptStart  = string 'Start'
+LOCA_promptReplay = string 'Replay'
+LOCA_promptSkip   = string 'Skip'
 // Mission 15, SHORT CIRCUIT: tools/screens.py writes them into its pictures
-LOCA_hackCircuit = string 'Short circuit'
+LOCA_hackPip     = string 'Pip'
+LOCA_hackOrm     = string 'Orm'
 LOCA_hackAsk1    = string 'Stop the line on the'
 LOCA_hackAsk2    = string 'peak with B!'
 LOCA_hackHacking = string 'Hacking'
-LOCA_hackOrm     = string 'Duke Orm'
+LOCA_hackFirewall = string 'Firewall'
+LOCA_hackOhNo    = string 'Oh no'
+LOCA_hackMissed  = string 'Missed!'
+LOCA_hackHit     = string 'Hit!'
+LOCA_hackMinus1  = string '-1 health'
+LOCA_hackPerfect = string 'Perfect!'
+LOCA_hackMinus3  = string '-3 health'
 LOCA_hackMiss1   = string 'My firewall'
 LOCA_hackMiss2   = string 'is iron too.'
 LOCA_hackAll     = string 'All units of Orm'
@@ -95,9 +106,7 @@ LOCA_soundOff    = string 'Sound off'
 // A new match while one is saved asks GIVE UP BATTLE? (below): NO, YES
 LOCA_no          = string '{no}No'
 LOCA_yes         = string '{yes}Yes'
-// The continent (story mode): the name box's tab, the list box's lines, the question
-LOCA_select      = string 'Press B to start mission'
-LOCA_replay      = string 'Press B to replay'
+// The continent (story mode): the list box's lines, the question
 LOCA_start       = string '{yes}Start mission'
 LOCA_quitToMenu  = string '{no}Quit to menu'
 LOCA_quitMenuAsk = string 'Quit to menu?'

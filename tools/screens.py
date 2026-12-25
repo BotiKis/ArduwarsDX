@@ -1,7 +1,7 @@
 # Stand-in pictures for the start screen, the menus and the battle scene, made from the FX game's gray art. tools/dxcard.py puts them on the card.
 import glob, os, re
 from PIL import Image
-import battleart, boxfont
+import battleart, boxfont, prompts
 G = lambda ART, f: Image.open(os.path.join(ART, f)).convert('RGBA')
 Lean, LeanY = (-6, -3, 3, 4, 10, 16, 24, 0), (-2, -1, 2, 1, 3, 5, 7, 0)   # the start screen's layers trails, mountains, ground, smoke, soldiers, tank, grass, logo: pixels at full lean
 S = lambda f: Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'standin', f + '.png')).convert('RGBA')   # stand-ins, already in their screen's colors
@@ -21,23 +21,60 @@ def sprites(cells, color, ART, head):
 def screen(im):   # an index picture, 2 pixels a byte
     p = im.tobytes(); return bytes(a | b << 4 for a, b in zip(p[::2], p[1::2]))
 Shock = {0: 9, 1: 8, 4: 8, 5: 13, 6: 9, 7: 13, 8: 13, 9: 0, 12: 0, 14: 0, 15: 8}   # Orm under power: light and dark swapped
-Bayer = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
-def hack(color, C, text):   # mission 15, SHORT CIRCUIT: 6 finished screens in the story's colors, in the order of Turn.h: ask, run, miss, hit, Orm calm, Orm under power
-    laps, faces, RGB, out = C('laptop_68x66.png'), C('portraits_56x80.png'), [color.rgb(v) for v in color.Sets['Story']], bytearray()
-    def card(im, x, y, w, h, cuts, c):   # cardRect in Text.h
-        for j in range(h): k = min(j, h - 1 - j); cut = cuts >> k * 4 & 15; im.paste(RGB[c], (x + cut, y + j, x + w - cut, y + j + 1))
-    def write(im, x, y, t, c): ink = boxfont.picture(t, 128, 9, x, 0).convert('L'); im.paste(RGB[c], (0, y), ink)
-    for lap, who, face, title, lines in ((0, 1, 0, 'Circuit', ('Ask1', 'Ask2')), (0, 1, 2, 'Hacking', ()), (1, 5, 1, 'Orm', ('Miss1', 'Miss2')), (2, 5, 2, 'Circuit', ('All', 'One')),
-                                         (3, 5, 2, 'Circuit', ('All', 'Three')), (3, 5, 2, 'Circuit', ('All', 'Three'))):
-        im = Image.new('RGB', (128, 128)); im.putdata([RGB[8 if (y - 30) / 24 > (Bayer[x % 4 + y % 4 * 4] + .5) / 16 else 0] for y in range(128) for x in range(128)])   # a dark room
-        man = faces.crop((face * 56, who * 80, face * 56 + 56, who * 80 + 80)); lap = laps.crop((0, lap * 66, 68, lap * 66 + 66))
-        if len(out) == 5 * 8192: man.putdata([RGB[Shock[RGB.index(p[:3])]] + (255,) if p[3] else p for p in man.getdata()])
-        if who == 5: man = man.transpose(Image.FLIP_LEFT_RIGHT)
-        im.paste(man, (72 if who == 5 else 0, 1), man); im.paste(lap, (1 if who == 5 else 59, 12), lap)
-        card(im, 3, 80, 122, 46, 0x11235, 0); card(im, 4, 81, 120, 44, 0x1124, 9)   # drawCard
-        write(im, 10, 85, boxfont.bold(text['LOCA_hack' + title]), 3)
-        for i, l in enumerate(lines): write(im, 10, 94 + i * 9, text['LOCA_hack' + l], 0)
-        out += screen(Image.frombytes('L', im.size, bytes(RGB.index(p) for p in im.getdata())))
+# Mission 15, SHORT CIRCUIT: Pip above, Orm below, the signal between them (the game draws it). Finished screens in the story's colors, 64 steps of the
+# moving lines each, in the order of Turn.h: ask, miss, hit, Orm under power, Orm calm, then the running signal with 1 to 10 blocks of time left.
+HackLines = (1, 65, 34, 4, 1), (3, 7, 22, 2, 1), (5, 13, 14, 2, 2), (7, 95, 22, 2, 1), (9, 97, 34, 2, 1), (11, 63, 14, 2, 1), (13, 104, 22, 2, 1), (15, 99, 14, 2, 2), (17, 35, 34, 4, 1), (19, 32, 14, 2, 1)   # row (again after 20), start, length, speed, height
+HackTop, HackLow, HackH, White, Green, Red = 12, 98, 30, 9, 10, 6
+def hack(color, C, text):
+    faces, RGB, out = C('portraits_56x80.png'), [color.rgb(v) for v in color.Sets['Story']], bytearray()
+    def one(pip, orm, up, low, lines=(), left=0, shock=False, start=False):   # faces, words on the bands, lines between them, time left
+        p, free = bytearray(128 * 128), bytearray(128 * 128)   # free: here the lines move
+        def dot(x, y, c):
+            if 0 <= x < 128 and 0 <= y < 128: p[y * 128 + x] = c; free[y * 128 + x] = 0
+        def rect(x, y, w, h, c): [dot(i, j, c) for j in range(y, y + h) for i in range(x, x + w)]
+        def write(t, x, y, size, c):   # letters of any size, 16 is normal
+            ink = boxfont.picture(t, 128, 9, 0, 0).convert('L')
+            for j in range(9 * size // 16 + 1):
+                for i in range(boxfont.width(t) * size // 16):
+                    if j * 16 // size < 9 and ink.getpixel((i * 16 // size, j * 16 // size)): dot(x + i, y + j, c)
+        def say(t, x, y, size):   # in the middle of x, y, the lines keep clear of it
+            t = boxfont.bold(t); w = boxfont.width(t) - 1; size = size or min(24, 64 * 16 // w); w = w * size // 16; x -= w // 2; y -= 7 * size // 32
+            assert w <= 66, f'{t!r} is too wide'; rect(x - 4, y - 2, w + 9, 7 * size // 16 + 5, White); write(t, x, y, size, 0)
+        def man(who, face, x, y, h):
+            im = faces.crop((face * 56, who * 80, face * 56 + 56, who * 80 + h)); im = im.transpose(Image.FLIP_LEFT_RIGHT) if who == 5 else im
+            for i, q in enumerate(im.getdata()):
+                if q[3]: c = RGB.index(q[:3]); dot(x + i % 56, y + i // 56, Shock.get(c, c) if shock and who == 5 else c)
+        for y, c in (HackTop, Green), (HackLow, Red):
+            for j in range(HackH):
+                for x in range(128): at = (y + j) * 128 + (x if y == HackTop else 127 - x); p[at] = c if x < 58 - j * 16 // HackH else White; free[at] = p[at] == White
+        man(1, pip, 1, 0, 42); man(5, orm, 71, 85, 43)
+        say(up, 93, HackTop + (10 if left else 15), 18 if left else 0); say(low, 34, HackLow + 15, 18 if left else 0)
+        if left: rect(62, 30, 66, 10, White)   # no lines between the blocks
+        for i in range(10 if left else 0):   # slanted blocks as in the charge bar of the battle
+            for j in range(6): rect(66 + i * 6 + (5 - j) // 2, 32 + j, 4, 1, 8 if i >= left else Red if left <= 3 else Green)
+        for i, l in enumerate(lines): write(l, 4 if start else 8, 48 + i * 10, 16, White)
+        for t in range(64):
+            q = p[:]
+            for y, c, way in (HackTop, Green, -1), (HackLow, Red, 1):
+                for v in range(HackH):
+                    for a, first, n, speed, h in HackLines:
+                        if a <= v % 20 < a + h:
+                            for k in range(n):
+                                at = (y + v) * 128 + (first + v // 20 * 47 + way * t * speed + k & 127)
+                                if free[at]: q[at] = c
+            if start:   # the prompt, right over Orm's band
+                s = prompts.strip(text['LOCA_promptStart'], Green, t)
+                for y in range(16):
+                    for i, b in enumerate(s[y // 10 * 512 + y % 10 * 48:][:48]):
+                        for x, c in ((32 + i * 2, b & 15), (33 + i * 2, b >> 4)):
+                            if c != prompts.Clear: q[(y + 64) * 128 + x] = c
+            out.extend(a | b << 4 for a, b in zip(q[::2], q[1::2]))
+    T = lambda *names: [text['LOCA_hack' + n] for n in names]
+    one(0, 0, *T('Pip', 'Orm'), T('Ask1', 'Ask2'), start=True)
+    one(1, 1, *T('OhNo', 'Missed'), T('Miss1', 'Miss2'))
+    one(2, 2, *T('Hit', 'Minus1'), T('All', 'One'))
+    for shock in (True, False): one(2, 2, *T('Perfect', 'Minus3'), T('All', 'Three'), shock=shock)
+    for left in range(1, 11): one(2, 0, *T('Hacking', 'Firewall'), left=left)
     return bytes(out)
 def strips(at, const, color, ART):
     index = lambda im, s='Title': Image.frombytes('L', im.size, bytes(color.Index[s][p[:3]] if p[3] >= 128 else 0 for p in im.getdata()))

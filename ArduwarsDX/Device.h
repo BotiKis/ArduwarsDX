@@ -184,8 +184,8 @@ static __attribute__((noinline)) void span(int y, int x0, int x1, uint32_t keep,
   COUNT(spans, 1);
   rowSpan(y, x0, x1, keep, set);
 }
-// How a piece is drawn, bits: mirrored in a box 24 wide, the dark colors of a unit that is done, black and white swapped.
-enum : uint8_t { DrawMirror = 1, DrawDone = 2, DrawSwap = 4 };
+// How a piece is drawn, bits: mirrored in a box 24 wide, the dark colors of a unit that is done, black and white swapped, all white.
+enum : uint8_t { DrawMirror = 1, DrawDone = 2, DrawSwap = 4, DrawFlash = 8 };
 // Rows of a piece (tools/dxcard.py) at screen x, y, a cell of 8 pixels at a time: a word of the screen buffer holds 8.
 // The clip rectangle comes as numbers: from SRAM they are cheaper.
 RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, uint8_t how, int cx0, int cy0, int cx1, int cy1) {
@@ -193,6 +193,7 @@ RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, uint8_t h
   uint32_t colors = *(const uint32_t *)(p + 4);
   if (how & DrawDone) colors &= 0x77777777u;
   if (how & DrawSwap) colors ^= 0x99999999u;
+  if (how & DrawFlash) colors = 0x99999999u;
   y += int8_t(p[3]);
   p += 8;
   if (y < cy0) { p += (cy0 - y) * wide * 3; rows -= cy0 - y; y = cy0; }

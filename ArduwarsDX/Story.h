@@ -57,11 +57,12 @@ const int16_t fogSpots[] = { 520, 82, 568, 84, 612, 84, 487, 42, 535, 42, 583, 4
 #define fogSpots tables.fogSpots
 uint8_t fogTime;
 static int fogDrift(uint8_t i) { uint8_t t = uint8_t(fogTime + i * 85) >> 5; return t & 4 ? 7 - t : t; }
-constexpr uint8_t CardTop = 48, SceneTop = 81, NameTop = 99, FaceTop = SceneTop - 80;
+constexpr uint8_t CardTop = 48, SceneTop = 81, FaceTop = SceneTop - 80, BarTop = 85, BadgeTop = 63;
+static void storyPrompt() { hint(PromptStamp, isWon(story.shown) ? PromptReplay : PromptStart); }
 // A part of the screen from scratch.
 static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1) {
   setClip(x0, y0, x1, y1);
-  if (clipX0 >= clipX1 || clipY0 >= clipY1) return;
+  if (clipX0 >= clipX1 || clipY0 >= clipY1) return noClip();   // the prompt is drawn after it
   bool card = (story.speaker | 1) == 3, roll = story.speaker == 3;
   if (card) {
     fillRect(0, 0, WIDTH, HEIGHT, Black);
@@ -92,14 +93,13 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
       textWhite = true;
     }
     storyLetters(card ? CardTop : SceneTop + 10, 0, story.typed);
-  } else if (!card && story.shown < 16 && clipY1 > NameTop - 14) {
-    AWText name = missionText(story.shown, MisName);
-    fillRect(0, NameTop + 2, WIDTH, HEIGHT - NameTop - 2, Black);
-    textWhite = textBold = true;
-    printAt(5, NameTop + 5, name);
-    textBold = false;
-    printAt(5, NameTop + 17, story.box ? AWText(name + textLength(name) + 1) : isWon(story.shown) ? TX(LOCA_replay) : TX(LOCA_select));   // under a list: the goal, it comes right after the name
-    if (isWon(story.shown)) drawCells(99, NameTop - 14, 32, 32, BadgePieces, 0);
+  } else if (!card && story.shown < 16 && clipY1 > BadgeTop) {
+    noClip();   // the finished bar (tools/prompts.py) is as wide as the screen
+    film(BarFilm + story.shown * 5, BarTop, 36);
+    if (!story.box) {   // no list over it
+      storyPrompt();
+      if (isWon(story.shown)) drawCells(100, BadgeTop, 32, 32, BadgePieces, 0);
+    }
   }
   textWhite = false;
   noClip();
@@ -153,7 +153,7 @@ static __attribute__((noinline)) void drawStory() {
   }
   if (story.shown != was) {   // the name box and the cursor come or go, where they stand in the old picture
     camX += dx; camY += dy;
-    storyRedraw(0, NameTop - 14, WIDTH, HEIGHT);
+    storyRedraw(0, BadgeTop, WIDTH, HEIGHT);
     if (was < 16) redrawMark(was);
     if (story.shown < 16) redrawMark(story.shown);
     camX = cx; camY = cy;
@@ -170,6 +170,7 @@ static __attribute__((noinline)) void drawStory() {
   }
   if (story.box) return;   // a box lies over it
   stepMarks();
+  if (story.shown < 16) storyPrompt();   // its lines move
 #ifdef CHSIM
   checkScreen(HEIGHT, [] { storyRedraw(0, 0, WIDTH, HEIGHT); });
 #endif

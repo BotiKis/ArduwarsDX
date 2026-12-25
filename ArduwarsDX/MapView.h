@@ -574,10 +574,11 @@ static void drawTop(uint8_t at, int x, int y, uint8_t from) {
   }
 }
 
+uint8_t flash;   // this unit + 1 is all white (mapHit)
 static void drawUnit(const AWDrawItem &d, int x, int y) {
   int facing = d.frame >> 5 & 3, lift = planeLift(d.frame & 31), piece = unitPiece(d);
   if (limited && noRead(piece, ReadLimit)) { idleStep[d.unit] |= Missed; return; }
-  drawPiece(piece, x, y - lift, (facing == 1 || facing == 2 ? DrawMirror : 0) | (d.frame & LookDone && d.unit + 1 != spot ? DrawDone : 0));   // the one a card points at stays bright
+  drawPiece(piece, x, y - lift, (facing == 1 || facing == 2 ? DrawMirror : 0) | (d.frame & LookDone && d.unit + 1 != spot ? DrawDone : 0) | (d.unit + 1 == flash ? DrawFlash : 0));   // the one a card points at stays bright
   if (lift || (uint8_t(d.pic) & PicFortified)) drawPicture(PicSandbags + (lift != 0), x, y + 15);   // sandbags, or a plane's shadow
 }
 

@@ -6,7 +6,7 @@
 // Only the rows that change are drawn again. The backgrounds come straight from the card (8 blocks a half), the figures through the cache.
 constexpr uint8_t ShotFrame = 2, SparkFrame = 3, NoFx = 255;
 const int8_t figureXY[3][2] = { { 15, 40 }, { -4, 56 }, { 14, 73 } };   // in the left half, back to front, on the ground. n figures use the last n. Planes fly AirUp rows higher
-constexpr uint8_t FightTop = 26, FightBottom = 122, PlateH = 25, ShotY = 62, AirUp = 16, PressY = 119, NameBottom = 13;   // the rows of the figures, the plate with its shields, the shot, PRESS B
+constexpr uint8_t FightTop = 26, FightBottom = 122, PlateH = 25, ShotY = 62, AirUp = 16, NameBottom = 13;   // the rows of the figures, the plate with its shields, the shot
 
 static __attribute__((noinline)) uint8_t figures(uint8_t health) { return uint8_t(health * 3 + 9) / 10; }   // 10-7: 3, 6-4: 2, 3-1: 1
 
@@ -79,7 +79,7 @@ static void drawBattle() {
   if (halves) battleRows(FightTop, FightBottom, halves);
   if (arena.shotX != NoFx) battleRows(ShotY, ShotY + 32, 3);   // the shot in flight
 #ifdef CHSIM
-  if (!halves && !chargeUi.on) checkScreen(116, [] { battleRows(0, HEIGHT, 3); });   // else the other half may still wait
+  if (!halves && !chargeUi.on) checkScreen(HintTop, [] { battleRows(0, HEIGHT, 3); });   // else the other half may still wait
 #endif
 }
 
@@ -136,31 +136,33 @@ static void battleShot(uint8_t h, uint8_t left) {
 
 // The scene for a fight that fight() has decided: arena.fighters hold the health before it, the new health is
 // `left0` for the attacker and `left1` for the defender. The counterattack plays when the attacker lost health.
-static void battle(uint8_t left0, uint8_t left1) {
+// False: A is held in the enemy's turn, no scene.
+static bool battle(uint8_t left0, uint8_t left1) {
+  const int side = match.side;
+  chargeUi = { leads.who[side] && !aiTurn };
+  bool full = false;   // the attack filled the charge
+  if (leads.who[side] && !leads.tried && leads.charge[side] < FullCharge) {   // the first attack of the turn charges the skill, also without a scene
+    leads.tried = 1;
+    addCharge(((nextRandom() >> 5) + 2) / 3 - 1);   // 2, 1, 0 or -1, mostly 1 or 0
+    full = leads.charge[side] == FullCharge;
+  }
+  if (hurry()) return false;
   arena.fxFrame = arena.shotX = NoFx;
   arena.boomTime = 0;
   for (uint8_t h = 0; h < 2; h++) arena.was[h] = arena.fighters[h].health;
   enter(AWScene::Battle);
   wipe(true);
-  const int side = match.side;
-  chargeUi = { leads.who[side] && !aiTurn };
-  bool full = false;   // the attack filled the charge
-  if (leads.who[side] && !leads.tried && leads.charge[side] < FullCharge) {   // the first attack of the turn charges the skill
-    leads.tried = 1;
-    addCharge(((nextRandom() >> 5) + 2) / 3 - 1);   // 2, 1, 0 or -1, mostly 1 or 0
-    full = leads.charge[side] == FullCharge;
-  }
   battlePictures(PicturesPerSecond);   // 1 s to see who fights where
   battleShot(0, left1);
   if (left0 < arena.fighters[0].health) battleShot(1, left0);
   if (chargeUi.on && full) readyBand();
-  else do {   // A or B goes back to the map, PRESS B blinks
+  else do {   // A or B goes back to the map
     drawBattle();
     chargeOver();
-    if (!(pictureCount & 31)) battleRows(PressY - 1, HEIGHT, 3);   // it comes or goes
-    pressB(PressY);   // every time: a figure drawn again covers its upper rows
+    hint(PromptStamp, PromptNext);   // every time: its lines move
     nextPicture();
-  } while (!(confirmed() || backed()));
+  } while (!(confirmed() || backed() || hurry()));   // A still held in the enemy's turn: at once
   chargeUi.on = false;
   enter(AWScene::Map);
+  return true;
 }

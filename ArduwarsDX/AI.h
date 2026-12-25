@@ -192,7 +192,7 @@ static void aiScore() {
 
 // The camera glides to tile (c, r) when the player can see it.
 static void aiShow(uint8_t c, uint8_t r) {
-  if (isFog(c, r)) return;
+  if (skipping || isFog(c, r)) return;
   while (true) {
     int x = camX, y = camY;
     glideTo(c, r);
@@ -229,7 +229,7 @@ static void aiMove() {
   // The path follows the AI's knowledge: it may run into a hidden enemy.
   bool ambushed = cutAtAmbush();
   // The camera goes there first, then the unit is done: a list made on the way would hold a look the screen does not have.
-  bool watched = ambushed || !isFog(startC, startR) || !isFog(bestC, bestR);
+  bool watched = !skipping && (ambushed || !isFog(startC, startR) || !isFog(bestC, bestR));
   if (pathLength) { if (watched) aiShow(startC, startR); }
   else if (!unloading) {
     if (target != 255) aiShow(enemy(target).c, enemy(target).r);
@@ -262,7 +262,7 @@ static void aiMove() {
   }
   // Ambushed: the plan is off. It attacks from where it stands (reach 1 only, it has moved), no capture.
   if (ambushed) {
-    dialog(TX(LOCA_ambush), true);
+    if (!hurry()) dialog(TX(LOCA_ambush), true);
     aiStay();
     aiScore();
     target = work.ai.target;

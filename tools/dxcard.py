@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens, boxfont, continentwater, menupics, charpics
+import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -201,8 +201,6 @@ def main(names):
     for name, f, w in (('Face', 'portraits_56x80.png', (56, 80)), ('Flag', 'storyFlag_32x32.png', (32, 32)), ('Badge', 'victoryBadge_32x32.png', (32, 32)), ('Fog', 'continentFog_72x72.png', (72, 72))): cells(name, C(f), grid(C(f), *w), done=True)
     const('FlagFrames', C('storyFlag_32x32.png').width // 32)
     screens.sprites(cells, color, ART, head)   # battle, menus, dust
-    press = boxfont.picture(dict(texts())['LOCA_pressB'], 40, 9, 3, 1); press.putdata([color.RGB[9 if p[0] else 0] + (255,) for p in press.getdata()])
-    keep = color.paint; color.paint = lambda im, c, water=(): im; cells('Press', press, [(0, 0, 40, 9)], 'Map'); color.paint = keep   # as painted() in screens.py
     if len(lines) % 2: lines.append(bytes(8))   # a map's pieces start a block
     const('MapPieces', len(lines))
 
@@ -273,6 +271,8 @@ def main(names):
     strip += screens.strips(len(strip) // 512, const, color, ART)
     menu, menuData = menupics.load(); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
     chars, charData = charpics.load(); charAt = len(strip) // 512; strip += charData
+    const('PromptStamp', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.data(dict(texts()))   # from BakeBlock on, as the menus' pictures
+    const('BarFilm', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.bars(story.parse(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read())[1])
     for name, n in menu['strips'].items(): const(name, menuAt + n)
     for name, n in menu['numbers'].items(): const(name, n)
     pieceBlocks = (len(lines) + 1) // 2

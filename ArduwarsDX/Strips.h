@@ -21,6 +21,10 @@ static __attribute__((noinline)) void stamp(int n, int x, int y, int h) {
     }
   }
 }
+// A hint in the lower right corner, a button and what it does: number i of the hints from n on, 64 steps each
+constexpr int HintTop = HEIGHT - 16;
+enum : uint8_t { PromptNext, PromptStart, PromptReplay, PromptSkip };   // of PromptStamp (tools/prompts.py)
+static __attribute__((noinline)) void hint(int n, int i) { stamp(n + (i * 64 + tick()) * 2, 32, HintTop, 16); }
 // Rows as wide as the screen, 8 a block
 static __attribute__((noinline)) void film(int n, int y, int h) {
   for (int j = 0; j < h; j++) memcpy((uint8_t *)gfx_fb + (y + j) * GFX_FB_STRIDE, cardBlock(BakeBlock + n + j / 8) + j % 8 * 64, 64);

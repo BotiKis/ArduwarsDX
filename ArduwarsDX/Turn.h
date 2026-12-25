@@ -18,6 +18,11 @@ static void battleRows(int y0, int y1, uint8_t halves);
 
 // Sends the picture just drawn. It returns at the start of the next one, with the buttons read: then think.
 static bool wiping;   // the map opens or closes, or a leader slides in with other colors: without the top bar
+// The enemy's turn with A held goes fast (hurry). After 2.5 seconds B Skip shows (skipHint): B, and the rest of the turn has no pictures at all.
+constexpr uint8_t SkipTime = PicturesPerSecond * 5 / 2;
+static uint8_t held;
+static bool skipping;
+static __attribute__((noinline)) bool hurry() { return aiTurn && (skipping || buttonsNow & A_BUTTON); }
 static void nextPicture() {
   musicWork();
   glints(true);
@@ -27,12 +32,25 @@ static void nextPicture() {
 #endif
   sendPicture();
   pictureCount++;
+  if (!hurry()) held = 0;
+  else if (held < SkipTime) held++;
+  else if (justPressed(B_BUTTON)) skipping = true;
 }
 
 // A picture of the map: between two steps of thinking, a walk or a glide.
+// The enemy's turn with A held: 2 of 3 have no picture, the map goes 3 times as fast (as battlePictures).
+static void skipHint();
 static __attribute__((noinline)) void mapPicture() {
+  static uint8_t skip;
+  if (skipping) skip = 2;
+  if (skip) {
+    skip--;
+    if (hurry()) { musicWork(); return; }
+  }
   drawMap();
+  skipHint();
   nextPicture();
+  if (hurry()) skip = 2;
 }
 
 // ---- Text and boxes ----
@@ -116,6 +134,12 @@ static __attribute__((noinline)) int stepChoice(int chosen, int count) {
 
 static char *copyText(char *p, AWText text);
 #include "Strips.h"
+static void skipHint() {
+  if (held < SkipTime) return;
+  hint(PromptStamp, PromptSkip);
+  noClip();
+  grow(over, 48, HintTop, WIDTH, HEIGHT);
+}
 static void drawScene() {
   sent();   // the last picture is on the wire until here
   if (scene == AWScene::Map) drawMap();
@@ -131,7 +155,7 @@ static void openCard(bool unit) {
   if (scene != AWScene::Map) return;
   sent();
   spot = unit ? selSide * MaxUnits + selUnit + 1 : NoUnit;
-  if (drawAll) { mapPicture(); cardHit = true; return; }   // all of it dark in a picture of its own, the card comes in the next one
+  if (drawAll) { drawMap(); nextPicture(); cardHit = true; return; }   // all of it dark in a picture of its own, the card comes in the next one
   darken(0, HEIGHT);
   if (!unit) return;
   AWUnit &u = selected();
@@ -435,62 +459,61 @@ static void reinforce() {
 }
 
 static void drawCells(int x, int y, uint8_t w, uint8_t h, uint16_t first, uint8_t how);
-// PRESS B, blinking, white on a black strip: one picture made of LOCA_pressB, its letters would be 5 reads.
-static void pressB(uint8_t y) { if (pictureCount & 32) drawCells(44, y - 1, 40, 9, PressPieces, 0); }
 
 // Mission 15, SHORT CIRCUIT: every 4th day as player 1's turn starts, Pip hacks Orm on screens of its own (hack in tools/screens.py).
 // A line runs over the signal, 32 columns, there and back. B stops it: on the middle 2 columns of the peak every Orm unit loses
 // 3 health, on its other 6 one, none dies. Beside it or after 5 seconds: nothing. The peak stands in another place each time.
-enum : uint8_t { HackAsk, HackRun, HackMiss, HackHit, HackCalm, HackPower };
+enum : uint8_t { HackAsk, HackMiss, HackHit, HackPower, HackCalm, HackRun };   // from HackRun on one for each block of time left, 1 to 10
 constexpr int HackTime = 5 * PicturesPerSecond;
 uint8_t hackPeak;   // the column left of the peak, 0-22
 static int hackDamage(int column) {
   unsigned n = column - 1 - hackPeak;
   return n > 7 ? 0 : n == 3 || n == 4 ? 3 : 1;
 }
-// The signal after t pictures with the line on pixel `line` of 96. lit: the columns of this damage are white, 9 none.
+// Finished screen n with its moving lines, x pixels to the right
+static __attribute__((noinline)) void hackScreen(int n, int x) { sent(); screenRows(HackStrip + (n * 64 + tick()) * 16, x, WIDTH); }
+// The signal between the bands after t pictures, the line on pixel `line` of 96. lit: the columns of this damage are white, 9 none.
 static void drawSignal(int t, int line, int lit) {
-  cardRect(8, 95, 112, 27, 1, Black);
+  // One band a picture, in turns: both take longer than the 20 ms of a picture, then the line would run slower
+  const bool low = pictureCount & 1;
+  clipY0 = low ? 96 : 8;
+  clipY1 = low ? HEIGHT : 48;
+  hackScreen(HackRun + (HackTime - 1 - t) / (HackTime / 10), 0);
+  noClip();
+  fillRect(0, 48, WIDTH, 36, Black);
   uint8_t noise = t >> 3;
   for (int i = 0; i < 32; i++) {
     noise = noise * 5 + 1 + i;
     int d = hackDamage(i), n = d ? 0x34577543 >> (i - 1 - hackPeak) * 4 & 15 : 1 + (noise >> 4) % 3;   // blocks high
     int color = d == lit ? White : d > 1 ? 14 : d ? Line : 5;
-    for (int y = 118; n; n--, y -= 3) fillRect(16 + i * 3, y, 2, 2, color);
+    for (int y = 77; n; n--, y -= 4) fillRect(1 + i * 4, y, 3, 3, color);
   }
-  fillRect(15 + line, 96, 3, 25, White);
-  for (int i = 0; i < 10; i++) {   // the time left, half a second a block, the last 3 in red
-    int left = HackTime - t;
-    fillRect(75 + i * 4, 86, 3, 5, i * (HackTime / 10) >= left ? Moss : left > HackTime * 3 / 10 ? Pine : 6);
-  }
+  fillRect(line * 4 / 3, 48, 3, 34, White);
 }
-static void hackScreen(int n, int x) { sent(); screenRows(HackStrip + n * 16, x, WIDTH); }
 static __attribute__((noinline)) void shortCircuit() {
   if (match.mission != 15 || match.day & 3) return;
   enter(AWScene::Story);
-  hackScreen(HackAsk, 0);
-  do { sent(); nextPicture(); } while (!confirmed());
+  do { hackScreen(HackAsk, 0); nextPicture(); } while (!confirmed());
   hackPeak = (hackPeak + 4 + (pictureCount & 15)) % 23;   // 4 columns or more from the last one
-  hackScreen(HackRun, 0);
+  hackScreen(HackRun + 9, 0);
   int t = 0, line, damage = 0;
   for (; t < HackTime; t++) {
     line = t * 9 / 5 % 192;
     if (line > 95) line = 191 - line;
-    sent();
     drawSignal(t, line, 9);
     nextPicture();
     if (!confirmed()) continue;
     damage = hackDamage(line / 3);
-    for (int k = 0; k < 33; k++) { sent(); drawSignal(t, line, k & 8 ? 9 : damage); nextPicture(); }   // the line stands, what it hit blinks
+    for (int k = 0; k < 33; k++) { drawSignal(t, line, k & 8 ? 9 : damage); nextPicture(); }   // the line stands, what it hit blinks
     break;
   }
   for (int i = 0; i < match.unitCount[1]; i++) { AWUnit &u = unitOf(1, i); if (u.health > damage) u.health -= damage; }
   playSound(damage > 1 ? SoundDestroyed : damage ? SoundHit : SoundBack);
   int moving = damage > 1 ? 40 : damage * 13;   // pictures: the screen shakes, Orm flickers under power
   for (int k = 0; k < 25 || !confirmed(); k++) {
-    sent();   // every time: the next picture gets its glints
+    const bool shakes = k < moving;
+    hackScreen(damage > 1 ? shakes && k / 10 & 1 ? HackCalm : HackPower : HackMiss + damage, shakes && k & 1 ? damage + 1 : 0);
     if (damage > 1 && k < 3) fillRect(0, 0, WIDTH, HEIGHT, White);
-    else if (k <= moving) hackScreen(damage > 1 ? k / 10 & 1 ? HackCalm : HackPower : HackMiss + damage, k < moving && k & 1 ? damage + 1 : 0);
     nextPicture();
   }
   enter(AWScene::Map);
@@ -513,6 +536,8 @@ static void startTurn() {
   bool hotSeat = ai == NoAI;
   if (hotSeat) shown = side;
   aiTurn = side == ai;
+  if (skipping) drawAll = true;
+  skipping = false;
   viewer = shown;
   leads.on &= ~(1 << side);   // the own skill of the last turn is over
   leads.tried = 0;
@@ -623,13 +648,15 @@ static void walkPath() {
 }
 
 // ---- Fights ----
+constexpr int HitPictures = 20;   // of a hit on the map (mapHit)
 
 #include "Battle.h"
 
 // The camera glides a quarter of the way to tile (c, r) each picture.
 static __attribute__((noinline)) void glideAxis(int &cam, int to) {
   int d = to - cam;
-  if (uint16_t(d + 3) > 6) to = cam + (d >> 2);   // 4 pixels or more away
+  if (d && hurry()) drawAll = true;   // there at once, with all its units
+  else if (uint16_t(d + 3) > 6) to = cam + (d >> 2);   // 4 pixels or more away
   cam = to;
 }
 static void glideTo(uint8_t c, uint8_t r) {
@@ -670,6 +697,27 @@ static void face(AWUnit &u, uint8_t c, uint8_t r) {
 // The selected unit attacks enemy unit t. Units with reach 1 next to each other: a defender that lives
 // hits back. The hits are rolled first, then the battle scene shows them, then lost units leave the map.
 static void hurt(AWUnit &u, uint8_t hit) { u.health = hit >= u.health ? 0 : u.health - hit; }
+
+// A held in the enemy's turn: no battle scene. The unit that is hit flashes on the map, over it stands the health it loses.
+static __attribute__((noinline)) void mapHit(int h, const AWUnit &u) {
+  const int lost = arena.fighters[h].health - u.health, x = unitX(u), y = unitY(u) - planeLift(u.kind());
+  if (!lost || skipping) return;
+  playSound(u.health ? SoundHit : SoundDestroyed);
+  drawAll = true;   // no unit is missing when it starts
+  for (int k = HitPictures; k && !skipping; k--) {
+    flash = k & 4 ? &u - match.units[0] + 1 : 0;
+    grow(dirty, x, y, x + 24, y + 24);
+    drawMap();
+    fillRect(x - camX + 3, y - camY - 11, 18, 11, Black);
+    textWhite = true;
+    printCharAt(x - camX + 6, y - camY - 9, '-');
+    printNumber(printX, printY, lost);
+    textWhite = false;
+    skipHint();
+    nextPicture();
+  }
+  flash = 0;
+}
 static void fight(uint8_t t) {
   uint8_t enemy = selSide ^ 1;
   AWUnit &a = selected(), &d = unitOf(enemy, t);
@@ -679,11 +727,15 @@ static void fight(uint8_t t) {
   rangeOn = cursorShown = false;
   setFighter(0, selSide, a);
   setFighter(1, enemy, d);
+  refreshMap();   // they face each other, with the health before the fight
   uint8_t hit = rollDamage(damage(a, d));
   hurt(d, hit);
   if (d.health && distance(a, d) == 1 && unitReach(a.kind()) == 1 && unitReach(d.kind()) == 1 && (hit = damage(d, a, true)))
     hurt(a, rollDamage(hit));
-  battle(a.health, d.health);
+  if (!battle(a.health, d.health)) {
+    mapHit(1, d);
+    mapHit(0, a);
+  }
   if (!d.health) destroyUnit(enemy, t);
   if (!a.health) destroyUnit(selSide, selUnit);
   refreshMap();
@@ -739,7 +791,7 @@ static void capture(uint8_t b) {
   walkX = unitX(u);
   int y0 = unitY(u);
   mapChanged = true;   // the first picture makes the draw list again
-  for (int f = aiTurn && isFog(c, r) ? 36 : 0; f < 36;) {   // the AI in the fog: no hop
+  for (int f = aiTurn && (skipping || isFog(c, r)) ? 36 : 0; f < 36;) {   // the AI in the fog: no hop
     mapPicture();
     if (f % 12 == 9) playSound(SoundThump);   // lands
     walkY = y0 - hop[f++ % 12];
