@@ -249,7 +249,7 @@ static void turnBand() {
   if (const int who = leads.who[match.side]) {
     leadBand(who, match.side * 2 + (match.aiSide != NoAI));
     const int foe = skillOn(match.side ^ 1);   // two players: what the other one's skill does to this turn
-    if (match.aiSide == NoAI && (1 << Pip | 1 << Twins | 1 << Sable) >> foe & 1) leadBand(foe, 4);
+    if (match.aiSide == NoAI && (1 << Twins | 1 << Sable) >> foe & 1) leadBand(foe, 4);
     return;
   }
   static const uint8_t face[] = { 0, 0, 1, 1, 2, 3, 4, 5, 6 };
@@ -715,7 +715,7 @@ static void hurt(AWUnit &u, uint8_t hit) { u.health = hit >= u.health ? 0 : u.he
 static __attribute__((noinline)) void mapHit(int h, const AWUnit &u) {
   const int lost = arena.fighters[h].health - u.health, x = unitX(u), y = unitY(u) - planeLift(u.kind());
   if (!lost || skipping) return;
-  playSound(u.health ? SoundHit : SoundDestroyed);
+  playSound(lost < 0 ? SoundBuy : u.health ? SoundHit : SoundDestroyed);
   drawAll = true;   // no unit is missing when it starts
   for (int k = HitPictures; k && !skipping; k--) {
     flash = k & 4 ? &u - match.units[0] + 1 : 0;
@@ -723,8 +723,8 @@ static __attribute__((noinline)) void mapHit(int h, const AWUnit &u) {
     drawMap();
     fillRect(x - camX + 3, y - camY - 11, 18, 11, Black);
     textWhite = true;
-    printCharAt(x - camX + 6, y - camY - 9, '-');
-    printNumber(printX, printY, lost);
+    printCharAt(x - camX + 6, y - camY - 9, lost < 0 ? '+' : '-');
+    printNumber(printX, printY, abs(lost));
     textWhite = false;
     skipHint();
     nextPicture();
@@ -749,7 +749,14 @@ static void fight(uint8_t t) {
     mapHit(1, d);
     mapHit(0, a);
   }
-  if (!d.health) destroyUnit(enemy, t);
+  if (!d.health) {
+    destroyUnit(enemy, t);
+    if (skillOn(selSide) == Pip) {   // SPARE PARTS: 3 health back for a unit destroyed
+      arena.fighters[0].health = a.health;
+      heal(a, 3);
+      mapHit(0, a);
+    }
+  }
   if (!a.health) destroyUnit(selSide, selUnit);
   refreshMap();
 }

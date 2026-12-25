@@ -105,7 +105,7 @@ static uint8_t coverAt(uint8_t c, uint8_t r) {
 // The planned damage of `a` on `d`: attack scaled by health (rounded up), less 10% per point of defense,
 // cover and Fortify (to the nearest), at least 1. 0 when `a` can not hit `d`. Planes get no cover.
 // The skill of the side whose turn it is counts for its attacks, not for the hit back (back): Mira hits as if at full health, Orm leaves
-// 1 of the cover and hits 1 harder, Branka hits 2 harder on 8 or more health. The other side's Pip takes 1 off, never below 1.
+// 1 of the cover and hits 1 harder, Branka hits 2 harder on 8 or more health.
 static uint8_t damage(const AWUnit &a, const AWUnit &d, bool back = false) {
   int ak = a.kind(), dk = d.kind();
   if (!(attackTable[ak][dk >> 3] >> (~dk & 7) & 1)) return 0;
@@ -117,7 +117,6 @@ static uint8_t damage(const AWUnit &a, const AWUnit &d, bool back = false) {
   hit = max(hit - (hit * (unitStat(dk, 2) + cover) + 5) / 10, 1);
   if (skill == Orm) hit++;
   if (skill == Branka && d.health > 7) hit += 2;
-  if (!back && hit > 1 && skillOn(match.side ^ 1) == Pip) hit--;
   return hit;
 }
 
@@ -247,7 +246,6 @@ static void floodRange() {
   rangeR = int8_t(u.r) - RangeHalf;
   fillWindow();
   int moves = unitMove[u.kind()] + 1;
-  if (skillOn(match.side ^ 1) == Pip) moves = moves / 2 + 1;   // JAMMED: half as far, rounded up
   if (way[RangeTiles / 2] == 5) moves++;   // starting on a road gives one more, not to a plane
   if (unloading) { moves = 2; way[RangeTiles / 2] = 0; }   // out of a carrier: one step onto any tile it can stand on
   // Own units inside the range stay inside the outline, but the unit can not stop on them (canStop).

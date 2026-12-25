@@ -318,13 +318,20 @@ static __attribute__((noinline)) uint16_t shopValue(uint8_t k) {
 // Counted once a turn: several shipyards or airports can go past 5.
 // Saving: with 8 or more units and less than 220 (enough for any unit) a coin decides each turn: buy nothing, or buy as usual.
 // The skill, once it is charged and helps now: 6 health missing for NEVER GIVE UP and PATCH UP, a building under capture for FORECLOSURE, FUNNEL
-// FUNDS always, the others with 2 enemy units in sight.
+// FUNDS always, SPARE PARTS when a hurt unit can destroy an enemy near it, the others with 2 enemy units in sight.
 static bool aiSkill() {
-  int hurt = 0, take = 0, foes = 0;
+  int hurt = 0, take = 0, foes = 0, parts = 0;
   const int who = leads.who[selSide];
-  for (int i = 0; i < match.unitCount[selSide]; i++) { AWUnit &u = unitOf(selSide, i); hurt += FullHealth - u.health; take += toTake(u) != 255; }
+  for (int i = 0; i < match.unitCount[selSide]; i++) {
+    AWUnit &u = unitOf(selSide, i);
+    hurt += FullHealth - u.health;
+    take += toTake(u) != 255;
+    const int reach = unitReach(u.kind());
+    if (u.health < 8) for (int k = 0; k < enemyCount(); k++)   // as the crow flies. A gun that shoots far stays where it is
+      parts += !hidden(k) && damage(u, enemy(k)) >= enemy(k).health && distance(u, enemy(k)) <= (reach > 1 ? reach : unitMove[u.kind()] + 1);
+  }
   for (int i = 0; i < enemyCount(); i++) foes += !hidden(i);
-  return who == Twins || (who == Vree ? take > 0 : who == Tomas ? hurt > 5 : foes > 1 && (who != Mira || hurt > 5));
+  return who == Twins || (who == Vree ? take > 0 : who == Tomas ? hurt > 5 : who == Pip ? parts > 0 : foes > 1 && (who != Mira || hurt > 5));
 }
 static __attribute__((noinline)) void aiPlay() {
   selSide = match.side;

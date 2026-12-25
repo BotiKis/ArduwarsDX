@@ -1,6 +1,6 @@
 #pragma once
 // The characters outside the story: the bands with their portraits, and using a skill. Their state: AWLeads in Match.h. The picker and the VS screen: Title.h.
-// What a skill does stands where it counts: damage, floodRange and seenBy in Rules.h, upkeep and capture in Turn.h.
+// What a skill does stands where it counts: damage, floodRange and seenBy in Rules.h, upkeep, capture and fight in Turn.h.
 // All pictures come finished from the card (tools/charpics.py). Color 11 in them is a character's light color, in the VS screen 3 is the second one's.
 
 // The armies in the colors of their characters: dark, and light too unless a band's portrait is there.
