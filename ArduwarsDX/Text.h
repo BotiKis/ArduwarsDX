@@ -12,7 +12,7 @@ static __attribute__((noinline)) const uint8_t *letter(uint8_t c) {
 // One letter at printX, printY, then printX moves on. Icons (under 32) sit a row higher and are green where letters are not white.
 static __attribute__((noinline)) void printChar(char c) {
   const uint8_t *g = letter(c);
-  int row = printY, gray = textWhite ? White : printGray;
+  int row = int8_t(printY), gray = textWhite ? White : printGray;
   if (uint8_t(c) < 32) { row--; if (!textWhite) gray = Green; }
   grow(over, printX, row, printX + 8, row + LetterH);
   int left = int8_t(printX), from = clipX0 - left, to = left + 8 - clipX1;   // so many pixels outside the clip rectangle

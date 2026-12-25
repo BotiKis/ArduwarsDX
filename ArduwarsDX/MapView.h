@@ -14,7 +14,13 @@ enum class AWScene : uint8_t { Map, Black, Battle, Story, Menu, Title, Tiles, Pi
 AWScene scene;
 static void glints(bool on);
 // The picture is sent: from here on it may be drawn into.
-static __attribute__((noinline)) void sent() { gfx_wait(); glints(false); }
+static __attribute__((noinline)) void sent() {
+  gfx_wait();
+#ifdef CHSIM
+  barIn(false);
+#endif
+  glints(false);
+}
 
 uint32_t mapGrid;         // address: one byte per tile
 uint8_t *tallBits;        // in the pool, behind the map's record:  tiles with a tree or mountain top, bit r*32 + c
@@ -44,11 +50,9 @@ int walkX, walkY;                       // its picture on the map picture
 // In Turn.h: the letters, for the health number, and the top bar over the map.
 extern uint8_t printY;
 static void printChar(char c);
-static void drawTopBar();
 static void prepareTopBar();
 static void drawBadge(int x, int y, uint8_t health);
-constexpr uint8_t MapTop = 11;   // the top bar covers the rows above
-constexpr uint8_t CenterY = (HEIGHT + MapTop) / 2;   // middle of the map below the top bar
+constexpr uint8_t CenterY = 69;   // the cursor's row: a little under the middle, for the strips of the top bar
 
 // In Rules.h: the selected unit, and the move range and the movement arrow, drawn under the units.
 extern uint8_t selUnit;
@@ -107,7 +111,6 @@ AWRect boxed;                      // on screen: what the boxes cover now
 uint8_t spot;                      // a card is open (orderCard): the map is dark but for this unit (AWDrawItem) + 1, NoUnit for none, 0 no card
 constexpr uint8_t NoUnit = 255;
 bool cardHit;                      // the map was drawn again under it
-bool barChanged;                   // the top bar shows something else
 bool drawAll;                      // draw the whole view again
 bool mapNew;                        // the map picture on screen is of another map: read all of it
 bool cursorBlink;
@@ -580,7 +583,7 @@ static void drawUnit(const AWDrawItem &d, int x, int y) {
 
 // Everything in a screen rectangle again. From: the map picture (read from the card), the ground (the map picture is fresh
 // there), or only what lies on it (nothing gets uncovered).
-uint8_t viewTop = MapTop, viewBottom = HEIGHT;   // the rows of the map on screen. The wipe opens them
+uint8_t viewTop = 0, viewBottom = HEIGHT;   // the rows of the map on screen. The wipe opens them
 static __attribute__((noinline)) void darken(int y0, int y1) { for (; y0 < y1; y0++) span(y0, 0, WIDTH, 0x77777777u, 0); }   // the colors of the fog
 static void redraw(int x0, int y0, int x1, int y1, uint8_t from = FromMap) {
   setClip(x0, max(y0, viewTop), x1, min(y1, viewBottom));
@@ -690,7 +693,7 @@ static void idle(bool moving) {
     int bottom = step & Missed ? d.y + 24 : top + 24;   // a plane that was not drawn yet: its shadow too
     step = step & Missed ? step & 7 : want;
     int x = d.x - camX, y = top - camY;
-    if (x >= WIDTH || x <= -24 || y >= HEIGHT || bottom - camY <= MapTop) continue;
+    if (x >= WIDTH || x <= -24 || y >= HEIGHT || bottom <= camY) continue;
     if (!ready({ d.x, top, d.x + 24, bottom, 0 }) && ++waited < 4) { step |= Missed; at += listCount - 1; return; }   // its pictures come first, the same unit goes on in the next picture
     waited = 0;
     redrawPart({ d.x, top, d.x + 24, bottom, 0 });
@@ -700,13 +703,13 @@ static void idle(bool moving) {
 
 static bool some(const AWRect &r) { return r.x0 < r.x1 && r.y0 < r.y1; }
 static void none(AWRect &r) { r.x1 = r.x0; }
-static void growView(AWRect &r) { grow(r, camX, camY + MapTop, camX + WIDTH, camY + HEIGHT); }
+static void growView(AWRect &r) { grow(r, camX, camY, camX + WIDTH, camY + HEIGHT); }
 // The next part of a rectangle: a small one whole, of a big one at most `wide` pixels of a row of the card's 32 x 32 blocks.
 // Only what is on screen. False: nothing is left.
 static bool isBig(const AWRect &r) { return r.x > r.x0 || r.x1 - r.x0 > 48 || r.y1 - r.y0 > 40; }   // begun as a big one: still one
 static int rowEnd(int y) { return ((y + 24) & ~31) + 32 - 24; }
 static bool nextPart(AWRect &r, AWRect &p, uint8_t wide, bool split = false) {
-  p.y0 = max(r.y0, camY + MapTop);
+  p.y0 = max(r.y0, camY);
   if (p.y0 >= rowEnd(r.y0)) r.x = r.x0;   // the camera went past the begun row: nothing of the next one is done
   p.x0 = max(r.x, max(r.x0, camX));
   p.x1 = min(r.x1, camX + WIDTH);
@@ -769,9 +772,9 @@ static void checkPicture() {
   AWRect o = over;
   uint8_t phase = rangePhase, r = pictureReads;
   memcpy(steps, gfx_fb, sizeof steps);
-  redraw(0, MapTop, WIDTH, HEIGHT);
+  redraw(0, 0, WIDTH, HEIGHT);
   uint32_t wrong = 0;
-  for (int y = MapTop; y < HEIGHT; y++) for (int x = 0; x < WIDTH; x++) {
+  for (int y = 0; y < HEIGHT; y++) for (int x = 0; x < WIDTH; x++) {
     if (x >= boxed.x0 && x < boxed.x1 && y >= boxed.y0 && y < boxed.y1) continue;   // under a box
     uint8_t a = steps[y * GFX_FB_STRIDE + x / 2] >> (x & 1) * 4 & 15, b = gfx_fb[y * GFX_FB_STRIDE + x / 2] >> (x & 1) * 4 & 15;
     if (a == b) continue;
@@ -804,7 +807,6 @@ static void drawMap() {
     if (cursorOn && cursorShown) growTile(dirtyNext, cursorC, cursorR);
   }
   const AWRect was = over;   // what boxes covered since the last picture. The same box again: nothing to do
-  bool bar = drawAll || barChanged || (some(was) && was.y0 < MapTop);
   if (rangeOn != rangeShown || arrowOn != arrowShown) growView(later);
   rangeShown = rangeOn;
   arrowShown = arrowOn;
@@ -820,15 +822,15 @@ static void drawMap() {
     mapNew = false;
     drawAll = true;
   } else if ((dx || dy) && !drawAll) {
-    gfx_scroll(MapTop, HEIGHT - MapTop, dx, dy);
-    int top = dy > 0 ? MapTop + dy : MapTop, bottom = dy < 0 ? HEIGHT + dy : HEIGHT;   // the rows that only moved
+    gfx_scroll(0, HEIGHT, dx, dy);
+    int top = dy > 0 ? dy : 0, bottom = dy < 0 ? HEIGHT + dy : HEIGHT;   // the rows that only moved
     limited = true;
-    if (dy) redraw(0, dy > 0 ? MapTop : bottom, WIDTH, dy > 0 ? top : HEIGHT);
+    if (dy) redraw(0, dy > 0 ? 0 : bottom, WIDTH, dy > 0 ? top : HEIGHT);
     if (dx) redraw(dx > 0 ? 0 : WIDTH + dx, top, dx > 0 ? dx : WIDTH, bottom);
     limited = false;
   }
   if (drawAll) {
-    redraw(0, MapTop, WIDTH, HEIGHT);
+    redraw(0, 0, WIDTH, HEIGHT);
     none(later); none(dirty); none(dirtyNext);
     late = 0;
   } else {
@@ -847,7 +849,7 @@ static void drawMap() {
     if (!some(dirty) && some(dirtyNext) && !(moving && rangeOn && drew && pictureReads > 5) && ((!(moving && listMade) && ready(dirtyNext, FromThings)) || ++late > MaxLate)) { redrawPart(dirtyNext, FromThings); none(dirtyNext); late = 0; }
     if (rangeOn && !moving && !some(later)) {   // the marching outline: a sixteenth of the view per picture
       static uint8_t at, waited;
-      AWRect p = { camX + (at & 1) * 64, camY + MapTop + (at >> 1 & 7) * 16, 0, 0, 0 };
+      AWRect p = { camX + (at & 1) * 64, camY + (at >> 1 & 7) * 16, 0, 0, 0 };
       p.x1 = p.x0 + 64;
       p.y1 = p.y0 + 16;
       if (ready(p, FromThings) || ++waited > 3) {   // else it goes on in the next picture
@@ -866,8 +868,7 @@ static void drawMap() {
 #ifdef CHSIM
   checkPicture();
 #endif
-  if (bar) drawTopBar();
-  drawAll = listMade = barChanged = false;
+  drawAll = listMade = false;
   over = { 0, HEIGHT, 0, HEIGHT };
 }
 
@@ -875,17 +876,15 @@ static void drawMap() {
 static void openMap(uint8_t shift) {
   sent();
   static uint8_t shown = HEIGHT / 2;
-  uint8_t top = max(shift, MapTop);
   if (shown == HEIGHT / 2) none(later);
   shownX = camX;
   shownY = camY;
   limited = true;
-  redraw(0, top, WIDTH, shown);
+  redraw(0, shift, WIDTH, shown);
   redraw(0, HEIGHT - shown, WIDTH, HEIGHT - shift);
   limited = false;
   noClip();
   if (!shift) {   // open
-    drawTopBar();
     mapNew = drawAll = listMade = false;
     none(dirty); none(dirtyNext); none(boxed);   // later: the tops that did not make it
   }
@@ -913,7 +912,7 @@ static void updateMapView() {
   bool wasOn = cursorOn;
   findCursor();
   // The units' part of the draw list only when the camera left its area or units changed.
-  if (mapChanged) { prepareTopBar(); barChanged = true; }   // whatever the bar shows changes together with the map
+  if (mapChanged) prepareTopBar();   // whatever the bar shows changes together with the map
   if (mapChanged || fogDone) growView(later);
   if (mapChanged || fogDone || uint16_t(camX - winX0) > 2 * ListMargin || uint16_t(camY - winY0) > 2 * ListMargin) {
     prepareList();

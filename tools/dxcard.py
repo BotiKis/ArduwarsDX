@@ -294,7 +294,7 @@ def main(names):
     for t in text: data += (boxfont.say if t in lineOf else boxfont.title)(t).encode() + b'\0'
     data += bytes(-len(data) % 32)   # 32 bytes each: one lies in one read
     const('palettes', len(data))
-    for s in color.Sets.values(): data += b''.join(color.c565(v).to_bytes(2, 'little') for v in s)
+    for s in color.OnCard.values(): data += b''.join(color.c565(v).to_bytes(2, 'little') for v in s)
     for name, t in texts():
         if name: const(name, len(data))
         data += t.encode('latin-1') + b'\0'

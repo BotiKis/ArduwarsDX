@@ -50,11 +50,11 @@ static __attribute__((noinline)) void showScreen(uint32_t n) {
   nextPicture();
 }
 
-// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, SOUND, CREDITS as strips over the chosen one's picture, each with its own colors.
-// Another entry: a black slant runs up or down over the picture, behind it comes the next one. The strips answer at once.
+// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, SOUND, CREDITS as slices of their pictures, one under the other.
+// The chosen one is open and in color, the others are gray. Another entry: its slice opens while the old one closes. The names answer at once.
 enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileSound, TileCredits };
 static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 255 on A
-  // Films: for every entry 64 pictures round and round, 4 it goes with (DOWN), 4 (UP), 5 it comes with (DOWN), 5 (UP). The strips are in them.
+  // Films: for every entry 64 pictures round and round, 2 it goes with (DOWN), 2 (UP), 7 it comes with (DOWN), 7 (UP). The names are in them.
   menuBegin(AWScene::Tiles);
   int seen = chosen, colors = -1, at = 0;
   const int state = (saved + (storyWon & SoundOff ? 2 : 0)) * 6;
@@ -65,13 +65,13 @@ static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 25
     none(over);
     nextPicture();
     at++;
-    if (at == 68 || at == 72) { at = at == 68 ? 72 : 77; seen = chosen; }
-    else if (at == 64 || at == 77 || at == 82) at = 0;
+    if (seen != chosen) { if (!(at & 1)) { at = at == 66 ? 68 : 75; seen = chosen; } }
+    else if (at == 64 || at == 75 || at == 82) at = 0;
     if (confirmed()) return chosen;
     if (backed()) return 255;
     if (!justPressed(UP_BUTTON | DOWN_BUTTON)) continue;
     seen = chosen;   // also in the middle of a change: from the entry that was coming
-    at = justPressed(UP_BUTTON) ? 68 : 64;
+    at = justPressed(UP_BUTTON) ? 66 : 64;
     do chosen = stepChoice(chosen, 6); while (!chosen && !saved);
   }
 }
@@ -242,7 +242,7 @@ static uint8_t titleScreens(bool back) {
       if (chosen == TileSound) { storyWon ^= SoundOff; if (!saved) match.day = 0; saveMatch(); }
       if (chosen == TileCredits) { playTheme(ThemeScene4); playScene(TX(storyCredits)); }   // the story's credits roll, A held speeds it up, B leaves
       if (chosen > TilePlayer) continue;
-      if (saved) {   // asked over the bare picture
+      if (saved) {   // asked over the slices without their names
         list.screen = EntryStrip + chosen * 16;
         menuRows(0, HEIGHT);
         if (showBox(TX(LOCA_giveUpBattle), noYes, 3) != 1) continue;

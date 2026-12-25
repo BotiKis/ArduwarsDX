@@ -66,8 +66,8 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
     fillRect(0, 0, WIDTH, HEIGHT, Black);
     textWhite = true;
     if (roll) {
-      int top = max(123 + boxByte() * 2 - (story.open >> 2), 0);   // the end picture's, it stays at 0
-      for (int y = max(top, clipY0); y < clipY1; y++) memcpy(gfx_fb + y * GFX_FB_STRIDE, cardBlock(StripBlock + EndStrip + (y - top) / 8) + (y - top) % 8 * GFX_FB_STRIDE, GFX_FB_STRIDE);
+      int top = max(123 + boxByte() * 2 - (story.open >> 2), 0);   // the end picture's, it stays at 0. The menu's roll has none (wave)
+      if (!story.wave) for (int y = max(top, clipY0); y < clipY1; y++) memcpy(gfx_fb + y * GFX_FB_STRIDE, cardBlock(StripBlock + EndStrip + (y - top) / 8) + (y - top) % 8 * GFX_FB_STRIDE, GFX_FB_STRIDE);
       if (top > clipY0) storyLetters(0, 0, 255);   // below the end picture's first row is no text
     }
   } else {
@@ -128,9 +128,10 @@ static __attribute__((noinline)) void drawStory() {
     story.drawn = story.typed;
     return;
   }
-  if (story.speaker == 3) {   // the roll: a row every 4 pictures, with A held every picture
-    int end = 123 + boxByte() * 2;
-    if (!(story.open & 3) && story.open >> 2 <= end && story.open) { gfx_scroll(0, HEIGHT, 0, -1); storyRedraw(0, HEIGHT - 1, WIDTH, HEIGHT); }
+  if (story.speaker == 3) {   // the roll: a row every 4 pictures, with A held 2 rows every picture
+    uint8_t rows = (story.open >> 2) - story.drawn;
+    if (rows) { gfx_scroll(0, HEIGHT, 0, -rows); storyRedraw(0, HEIGHT - rows, WIDTH, HEIGHT); }
+    story.drawn += rows;
 #ifdef CHSIM
     checkScreen(HEIGHT, [] { storyRedraw(0, 0, WIDTH, HEIGHT); });
 #endif
@@ -190,7 +191,7 @@ static void storyCamera(uint8_t m, bool now) {
 }
 static void playScene(AWText at) {
   storyBegin();
-  story.wave = 0;
+  story.wave = at == TX(storyCredits);   // the credits from the menu: no end picture, they close by themselves
   story.faces[0] = story.faces[1] = 255;
   story.open = 0;
   story.chosen = story.shown = 255;
@@ -211,8 +212,10 @@ static void playScene(AWText at) {
       drawScene();
       nextPicture();
       if (story.typed < 250) story.typed += 2;
-      if (side == 3) {   // the roll: A held makes it 4 times as fast, a row every picture
-        if (story.open < 1800) story.open = buttonsNow & A_BUTTON ? (story.open | 3) + 1 : story.open + 1;
+      if (side == 3) {   // the roll: A held makes it 8 times as fast, 2 rows every picture
+        const int end = (123 + boxByte() * 2) * 4;
+        if (story.wave && story.open >= end) break;
+        story.open = min(story.open + (buttonsNow & A_BUTTON ? 8 : 1), end);
       } else if (backed()) goto skip;
       if (confirmed()) {
         if (story.full) break;

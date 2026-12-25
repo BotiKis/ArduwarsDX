@@ -23,6 +23,7 @@
 #else
 #define AW_LAST __attribute__((section(".gnu.linkonce.b.last")))   // a name the linker file puts last
 #endif
+#include "Bar.h"
 #ifndef CHSIM   // our own screen driver under the library's names: the library's stays out of the program
 #define gfx_fb awFb
 #define gfx_pal awPal
@@ -245,6 +246,17 @@ static bool justPressed(uint8_t b) { return buttonsNow & ~buttonsBefore & b; }
 
 #ifdef CHSIM
 static void soundPicture();   // Music.h
+#endif
+#ifdef CHSIM   // the library's driver knows no top bar: it goes into the buffer until the picture is sent
+static void barIn(bool on) {
+  static uint8_t under[BarH * GFX_FB_STRIDE];
+  static bool in;
+  if (!on && in) memcpy(gfx_fb, under, sizeof under);
+  in = on && barOn;
+  if (!in) return;
+  memcpy(under, gfx_fb, sizeof under);
+  for (int y = 0; y < BarH; y++) barLine(y, (uint32_t *)(under + y * GFX_FB_STRIDE), (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE));
+}
 #endif
 // Sends the picture and returns at the start of the next one: the game thinks while it is on the wire.
 static void sendPicture() {

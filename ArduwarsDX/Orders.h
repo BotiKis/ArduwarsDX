@@ -33,7 +33,7 @@ static uint8_t aimFirst() {
   for (int tick = 0; ; tick++) {
     const int x = camX, y = camY;
     glideAxis(camX, min(max(camX, fx(chosen) - WIDTH + 28), fx(chosen) - 28));   // only as far as the enemy needs
-    glideAxis(camY, min(max(camY, fy(chosen) - HEIGHT + 44), fy(chosen) - MapTop - 24));
+    glideAxis(camY, min(max(camY, fy(chosen) - HEIGHT + 44), fy(chosen) - BarH - 24));
     updateMapView();
     drawScene();
     AWUnit &e = enemy(foes[chosen]);
@@ -43,7 +43,7 @@ static uint8_t aimFirst() {
       redrawPart({ unitX(u) - 1, unitY(u) - planeLift(u.kind()) - 1, unitX(u) + 28, unitY(u) + 28, 0 });
     }
     was = chosen;
-    setClip(0, MapTop, WIDTH, HEIGHT);
+    setClip(0, 0, WIDTH, HEIGHT);
     drawPicture(PicCursor, tileX(e.c, e.r) - camX, tileY(e.c, e.r) + 16 - camY, tick >> 4 & 1 ? DrawSwap : 0);
     onTop(e, selSide ^ 1);
     onTop(u, selSide);
@@ -80,14 +80,14 @@ static uint8_t orderList(uint8_t shown, int backX, int backY) {
   glideCam(min(max(ux - 38, -48), 2 * span - WIDTH + 48), min(max(uy - 66, -24), span + 48 - HEIGHT));
   s.x = min(max(57, ux - camX + 14) | 1, shown >> OSkip & 1 ? 63 : 69);   // clear of the unit, SKIP TURN and CAPTURE still fit
   if (s.x > 57) for (int i = 0; i < s.count; i++) s.text[i] = LabelStamp + army() * LabelLook + TightLabel + list[i] * LabelSize;   // smaller words
-  const int y = min(max(uy - camY - s.height() / 2, MapTop + 6), HEIGHT - 4 - s.height());
+  const int y = min(max(uy - camY - s.height() / 2, BarDay + 2), HEIGHT - 4 - s.height());
   openCard(true);
   uint8_t result;
   while (true) {
     drawScene();
     if (cardHit) { viewAgain(); cardHit = false; }   // the map under it hits it
     s.draw(y);
-    over = { 0, MapTop, WIDTH, HEIGHT, 0 };
+    over = { 0, 0, WIDTH, HEIGHT, 0 };
     nextPicture();
     if (confirmed()) { result = list[s.chosen]; break; }
     if (shown >> OReturn & 1 && backed()) { result = OReturn; break; }

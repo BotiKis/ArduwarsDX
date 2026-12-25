@@ -30,6 +30,9 @@ StoryRGB4 = [0x112, 0x9AB, 0xACE, 0x243, 0xC87, 0x468, 0xA35, 0x643, 0x446, 0xFF
 # The end credits', those of the end picture (user, 2026-12-24). 0 is the black the letters stand on, 9 the letters
 EndRGB4 = [0x000, 0x112, 0x325, 0x427, 0x817, 0xC37, 0xF65, 0xF95, 0xFC6, 0xFFD, 0x659, 0x98C, 0xF8A, 0xC53, 0x622, 0xFA8]
 Sets = {'Map': RGB4, 'Black': RGB4, 'Battle': BattleRGB4, 'Story': StoryRGB4, 'Menu': MenuRGB4, 'Title': TitleRGB4, 'Tiles': TilesRGB4, 'Picker': PickerRGB4, 'Roll': EndRGB4}   # story: 13 is the sea there too, the gray of today's picture
+# What the card gets: the map, and black between two turns, show the 16 colors of the final map art (user, 2026-12-24; MAP in the workspace's
+# sources/color-art/colorart.py). The numbers mean the same in both, so the stand-in pictures are still painted and read with RGB4.
+OnCard = {**Sets, 'Map': PickerRGB4, 'Black': PickerRGB4}
 def rgb(v): return tuple((v >> s & 15) * 17 for s in (8, 4, 0))
 Index = {k: {rgb(v): i for i, v in enumerate(s)} for k, s in Sets.items()}   # a pixel's color to its number in the set of its screen
 def c565(v): r, g, b = rgb(v); return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3

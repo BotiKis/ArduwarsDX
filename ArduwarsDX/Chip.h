@@ -14,14 +14,20 @@ static __attribute__((noinline)) void gfx_wait() { while (sendRow) {} }
 static inline uint8_t *gfx_chunkScratch() { return (uint8_t *)rowsOut; }
 
 // One row, 4 pixels become 3 values of 16 bits.
-RAMFUNC(awRow) static void convertRow(int row, uint16_t *o) {
-  const uint16_t *s = (const uint16_t *)(gfx_fb + row * GFX_FB_STRIDE);
+RAMFUNC(awRow) static void convertRow(const uint16_t *s, uint16_t *o) {
   for (const uint16_t *end = s + 32; s != end; o += 3) {
     uint32_t w = *s++, b = sendColors[w >> 4 & 15], c = sendColors[w >> 8 & 15];
     o[0] = sendColors[w & 15] << 4 | b >> 8;
     o[1] = b << 8 | c >> 4;
     o[2] = c << 12 | sendColors[w >> 12];
   }
+}
+// Row `row` of the screen buffer on its way out. The top bar comes over it here (Bar.h).
+static __attribute__((noinline)) void sendLine(int row) {
+  static uint32_t line[GFX_FB_STRIDE / 4];
+  const uint32_t *s = (const uint32_t *)(gfx_fb + row * GFX_FB_STRIDE);
+  if (barOn && row < BarH) { barLine(row, s, line); s = line; }
+  convertRow((const uint16_t *)s, rowsOut + (row & 1) * RowOut);
 }
 static void spiIdle() { while (!(SPI1->STATR & 2)) {} while (SPI1->STATR & 0x80) {} }
 static void spiPut(int v) { spiIdle(); SPI1->DATAR = v; }
@@ -41,11 +47,24 @@ static __attribute__((noinline)) void gfx_flushAsync() {
   static const uint8_t window[] = { 0x2A, 4, 0, 2, 0, 129, 0x2B, 4, 0, 3, 0, 130, 0x2C, 0, 0 };
   gfx_wait();
   screenBytes(window);
-  convertRow(0, rowsOut);
-  convertRow(1, rowsOut + RowOut);
-  sendRow = 2;
   SPI1->CTLR1 = 0x0B04;            // 16 bits at a time, off and on again
   SPI1->CTLR1 = 0x0B44;
+  int row = 0;
+  for (; barOn && row < BarH; row++) {   // the rows with the top bar take longer than the wire: one by one, the screen waits
+    sendLine(row);
+    while (row && DMA1_Channel3->CNTR) {}   // before the first row it is not running, and the count stands still
+    DMA1_Channel3->CFGR = 0;
+    DMA1_Channel3->MADDR = (uint32_t)(rowsOut + (row & 1) * RowOut);
+    DMA1_Channel3->CNTR = RowOut;
+    DMA1_Channel3->CFGR = 0x3591;  // once, no interrupt
+  }
+  sendLine(row);                   // BarH is even: it goes where the DMA starts
+  while (row && DMA1_Channel3->CNTR) {}
+  sendLine(row + 1);
+  DMA1_Channel3->CFGR = 0;
+  DMA1_Channel3->MADDR = (uint32_t)rowsOut;
+  DMA1->INTFCR = 0xF << 8;         // what the single rows left
+  sendRow = row + 2;
   DMA1_Channel3->CNTR = 2 * RowOut;
   DMA1_Channel3->CFGR = 0x35B7;    // round and round, half and full interrupt
 }
@@ -53,7 +72,7 @@ extern "C" void DMA1_Channel3_IRQHandler(void) __attribute__((interrupt("WCH-Int
 extern "C" void DMA1_Channel3_IRQHandler(void) {   // a row went out: the next but one takes its place
   int r = sendRow;
   DMA1->INTFCR = 0xF << 8;
-  if (r < SendEnd - 1) convertRow(r & 127, rowsOut + (r & 1) * RowOut);   // after the last row comes row 0 again: the DMA goes on until the end below, and the screen too starts at the top again
+  if (r < SendEnd - 1) sendLine(r & 127);   // after the last row comes row 0 again: the DMA goes on until the end below, and the screen too starts at the top again
   else if (r == SendEnd - 1) {
     DMA1_Channel3->CFGR = 0;
     spiIdle();

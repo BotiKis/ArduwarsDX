@@ -17,9 +17,14 @@ static void drawMenu();
 static void battleRows(int y0, int y1, uint8_t halves);
 
 // Sends the picture just drawn. It returns at the start of the next one, with the buttons read: then think.
+static bool wiping;   // the map opens or closes, or a leader slides in with other colors: without the top bar
 static void nextPicture() {
   musicWork();
   glints(true);
+  barOn = scene == AWScene::Map && !wiping;
+#ifdef CHSIM
+  barIn(true);
+#endif
   sendPicture();
   pictureCount++;
 }
@@ -127,7 +132,7 @@ static void openCard(bool unit) {
   sent();
   spot = unit ? selSide * MaxUnits + selUnit + 1 : NoUnit;
   if (drawAll) { mapPicture(); cardHit = true; return; }   // all of it dark in a picture of its own, the card comes in the next one
-  darken(MapTop, HEIGHT);
+  darken(0, HEIGHT);
   if (!unit) return;
   AWUnit &u = selected();
   int x = unitX(u), y = unitY(u);
@@ -148,8 +153,8 @@ static void closeCard(const AWCard &c) {
   growView(later);
 }
 
-static void viewAgain() { redrawPart({ camX, camY + MapTop, camX + WIDTH, camY + HEIGHT, 0 }); noClip(); }
-const AWCard WholeView = { 1, MapTop + 7, WIDTH - 2, HEIGHT - MapTop - 14, 0, 0 };
+static void viewAgain() { redrawPart({ camX, camY, camX + WIDTH, camY + HEIGHT, 0 }); noClip(); }
+const AWCard WholeView = { 1, 7, WIDTH - 2, HEIGHT - 14, 0, 0 };
 enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OReturn };   // the orders and their places
 extern const AWText orders[];
 // A list of strips to pick from. The options are the texts of `list` whose bit is set in `shown`, `number` goes in front of the first one.
@@ -172,7 +177,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
     if (cardHit && scene == AWScene::Map) viewAgain();
     cardHit = false;
     s.draw(y);
-    if (scene == AWScene::Map) over = { 0, MapTop, WIDTH, HEIGHT, 0 };   // the map leaves it alone
+    if (scene == AWScene::Map) over = { 0, 0, WIDTH, HEIGHT, 0 };   // the map leaves it alone
     nextPicture();
     if (confirmed()) { pick = at[s.chosen]; break; }
     if (backed()) break;
@@ -207,21 +212,23 @@ static void band(AWCard card, int film0, int in, int top, int unit) {   // in: t
   closeCard(card);
 }
 static void dialog(AWText text, bool unit = false) {
-  const int y = !unit ? 39 : unitY(selected()) + 12 - camY > 70 ? MapTop + 8 : HEIGHT - 7 - BandH;
+  const int y = !unit ? 39 : unitY(selected()) + 12 - camY > 80 ? BarH + 2 : HEIGHT - 7 - BandH;
   band({ 1, y, WIDTH - 2, BandH, 0, 0 }, BandFilm + textPlace(text) + army() * 448, 0, 0, unit ? (selSide * KindCount + selected().kind()) * 16 : -1);
 }
 // A turn begins: the leader slides in, larger than the band. Around it only the map's dark colors show, so the leader brings the others along.
 static void turnBand() {
   static const uint8_t face[] = { 0, 0, 1, 1, 2, 3, 4, 5, 6 };
   gfx_wait();
+  wiping = true;
   newColors(ColorsFace + face[leader()]);
   band({ 1, 30, WIDTH - 2, 66, 0, 0 }, TurnFilm + leader() * 76 * 9, 12, 2, -1);
+  wiping = false;
 }
 
 // The wipe: black bars close in from the top and the bottom, about 6 rows each per picture (12 pictures, 0.24 s).
 // Out: they meet in the middle. In: they open from black.
 static void wipe(bool in) {
-  bool map = scene == AWScene::Map;
+  bool map = wiping = scene == AWScene::Map;
   for (int step = 0; step < 12; step++) {
     int shift = in ? 66 - 6 * step : 6 * (step + 1);   // rows covered on each side
     sent();
@@ -240,6 +247,7 @@ static void wipe(bool in) {
     nextPicture();
   }
   if (map && in) { openMap(0); over = { 0, HEIGHT, 0, HEIGHT }; }
+  wiping = false;
 }
 
 // Another screen: closes to black, then takes the 16 colors of the new one from the card (tools/standin_colors.py, Sets).
@@ -269,11 +277,7 @@ static uint8_t readyUnits(uint8_t side) {
   return n;
 }
 
-// The top bar over the map: player, day, a pawn and the units that can still act (none: no pawn), CASH
-// right-aligned. Its letters are found when the map changes (prepareTopBar, from updateMapView): the left part, zeros, the right part.
-constexpr uint8_t BarLetters = 26;
-// The battle scene (Battle.h) keeps its state in the same bytes: the map's top bar is not drawn while it shows,
-// and fight() remakes the bar after it (refreshMap).
+// The battle scene (Battle.h), the menus and the story keep their state in the same bytes: only one of them shows.
 struct AWFighter {
   uint8_t side, kind, health;
   uint8_t shields;    // cover of its tile + Fortify, 0 for planes (as in damage())
@@ -305,23 +309,13 @@ struct AWStory {
   uint8_t wave;           // the won flags' wave: pictures 0-95, see markBeat in Story.h
 };
 static union {
-  char barText[BarLetters];
   AWBattle arena;
   AWStory story;
   AWList list;
 };
-static_assert(sizeof(AWStory) <= BarLetters, "the story state too");
-static_assert(sizeof(AWBattle) <= BarLetters, "the battle state must fit into the top bar's bytes");
 
 static __attribute__((noinline)) uint8_t missionByte(int m, int field) { return cardPeek(storyMissions + 2 + m * MissionSize + field); }
 static AWText missionText(uint8_t m, uint8_t field) { return TX(storyText) + missionByte(m, field) + (missionByte(m, field + 1) << 8); }
-
-static char *copyText(char *p, AWText text) {
-  seekText(text);
-  char c;
-  while ((c = cardByte()) != 0) *p++ = c;
-  return p;
-}
 
 // Who a side is: YOU and ENEMY against the AI, else p1 or p2.
 static __attribute__((noinline)) AWText sideName(uint8_t side, AWText p1, AWText p2) {
@@ -329,33 +323,48 @@ static __attribute__((noinline)) AWText sideName(uint8_t side, AWText p1, AWText
   return side == match.aiSide ? TX(LOCA_enemy) : TX(LOCA_you);
 }
 
-static void prepareTopBar() {
-  uint8_t side = viewer;
-  memset(barText, 0, BarLetters);
-  char *p = copyText(barText, sideName(side, TX(LOCA_p1), TX(LOCA_p2)));   // YOU against the AI
-  *p++ = ' ';
-  p = copyNumber(copyText(p, TX(LOCA_day)), match.day);
-  *p++ = ' ';
-  uint8_t ready = readyUnits(side);   // units that can still act: a pawn and how many (user, 2026-12-01)
-  if (ready) { *p++ = '^'; copyNumber(p, ready); }
-  char money[11];   // CASH 99900
-  uint16_t cash = match.money[side];
-  p = copyNumber(copyText(money, TX(LOCA_money)), cash);
-  if (cash) p = copyText(p, TX(LOCA_hundreds));
-  memcpy(barText + BarLetters - (p - money), money, p - money);
+// A letter of the top bar at printX: its rows into `rows` of `words` words each (Bar.h).
+static __attribute__((noinline)) void barLetter(uint32_t *rows, int words, int c) {
+  const uint8_t *g = letter(c);
+  int x = printX;
+  printX += *g++;
+  for (int j = 0; j < LetterH; j++, rows += words) {
+    rows[x >> 5] |= uint32_t(g[j]) << (x & 31);
+    if ((x & 31) > 24) rows[(x >> 5) + 1] |= g[j] >> (32 - (x & 31));
+  }
 }
-
-// Rows 0-9 white, row 10 black. The letters sit on row 1.
-static void drawTopBar() {
-  fillRect(0, 0, WIDTH, MapTop - 1, White);
-  fillRect(0, MapTop - 1, WIDTH, 1, Black);
-  printY = 1;
-  printX = 2;
-  int i = BarLetters, right = WIDTH - 1;
-  for (const char *p = barText; *p; p++) printChar(*p);
-  while (barText[i - 1]) right -= *letter(barText[--i]);
-  printX = right;
-  while (i < BarLetters) printChar(barText[i++]);
+static __attribute__((noinline)) void barText(uint32_t *rows, int words, AWText text) {
+  seekText(text);
+  while (int c = cardByte()) barLetter(rows, words, c);
+}
+static __attribute__((noinline)) void barNumber(uint32_t *rows, int words, int n) {
+  char digits[5], *end = copyNumber(digits, n);
+  for (char *p = digits; p < end; p++) barLetter(rows, words, *p);
+}
+static void barStreak(uint32_t *row, int x, int n) { for (; n; n--, x++) row[x >> 5] |= 1u << (x & 31); }
+static void prepareTopBar() {
+  gfx_wait();   // the picture on the wire still takes the strips from here
+  memset(&bar, 0, sizeof bar);
+  bar.side = aiTurn ? match.side : viewer;
+  textBold = true;
+  const int cash = match.money[viewer] * 100;
+  printX = 125;
+  for (int v = cash; v || printX == 125; v /= 10) printX -= *letter('0' + v % 10);
+  bar.cash = printX - 5;
+  barNumber(bar.upper[1], 4, cash);
+  printX = 4;
+  barText(bar.upper[1], 4, TX(LOCA_day));
+  barNumber(bar.upper[1], 4, match.day);
+  textBold = false;
+  bar.day = printX + 15;
+  barStreak(bar.upper[0], bar.day - 29, 15);
+  barStreak(bar.upper[10], 3, 16);
+  barStreak(bar.upper[10], 108, 17);
+  int ready = readyUnits(bar.side);
+  printX = 4;
+  if (aiTurn) barText(bar.lower[0], 2, TX(LOCA_enemyTurn));
+  else if (ready) { barNumber(bar.lower[0], 2, ready); barText(bar.lower[0], 2, TX(LOCA_ready)); }
+  if (printX > 4) bar.units = printX + 9;
 }
 
 static __attribute__((noinline)) void heal(AWUnit &u, int hp) {
@@ -846,12 +855,12 @@ static void addUnit(uint8_t side, uint8_t k, uint8_t c, uint8_t r) {
 
 // The side whose turn it is can buy a unit of kind k: the money and room in the army (MaxUnits).
 static bool canPay(uint8_t k) { return unitPrice[k] <= match.money[match.side] && match.unitCount[match.side] < MaxUnits; }
-constexpr uint8_t DialX = 28, DialY = 74;   // the chosen unit's middle, the card
+constexpr uint8_t DialX = 28, DialY = 74, DialTop = 11;   // the chosen unit's middle, the wheel's first row: above it are the top bar's strips
 static AWText kindName(uint8_t k) { return TX(LOCA_kinds) + k * 12; }
 static void drawDial(int kind, int chosen, int turn) {
   int count = shopCount(kind);
-  stamp(DialStamp + army() * 12, 0, MapTop, HEIGHT - MapTop);
-  setClip(0, MapTop, WIDTH, HEIGHT);
+  stamp(DialStamp + army() * 12, 0, DialTop, HEIGHT - DialTop);
+  setClip(0, DialTop, WIDTH, HEIGHT);
   for (int d = -2; d <= 2; d++) {   // round and round
     int p = d * 4 + turn, far = p < 0 ? -p : p;
     int y = far * 9, x = DialX - y * y / (150 - y / 2);   // about a circle
@@ -887,7 +896,7 @@ static void shop(uint8_t kind) {
       dirtyDial = true;
       names = 0;
       viewAgain();
-      stamp(ShopTitle + (kind - 2) * 2, 32, 16, 12);
+      stamp(ShopTitle + (kind - 2) * 2, 32, BarDay + 2, 12);   // under the cash
     }
     if (asked) shopAgain(44, 48, 106);   // only what changed gets a clean map: all of it takes 3 pictures' time
     if (names) { names--; shopAgain(36, names ? 32 : 106, names ? 44 : 118); dirtyDial = true; }
@@ -906,7 +915,7 @@ static void shop(uint8_t kind) {
     }
     dirtyDial = turn;
     if (turn) turn += turn < 0 ? 1 : -1;
-    over = { 0, MapTop, WIDTH, HEIGHT, 0 };
+    over = { 0, 0, WIDTH, HEIGHT, 0 };
     nextPicture();
     if (backed()) {
       if (!ask) break;

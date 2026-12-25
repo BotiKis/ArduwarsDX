@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # The menus' finished pictures: every strip with its word and moving lines, the bands, the shop's panels, the main menu, the map picker, the results.
-# tools/standin/menus.xz holds them, made by spikes/boxes/newcard.py of the workspace (about 20 s). They hold texts, prices, unit values and the maps'
-# names: when one of those changes, dxcard.py says so and newcard.py must run again.
+# tools/standin/menus.xz holds them, made by spikes/boxes/newcard.py of the workspace (about 20 s), then spikes/mainmenu/bakemenu.py for the main menu. They hold texts, prices, unit values and the maps'
+# names: when one of those changes, dxcard.py says so and both must run again.
 import json, lzma, os, re
 Here = os.path.dirname(os.path.abspath(__file__)); File = os.path.join(Here, 'standin/menus.xz')
 IndexBlocks = 256
