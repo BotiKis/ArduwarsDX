@@ -965,6 +965,10 @@ static void shop(uint8_t kind) {
   bool dirtyDial = false, asked = false;   // to draw
   int chosen = 0;
   bar.charge = 255;   // its title stands there
+  uint16_t &red = gfx_pal[match.side ? 14 : 15];   // the other army's light color, not seen in here: red for "you can not", whatever the characters' colors are
+  const uint16_t was = red;
+  red = 0xE986;
+  gfx_setPalette(gfx_pal, 16);
   drawAll = true;
   openCard(false);
   while (true) {
@@ -1017,6 +1021,8 @@ static void shop(uint8_t kind) {
       }
     }
   }
+  red = was;
+  gfx_setPalette(gfx_pal, 16);
   spot = 0;
   drawAll = true;
   refreshMap();
