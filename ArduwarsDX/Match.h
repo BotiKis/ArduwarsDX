@@ -94,7 +94,8 @@ constexpr uint8_t FullCharge = 6;
 struct AWLeads { uint8_t who[2], charge[2], on, tried; };
 AWLeads leads;
 static __attribute__((noinline)) int skillOn(int side) { return leads.on >> side & 1 ? leads.who[side] : 0; }
-uint8_t quiet[4];    // the options: how much is taken off the volume, the music, the effects, the menus' beeps, 0 to 4 (silent). In the save too
+constexpr uint8_t Levels = 5;
+uint8_t quiet[4] = { 0, 2, 0, 0 };   // the options: how much is taken off the volume, the music, the effects, the menus' beeps, 0 to Levels (silent). In the save too
 uint16_t storyWon;   // story mode: the won missions (up to 16), a bit each, in their own save block (progress, ArduwarsFX.ino)
 
 // A story mission's record on the card (storyMissions, tools/story.py).

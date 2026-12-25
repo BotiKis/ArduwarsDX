@@ -87,7 +87,7 @@ static __attribute__((noinline)) void optionPicture(int n, int row, int in, int 
     const bool on = i == row;
     const int k = in - i * 2;
     int x = 101 + (k < 0 ? WIDTH : k < 6 ? "\x11\x09\x05\x03\x02\x01"[k] : 0) + max(0, out - i * 6);
-    for (int b = 4; b && x < WIDTH; b--, x += 6) fillRect(x, y + (on ? 7 : 3), min(4, WIDTH - x), on ? 9 : 7, b > quiet[i] ? 14 : on ? 11 : 12);
+    for (int b = Levels; b && x < WIDTH; b--, x += 5) fillRect(x, y + (on ? 7 : 3), min(3, WIDTH - x), on ? 9 : 7, b > quiet[i] ? 14 : on ? 11 : 12);
     y += on ? 24 : 14;
   }
   none(over);
@@ -122,7 +122,7 @@ static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle 
     if (row == 4) { if (confirmed()) { row = 5; continue; } }
     else {
       const int to = quiet[row] + justPressed(LEFT_BUTTON) - justPressed(RIGHT_BUTTON);
-      if (to != quiet[row] && unsigned(to) < 5) { quiet[row] = to; playSound(row == 2 ? SoundHit : SoundConfirm); }
+      if (to != quiet[row] && unsigned(to) <= Levels) { quiet[row] = to; playSound(row == 2 ? SoundHit : SoundConfirm); }
     }
     row = stepChoice(row, 5);
   }
