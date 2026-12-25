@@ -3,11 +3,12 @@
 // What a skill does stands where it counts: damage, floodRange and seenBy in Rules.h, upkeep, capture and fight in Turn.h.
 // All pictures come finished from the card (tools/charpics.py). Color 11 in them is a character's light color, in the VS screen 3 is the second one's.
 
-// The armies in the colors of their characters: dark, and light too unless a band's portrait is there.
+// Player 2's army in the colors of its character: dark, and light too unless a band's portrait is there. Player 1 stays light blue with
+// every character (user, 2026-12-25): the map's light water has the same color.
 static void armyColors(bool light) {
-  for (int s = 0; s < 2; s++) if (const int who = leads.who[s]) {
-    gfx_pal[6 + s] = charTints[who - 1][0];
-    if (light) gfx_pal[14 + s] = charTints[who - 1][1];
+  if (const int who = leads.who[1]) {
+    gfx_pal[7] = charTints[who - 1][0];
+    if (light) gfx_pal[15] = charTints[who - 1][1];
   }
   gfx_setPalette(gfx_pal, 16);
 }

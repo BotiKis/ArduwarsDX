@@ -86,10 +86,11 @@ SceneryNames = {54: 'barn', 55: 'ruin 1', 56: 'ruin 2', 57: 'ruin 3', 58: 'buoy'
                 95: 'two trees 1', 96: 'two trees 2', 97: 'field', 98: 'field 2',
                 110: 'tuft 1', 111: 'tuft 2', 112: 'tuft 3', 113: 'tuft 4', 114: 'tuft 5', 115: 'tuft 6',
                 131: 'tall grass 1', 132: 'tall grass 2', 133: 'tall grass 3', 134: 'tall grass 4'}
-DirtSlots, TextureSlots = range(116, 131), range(135, 455)
+Rocky, Stones = range(583, 647), range(525, 531)   # DX: rocky ground (also on forest, hill and mountain, where grass shows), loose stones
+DirtSlots, TextureSlots = range(116, 131), (*range(135, 455), *Rocky)
 GroundSlots = (*DirtSlots, *TextureSlots)   # dirt road tracks and ground textures: on a tile middle, on plains, stamped on their tile's ground
-SceneryNames.update({s: 'dirt road' for s in DirtSlots})
-SceneryNames.update({s: ('cracked earth', 'paving stones', 'marsh', 'ploughed soil', 'ploughed soil 2')[(s - TextureSlots[0]) // 64] for s in TextureSlots})
+SceneryNames.update({s: 'dirt road' for s in DirtSlots}); SceneryNames.update({s: 'stones' for s in Stones})
+SceneryNames.update({s: ('cracked earth', 'paving stones', 'marsh', 'ploughed soil', 'ploughed soil 2', '', '', 'rocky ground')[(s - TextureSlots[0]) // 64] for s in TextureSlots})
 SceneryBuoy = 58
 FlatRoads = (*range(21, 36), *(ExtraId[s] for s in RoadEnds))   # road tiles without the ramps (the road ends too): a ground texture may lie on them (the Map Builder's Keep off roads unticked)
 FlatSlots = (97, 98, 131, 132, 133, 134)   # low wide pieces (farm fields, tall grass): stamped over the terrain of the next diagonal too, see bake()
@@ -169,7 +170,7 @@ def shipyardPlace(tsx, t):
     if not land or all(land) or not any(land): return None
     pts = [p for p, l in zip(((0, -12), (24, 0), (0, 12), (-24, 0)), land) if l]
     ax, ay = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
-    return round(ax * 2 / 3), round(ay * 2 / 3), int(ax > 0)
+    return 0, 0, int(ax > 0)   # DX: the new shipyard's quay fills its own tile, so it is not moved onto the land
 
 Goals = ['HQ', 'DAYS', 'TAKE', 'ESCORT', 'DESTROY']   # as Match.h
 GoalLetters = 21   # the goal line in a box (showBox in Turn.h: 5 pixels a letter, 16 of frame, 128 wide)
@@ -363,7 +364,7 @@ def loadScenery(tmx, w, h, tiles, decks=()):
                 dx, dy = ox - (24 * c + 24), oy - (24 * r + 24)
                 sx, sy = round(dx - dy), round((dx + dy) / 2)
                 if sx or sy: shifted.append((slot, c, r, sx, sy)); continue   # any tile of the map, its pixels are cut to the ground (shiftedParts)
-                if not texGround(c, r, w, h, tiles, decks): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on plains, grass, fields or a flat road, no bridge')
+                if not texGround(c, r, w, h, tiles, decks) and not (slot in Rocky and terrainKind(tiles[r * w + c]) in (1, 2, 6)): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on plains, grass, fields or a flat road, no bridge')
                 out.append((slot, *sceneryPlace(24 * c + 24, 24 * r + 24, h), 24 * (c + r) + 48))
                 continue
             kind = terrainKind(tiles[r * w + c])
@@ -433,7 +434,7 @@ def loadCustom(tmx, h):
 def sceneryArt(mapsDir):
     # the pieces' pictures by slot, transparent 48x64
     sheet = loadTileset(os.path.join(mapsDir, 'tiles.tsx'))
-    return {slot: sheet[slot] for slot in SceneryNames if slot < len(sheet)}
+    return {slot: sheet[slot] if slot < len(sheet) else Image.new('RGBA', (48, 64)) for slot in SceneryNames}
 
 def landBridgeArt(mapsDir):
     # the 2 bridge pieces for land (48x64, pillars under the deck)
@@ -463,6 +464,12 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
         ground = [(k, pieces[k], px, py + 48 - pieces[k].height) for k, px, py, key in scenery if k in GroundSlots and key == 24 * s + 48]
         ground += [(k, im, x, y) for k, d, im, x, y in parts if d == s]
         for k, im, x, y in sorted(ground, key=lambda p: (p[0] not in TextureSlots, p[0])):
+            t = tiles[((x - (h - 1) * 24) // 24 + s) // 2 + (s - (x - (h - 1) * 24) // 24) // 2 * w] if k in Rocky and x % 24 == 0 else None
+            if t is not None and terrainKind(t) in (1, 2, 6):   # rock only where the tile shows grass: its trees and peaks stay in front
+                im = im.copy(); q = terrain[t].load(); p = im.load(); off = im.height - 48; lawn = terrain[15].getpixel((24, 28))
+                for j in range(im.height):
+                    for i in range(48):
+                        if j < off or q[i, j - off] != lawn: p[i, j] = (0, 0, 0, 0)
             pic.alpha_composite(im, (x, y))   # ground pieces lie on their own tile, textures in slot order under a dirt road: art of the tiles in front still covers them
         for k, px, py, key in scenery:   # a flat piece lies over the diagonals before and after its own: right after the terrain of the next one
             if k in FlatSlots and min(min(max(round(key / 24 - 2), 0), w + h - 2) + 1, w + h - 2) == s: pic.alpha_composite(pieces[k], (px, py + 48 - pieces[k].height))

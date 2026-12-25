@@ -334,10 +334,9 @@ static void buildPath(uint8_t c, uint8_t r) {
 // ---- Drawing, in the clip rectangle ----
 
 // Fills tiles: the move range or the fog. Both are a set of ground diamonds.
-// The range: reached ground gets a light gray checker (every other white pixel turns light gray), and a black outline
-// with marching dashes runs around the whole area.
-// The fog: every fogged tile on the map gets the fog's checker (Fog.h), no outline.
-// The range takes the pixels between the fog's, so it still shows on fogged ground. The checkers stick to the map.
+// The range: thin dotted lines between the tiles in light blue, and an outline with marching
+// dashes runs around the whole area.
+// The fog: a black checker over the dark colors, no outline. It sticks to the map.
 static bool inTiles(int8_t c, int8_t r, bool fog) { return fog ? uint8_t(c) < mapW && uint8_t(r) < mapH && isFog(c, r) : inRange(c, r); }
 // Ground first, then the outline over all of it: `ground` picks which.
 static void drawTiles(uint8_t phase, bool fog, bool ground) {
@@ -345,7 +344,7 @@ static void drawTiles(uint8_t phase, bool fog, bool ground) {
   uint32_t keep[2];   // for even and odd rows on screen: 8 pixels, the first one is even
   for (uint8_t i = 0; i < 2; i++) {
     bool odd = (i + camX + camY) & 1;
-    uint32_t a = fog ? 0x77777777u : 0xFFFFFFFFu, b = 0x77777777u;   // a: pixels where x + y on the map is even. The fog darkens all, the range every other one
+    uint32_t a = 0, b = 0x77777777u;   // the fog: black where x + y on the map is even, the dark color between
     if (odd) { uint32_t s = a; a = b; b = s; }
     keep[i] = (a & 0x0F0F0F0Fu) | (b & 0xF0F0F0F0u);
   }
@@ -358,6 +357,10 @@ static void drawTiles(uint8_t phase, bool fog, bool ground) {
       int x = tileX(c, r) - camX;
       if (x >= clipX1 || x + 48 <= clipX0 || !inTiles(c, r, fog)) continue;
       if (middle - 12 >= clipY1 || middle + 12 < clipY0) continue;
+      if (ground && !fog) {   // on the two upper sides of each tile
+        for (int d = 0; d <= 12; d++) for (int k = 0; k < 2; k++) { const int at = x + (k ? 47 - 2 * d : 2 * d); span(middle - d, at, at + 1, 0, 0xEEEEEEEEu); }
+        continue;
+      }
       if (ground) for (int dy = max(-12, clipY0 - middle), last = min(12, clipY1 - 1 - middle); dy <= last; dy++) {
         int d = dy < 0 ? -dy : dy;
         int y = middle + dy;

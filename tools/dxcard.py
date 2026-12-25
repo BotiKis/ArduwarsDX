@@ -143,8 +143,10 @@ def layouts(pic, w, h, grid, s='Map'):   # the map picture as V, H, S, U, C, the
 def topPictures(mapsDir):   # the tops and covers of mapconv.main, as pictures: (rows, x, y)
     gray, sheet = mapconv.loadSheet(mapsDir)
     S = mapconv
-    terrain = color.terrain(gray, S.water(gray)[0])
-    sheet = [color.paint(b, color.Deck if S.SheetBridge <= i < S.SheetBridge + 2 else color.House) for i, b in enumerate(sheet)]
+    colored = color.cells(color.art('tiles.png'), 48, 64)
+    slots = [*range(S.TerrainTiles), *S.ExtraSlots]; assert len(gray) == len(slots)
+    terrain = [colored[i].crop((0, 16, 48, 64)) for i in slots]
+    sheet = [colored[i] for i in (*range(S.TerrainTiles, S.TerrainTiles + 10), *S.NewHQSlots)]
     buildings = sheet[:S.SheetHQ2] + [sheet[S.SheetLab], sheet[S.SheetHQ2], ImageOps.mirror(sheet[4])]
     newHQs = sheet[-2:]
     out, topOf = [S.cutTop(b) for b in buildings], {}
@@ -155,22 +157,37 @@ def topPictures(mapsDir):   # the tops and covers of mapconv.main, as pictures: 
     buildings += [Image.new('RGBA', (48, 64))] * (S.NewHQ1 - len(buildings)) + newHQs
     hqs = (0, S.HQ2, S.NewHQ1, S.NewHQ2)
     for i in hqs: out[i] = (S.seeThrough(out[i][0]),) + out[i][1:]
+    # the airport's runway lies flat over the next tile: only the map picture holds that part, a unit there stands on it
+    Airport = S.BuildingKinds.index('Airport')
+    def flat(p, x0, y0):
+        p = p.copy()
+        for y in range(p.height):
+            for x in range(p.width):
+                if x + x0 >= 32 and y + y0 >= 20: p.putpixel((x, y), (0, 0, 0, 0))
+        return p
+    out[Airport] = (flat(*out[Airport]),) + out[Airport][1:]
     covers = []
     for i, b in enumerate(buildings):
         f = b.convert('RGBA').crop((0, b.height - 68, 48, b.height - 20))
         for y in range(48):
             for x in range(48):
                 if i in hqs and (x + y) % 2 and y - 20 + 1.5 < 16 + abs(x + 0.5 - 24) / 2: f.putpixel((x, y), (0, 0, 0, 0))
-        covers.append((f, 0, -20))
+        covers.append((flat(f, 0, -20) if i == Airport else f, 0, -20))
     return gray, terrain, buildings, out + covers, topOf
 
 TilePieces, CoverAt = 12, 4   # pieces per tile of a map: 4 for its top, 8 for a building's whole picture (cover)
+def seven(r):   # a row cut out of a map can hold trees and grass in front too: over 7 colors, the rarest take the nearest other color
+    used = sorted({v for v in r if v is not None}, key=lambda v: (r.count(v), v))
+    keep = used[-7:]; near = {v: v if v in keep else min(keep, key=lambda k: sum((a - b) ** 2 for a, b in zip(color.RGB[v], color.RGB[k]))) for v in used}
+    return [None if v is None else near[v] for v in r]
 def tileTops(px, W, w, h, grid, blds, topPics):   # every top and cover cut out of the map picture itself, so it looks the same drawn over a unit
     out = [bytes(8)] * (w * h * TilePieces)
     def put(c, r, at, room, top, x, y):
         im, dx, dy = topPics[top]
         rows = [[None if v is None or y + dy + Top + j < 0 else px[(y + dy + Top + j) * W + x + dx + Left + i] for i, v in enumerate(q)] for j, q in enumerate(indexes(im))]
-        p = pieces(rows, dx, dy)
+        p = pieces([seven(r) for r in rows], dx, dy)
+        if len(p) > room:   # trees in front of a building: 7 colors for the whole cut instead of a row
+            all7 = seven([v for r in rows for v in r]); p = pieces([all7[i:i + len(rows[0])] for i in range(0, len(all7), len(rows[0]))], dx, dy)
         if len(p) > room: sys.exit(f'the top on tile {c},{r} takes {len(p)} pieces')
         for i, q in enumerate(p): out[(r * w + c) * TilePieces + at + i] = q[:4] + bytes([q[4] | len(p) - 1 - i]) + q[5:]   # its unused nibble: how many follow
     for r in range(h):
@@ -213,13 +230,13 @@ def main(names):
             p = pieces(indexes(im), x, y)
             table.append((len(lines), len(p)))
             lines.extend(p)
-    def frames(f, w, h, c=color.Paper): im = Image.open(os.path.join(ART, f)).convert('RGBA'); return [color.paint(im.crop((0, y, w, y + h)), color.Flag[y // h] if c is None and y < 2 * h else c or color.Paper) for y in range(0, im.height, h)]
+    def frames(f, w, h): return color.cells(color.art(f), w, h)
     add('PicTops', topPics)   # 16 tops, then 16 covers
-    add('PicCursor', [(im, 0, 0) for im in frames('map/cursor_48x24.png', 48, 24)])
-    add('PicMarks', [(im, 0, 0) for im in frames('map/marks_16x16.png', 16, 16, None)])
-    add('PicSandbags', [(im, 0, 0) for im in frames('map/sandbags_24x8.png', 24, 8, color.House)])
-    arrows = Image.open(os.path.join(ART, 'map/arrow_48x24.png')).convert('RGBA')
-    add('PicArrow', [(color.paint(arrowart.slot(arrows, i), color.House), 0, 0) for i in arrowart.SLOTS])
+    add('PicCursor', [(im, 0, 0) for im in frames('cursor_48x24.png', 48, 24)])
+    add('PicMarks', [(im, 0, 0) for im in frames('marks_16x16.png', 16, 16)])
+    add('PicSandbags', [(im, 0, 0) for im in frames('sandbags_24x8.png', 24, 8)])
+    arrows = color.art('arrow_48x24.png')
+    add('PicArrow', [(arrowart.slot(arrows, i), 0, 0) for i in arrowart.SLOTS])
 
     # ---- the story's pictures: a fixed room of pieces each, how many follow in the piece's unused nibble ----
     A = lambda f: Image.open(os.path.join(ART, 'story', f)).convert('RGBA')
@@ -249,8 +266,9 @@ def main(names):
         if line and line not in text: text.append(line)
     number = lambda i: 1 + sum(len(t) + 1 for t in text[:i])
     commonPieces = len(lines)
-    pics, records = color.scenery(mapconv.sceneryArt(MAPS)), []
-    bridges = [color.paint(b, color.Deck) for b in mapconv.loadSheet(MAPS)[1][mapconv.SheetBridge:mapconv.SheetBridge + 2] + mapconv.landBridgeArt(MAPS)]
+    colored = color.cells(color.art('tiles.png'), 48, 64)
+    pics, records = {k: colored[k] for k in mapconv.SceneryNames}, []
+    bridges = [colored[i] for i in (mapconv.TerrainTiles + mapconv.SheetBridge, mapconv.TerrainTiles + mapconv.SheetBridge + 1, *mapconv.LandBridge, *mapconv.BridgeJoints)]
     strip, routeData = bytearray(), bytearray()
     def draw(f):   # the slow part of a map: its pictures
         path = os.path.join(MAPS, f)
@@ -258,7 +276,7 @@ def main(names):
         scenery, shifted = mapconv.loadScenery(path, w, h, tiles, decks)
         parts = mapconv.shiftedParts(shifted, w, h, tiles, decks, pics)
         under, over, custom = mapconv.loadCustom(path, h)
-        custom = {k: color.paint(im, color.House) for k, im in custom.items()}
+        custom = {k: color.custom(k[1], im) for k, im in custom.items()}
         scenery = sorted(scenery + under, key=lambda p: p[3])
         # ponytail: one still picture of the sea (wave step 0). The glints need the other 15 on the card and reads to show them.
         pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts)
