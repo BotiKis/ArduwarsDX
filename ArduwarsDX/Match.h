@@ -74,7 +74,7 @@ struct AWMatch {
   uint16_t goalLine;      // the text number of the line that tells it (maps other than story missions), 0 none
 };
 
-// The characters of a match outside the story: who leads each side (0 none), the charge of the skill (full at 6), and until that side's next turn
+// The characters: who leads each side (0 none), the charge of the skill (full at 6), and until that side's next turn
 // the unit that gave SIGNAL (its number + 1, the enemy sees it) and if the skill is on. In the save behind the match.
 enum : uint8_t { NoLead, Mira, Pip, Branka, Vree, Twins, Orm, Sable, Tomas };
 constexpr uint8_t SkillUsed = 128, SignalLost = 127;   // of signal: the unit is gone

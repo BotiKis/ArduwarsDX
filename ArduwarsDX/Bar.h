@@ -1,6 +1,6 @@
 #pragma once
 // The top bar: slanted strips over the map in its top corners. The day, under it the units that can still act (none: no strip) or
-// ENEMY TURN, on the right the cash, under it the charge of the skill (outside the story). In the colors of the side they tell about, the AI's while it plays (user, 2026-12-24).
+// ENEMY TURN, on the right the cash, under it the charge of the skill. In the colors of the side they tell about, the AI's while it plays (user, 2026-12-24).
 // They are never in the screen buffer: each row gets them on its way to the screen (barLine). The map under them stays whole,
 // so it scrolls as if they were not there.
 constexpr int BarDay = 16, BarH = 28;   // the rows of the upper strips, and down to where the lower one reaches, with their black lines

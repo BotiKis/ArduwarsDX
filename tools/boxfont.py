@@ -41,6 +41,7 @@ def text(t):   # {name} to its two glyphs
 # The story and the maps are written in capitals. Names keep theirs, words with digits stay as they are.
 Names = {w.upper(): w for w in ('Mira Pip Branka Vree Nil Noll Orm Sable Tomas Kavosk Aldren Varenza Zerakh Arduwars Arduboy ArduboyG Ardens CHGame Claude Boti Kis Pharap Bitb4nger '
     'Peter Brown TiberiusBrown MrBlinky Bamboozle Hellraider Mori8 Smackcakes Smackcakes2 Tst5383 Wyj_0081 Bateske HQ AI AWBW FX DX KB I').split()}
+Skills = 'Never give up|Spare parts|Fair fight|Funnel funds|is Gray fog|Patch up|Pick Ultimate|Signal|OK'.split('|')   # as the game's strips write them
 Little = 'a an and at by for in of on the to with'.split()
 Word = re.compile(r"[A-Z0-9_']+")
 def word(w): return Names.get(w) or (w if re.search(r'\d', w) else None)
@@ -49,7 +50,9 @@ def say(t):   # sentences
     for m in Word.finditer(t):
         out += t[last:m.start()]; start = not out.strip() or re.search(r'(?<!\.\.)[.!?]\s*$', out)
         w = m[0]; out += word(w) or (w.capitalize() if start else w.lower()); last = m.end()
-    return check((out + t[last:]).replace('buttons, a and', 'buttons, A and').replace('and b.', 'and B.').replace('Press b ', 'Press B ').replace('duke Orm', 'Duke Orm'))
+    out += t[last:]
+    for n in Skills: out = re.sub(rf'\b{n}\b', n, out, flags=re.I)
+    return check(out.replace('buttons, a and', 'buttons, A and').replace('and b.', 'and B.').replace('Press b ', 'Press B ').replace('duke Orm', 'Duke Orm'))
 def title(t):   # names of maps, missions and people
     return check(Word.sub(lambda m: word(m[0]) or (m[0].lower() if m.start() and m[0].lower() in Little else m[0].capitalize()), t))
 def lines(t, wide):   # words into lines of so many pixels
@@ -63,4 +66,5 @@ def center(t, wide): return ' ' * (max(0, wide - width(t)) // 2 // width(' ')) +
 if __name__ == '__main__':
     assert len(Data) == 3840 and Data[65 * 16] == 5 and text('{attack}A') == '\2\3A' and width('A 1') == 5 + 3 + 3
     assert say('DUKE ORM. HQ FALLS, I GO... NO! SO') == 'Duke Orm. HQ falls, I go... no! So' and title('ISLE OF THE KIS') == 'Isle of the Kis' and lines('AA AA A', 23) == ['AA AA', 'A']
+    assert say('MY SKILL IS FAIR FIGHT. A GRAY FOG ROSE. OK! BUT SIGNAL') == 'My skill is Fair fight. A gray fog rose. OK! But Signal'
     print('boxfont: test ok')

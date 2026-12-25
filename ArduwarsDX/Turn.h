@@ -1103,7 +1103,13 @@ static void startMatch(int map) {
   match.aiSide = NoAI;
   if (mission || vsAI) match.aiSide = 1;
   match.mission = mission;
-  if (mission) leads = {};
+  if (mission) {
+    leads = {};
+    if (StoryUltimates) {
+      leads.who[0] = Heroes[mission - 1];
+      if (mission >= FoeSkills) leads.who[1] = Foes[mission - 1];
+    }
+  }
   loadMap(map);
   match.day = 1;
   if (mission--) for (int i = 0; i < 3; i++) match.goal[i] = missionByte(mission, MisGoal + i);

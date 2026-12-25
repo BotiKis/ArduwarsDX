@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts
+import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, features
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -327,7 +327,7 @@ def main(names):
     menu, menuData = menupics.load(); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
     chars, charData = charpics.load(); charAt = len(strip) // 512; strip += charData
     const('PromptStamp', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.data(dict(texts()))   # from BakeBlock on, as the menus' pictures
-    const('BarFilm', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.bars(story.parse(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read())[1])
+    const('BarFilm', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.bars(story.parse(features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()))[1])
     for name, n in menu['strips'].items(): const(name, menuAt + n)
     for name, n in menu['numbers'].items(): const(name, n)
     pieceBlocks = (len(lines) + 1) // 2
@@ -356,7 +356,7 @@ def main(names):
         if name: const(name, len(data))
         data += t.encode('latin-1') + b'\0'
 
-    src = open(os.path.join(ROOT, 'Assets/Story/story.txt')).read().replace('ARDUWARS FX', 'ARDUWARS DX')   # the FX game's script, with this game's name
+    src = features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()).replace('ARDUWARS FX', 'ARDUWARS DX')   # the FX game's script, with this game's name
     cast, blob, rec, credit, lostAt = story.build(src, MAPS)
     rec = bytearray(rec)
     everyMap = mapconv.mapFiles(MAPS)
