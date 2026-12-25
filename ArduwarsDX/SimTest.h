@@ -72,7 +72,7 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
 #ifdef CHSIM
   if (cmd == 'Y') {   // Y LABEL  prints the state of the match
     if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) {
-      fprintf(f, "%s: day %d side %d winner %d turn %d cursor %d,%d money %d %d leads %d:%d %d:%d on %d\n", args, match.day, match.side, winner, (int)turn, cursorC, cursorR, match.money[0], match.money[1], leads.who[0], leads.charge[0], leads.who[1], leads.charge[1], leads.on);
+      fprintf(f, "%s: day %d side %d winner %d turn %d cursor %d,%d money %d %d leads %d:%d %d:%d on %d\n", args, match.day, match.side, winner, (int)turn, cursorC, cursorR, match.money[0], match.money[1], leads.who[0], leads.charge[0], leads.who[1], leads.charge[1], leads.signal[0] >> 7 | leads.signal[1] >> 7 << 1);
       for (int s = 0; s < 2; s++) { fprintf(f, "  units %d:", s + 1); for (int i = 0; i < match.unitCount[s]; i++) { AWUnit &u = match.units[s][i]; fprintf(f, " k%d@%d,%d h%d%s", u.kind(), u.c, u.r, u.health, u.moved ? "*" : ""); } fputc('\n', f); }
       fprintf(f, "  buildings:"); for (int i = 0; i < buildingCount; i++) { readBuilding(i); fprintf(f, " %d:k%d@%d,%d o%d c%d", i, bldKind, bldC, bldR, match.buildings[i].owner, match.buildings[i].capture); } fputc('\n', f);
       fclose(f);
@@ -160,7 +160,7 @@ static void measure() {
     d.type = (k * 7 + 3) % KindCount;
     a.health = d.health = FullHealth;
 #ifdef AWSHOT   // each one with the charge of the skill
-    leads = { { Mira, Branka }, { AWSHOT, 0 }, 0, 0 };
+    leads = { { Mira, Branka }, { AWSHOT, 0 }, { 0, 0 } };
 #endif
     setFighter(0, 0, a);
     setFighter(1, 1, d);
@@ -207,7 +207,7 @@ static void measure() {
 #undef instruments
 #undef attackTable
 #undef unitStats
-#undef effects
+#undef unitSounds
 #undef unitMove
 #undef unitPrice
 #undef unitSight
@@ -221,7 +221,7 @@ static void checkTables() {
   same &= sizeof tables.instruments == sizeof instruments && !memcmp(tables.instruments, instruments, sizeof instruments);
   same &= sizeof tables.attackTable == sizeof attackTable && !memcmp(tables.attackTable, attackTable, sizeof attackTable);
   same &= sizeof tables.unitStats == sizeof unitStats && !memcmp(tables.unitStats, unitStats, sizeof unitStats);
-  same &= sizeof tables.effects == sizeof effects && !memcmp(tables.effects, effects, sizeof effects);
+  same &= sizeof tables.unitSounds == sizeof unitSounds && !memcmp(tables.unitSounds, unitSounds, sizeof unitSounds);
   same &= sizeof tables.unitMove == sizeof unitMove && !memcmp(tables.unitMove, unitMove, sizeof unitMove);
   same &= sizeof tables.unitPrice == sizeof unitPrice && !memcmp(tables.unitPrice, unitPrice, sizeof unitPrice);
   same &= sizeof tables.unitSight == sizeof unitSight && !memcmp(tables.unitSight, unitSight, sizeof unitSight);

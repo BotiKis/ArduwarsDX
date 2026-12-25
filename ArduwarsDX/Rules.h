@@ -7,6 +7,10 @@
 static_assert(KindCount == Kinds, "Tables.h");
 const uint8_t unitMove[KindCount] = { 3, 2, 5,  6, 7, 4, 4, 3, 3, 4,  6, 8, 5, 8,  5, 6, 6, 6, 3 };
 #define unitMove tables.unitMove
+// The sounds of a kind (Music.h): how it moves, from SoundFoot on (foot, wheels and tracks, helicopter, plane, ship), * 16 + its weapon, from SoundGun on
+// (machine gun, cannon, big gun, rocket, bomb).
+const uint8_t unitSounds[KindCount] = { 0x00, 0x03, 0x00,  0x10, 0x10, 0x11, 0x11, 0x12, 0x13, 0x13,  0x20, 0x30, 0x34, 0x20,  0x42, 0x42, 0x40, 0x40, 0x02 };
+#define unitSounds tables.unitSounds
 
 // Terrain kinds (tools/mapconv.py): 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill.
 // The move range adds 7: a shipyard, land for land units and water for ships.
@@ -527,6 +531,8 @@ static __attribute__((noinline)) void fogReady() { fogDone = fogChanged; fogChan
 
 static bool seenBy(uint8_t side, int c, int r) {
   int me = side + 1;
+  const int s = leads.signal[side ^ 1] & SignalLost;   // the one that signaled is seen
+  if (s && s < SignalLost && unitOf(side ^ 1, s - 1).c == c && unitOf(side ^ 1, s - 1).r == r) return true;
   const bool blind = side == match.side && skillOn(side ^ 1) == Sable;   // GRAY FOG: 1 tile far
   if (fullView & me && !blind) return true;
   for (int i = 0; i < match.unitCount[side]; i++) {

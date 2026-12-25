@@ -87,13 +87,13 @@ struct AWMatch {
 };
 
 AWMatch match;
-// The characters of a match outside the story: who leads each side (0 none), the charge of the skill (full at 6), whose skill is on (a bit each,
-// from its use until that side's next turn) and if the side whose turn it is has had its attack that can charge. In the save behind the match.
+// The characters of a match outside the story: who leads each side (0 none), the charge of the skill (full at 6), and until that side's next turn
+// the unit that gave SIGNAL (its number + 1, the enemy sees it) and if the skill is on. In the save behind the match.
 enum : uint8_t { NoLead, Mira, Pip, Branka, Vree, Twins, Orm, Sable, Tomas };
-constexpr uint8_t FullCharge = 6;
-struct AWLeads { uint8_t who[2], charge[2], on, tried; };
+constexpr uint8_t SkillUsed = 128, SignalLost = 127;   // of signal: the unit is gone
+struct AWLeads { uint8_t who[2], charge[2], signal[2]; };
 AWLeads leads;
-static __attribute__((noinline)) int skillOn(int side) { return leads.on >> side & 1 ? leads.who[side] : 0; }
+static __attribute__((noinline)) int skillOn(int side) { return leads.signal[side] & SkillUsed ? leads.who[side] : 0; }
 constexpr uint8_t Levels = 5;
 uint8_t quiet[4] = { 0, 2, 0, 0 };   // the options: how much is taken off the volume, the music, the effects, the menus' beeps, 0 to Levels (silent). In the save too
 uint16_t storyWon;   // story mode: the won missions (up to 16), a bit each, in their own save block (progress, ArduwarsFX.ino)

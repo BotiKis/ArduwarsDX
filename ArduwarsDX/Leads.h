@@ -29,9 +29,9 @@ static __attribute__((noinline)) void leadBand(int who, int say) {
 static __attribute__((noinline)) void useSkill() {
   const int side = match.side, who = leads.who[side];
   leads.charge[side] = 0;
-  leads.on |= 1 << side;
+  leads.signal[side] |= SkillUsed;
   if (who == Tomas) for (int i = 0; i < match.unitCount[side]; i++) heal(unitOf(side, i), 2);
-  playSound(SoundCaptured);
+  playSound(SoundSkill);
   leadBand(who, 4);
   refreshMap();
 }

@@ -160,9 +160,11 @@ static uint8_t dial(bool maps, int text, int taken) {
     held = b & (UP_BUTTON | DOWN_BUTTON) ? held + 1 : 0;
     if (held == 1 || held > 15) {
       if (held > 15) held -= 5;
+      playSound(SoundCursor);
       do to = (to + (b & DOWN_BUTTON ? 4 : count - 4)) % count; while (to / 4 + 1 == taken);
     }
     if (!maps) continue;
+    if (justPressed(LEFT_BUTTON | RIGHT_BUTTON)) playSound(SoundCursor);
     if (justPressed(LEFT_BUTTON)) at = to = cardPeek(place + 1) * 4;
     if (justPressed(RIGHT_BUTTON)) at = to = cardPeek(place + 2) * 4;
   }
@@ -298,7 +300,7 @@ static bool chooseLeads(bool ai) {
     sent();
     if (!t) leadColors(8, leads.who[0] - 1, leads.who[1] - 1);
     for (int s = 0; s < 2; s++) film(VsFilm + (((leads.who[s] - 1) * 2 + s) * 84 + t) * 8, s * 64, 64);
-    if (t == 5 || t == 16) playSound(SoundThump);
+    if (t == 5 || t == 16) playSound(SoundHit);
     if (++t == 84) t = 20;
     nextPicture();
   } while (!(confirmed() || backed()));

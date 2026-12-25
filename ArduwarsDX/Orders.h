@@ -58,6 +58,7 @@ static __attribute__((noinline)) uint8_t aimFirst() {
     if (justPressed(A_BUTTON)) { result = NoOrder; break; }
     const int dx = justPressed(RIGHT_BUTTON) ? 1 : justPressed(LEFT_BUTTON) ? -1 : 0, dy = dx ? 0 : justPressed(DOWN_BUTTON) ? 1 : justPressed(UP_BUTTON) ? -1 : 0;
     if (!dx && !dy) continue;
+    playSound(SoundCursor);
     int best = -1, least = 9999;
     for (int i = 0; i < count; i++) {
       const int x = fx(i) - fx(chosen), y = fy(i) - fy(chosen), along = x * dx + y * dy, across = abs(dx ? y : x);
@@ -70,17 +71,20 @@ static __attribute__((noinline)) uint8_t aimFirst() {
   return result;
 }
 // The list: B or A, it is gone at once. The unit stands left of it, also at the right end of the map.
-static uint8_t orderList(uint8_t shown, int backX, int backY) {
+static uint8_t orderList(int shown, int backX, int backY) {
   AWUnit &u = selected();
   const int ux = unitX(u) + 12, uy = unitY(u) + 12 - planeLift(u.kind()), span = (mapW + mapH) * 12;
   uint8_t list[8];
   AWStrips s = {};
-  for (int o = 0; o < 8; o++) if (shown >> o & 1) { list[s.count] = o; s.add(label(orders[o])); }
+  for (int o = 0; o <= OReturn; o++) if (shown >> o & 1) { list[s.count] = o; s.add(o == OSignal ? SignalLabel + army() * LabelSize : label(orders[o])); }
   if (list[0] == OAttack) s.chosen = 1;   // that is where it comes from
   glideCam(min(max(ux - 38, -48), 2 * span - WIDTH + 48), min(max(uy - 66, -24), span + 48 - HEIGHT));
   s.x = min(max(57, ux - camX + 14) | 1, shown >> OSkip & 1 ? 63 : 69);   // clear of the unit, SKIP TURN and CAPTURE still fit
-  if (s.x > 57) for (int i = 0; i < s.count; i++) s.text[i] = LabelStamp + army() * LabelLook + TightLabel + list[i] * LabelSize;   // smaller words
-  const int y = min(max(uy - camY - s.height() / 2, BarDay + 2), HEIGHT - 4 - s.height());
+  if (s.x > 57) for (int i = 0; i < s.count; i++) {   // smaller words
+    if (list[i] == OSignal) s.text[i] += 2 * LabelSize;
+    else s.text[i] = LabelStamp + army() * LabelLook + TightLabel + (list[i] - (list[i] == OReturn)) * LabelSize;   // SIGNAL is not among them
+  }
+  const int y = min(max(uy - camY - s.height() / 2, (leads.who[0] ? BarH + 1 : BarDay + 2)), HEIGHT - 4 - s.height());   // under the strips on the right
   openCard(true);
   uint8_t result;
   while (true) {
@@ -100,7 +104,7 @@ static uint8_t orderList(uint8_t shown, int backX, int backY) {
   if (result != OAttack) glideCam(backX, backY);   // ATTACK: the camera stays for the target
   return result;
 }
-static uint8_t orderCard(uint8_t shown) {
+static uint8_t orderCard(int shown) {
   const int backX = camX, backY = camY;
   if (!(shown >> OAttack & 1)) return orderList(shown, backX, backY);
   placeTarget = 255;

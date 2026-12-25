@@ -66,7 +66,6 @@ static void battleRows(int y0, int y1, uint8_t halves) {
   fillRect(63, 0, 2, HEIGHT, Black);   // the line between the halves
   noClip();
 }
-#include "Charge.h"
 static void drawBattle() {
   uint8_t halves = 0;
   for (uint8_t i = 0; i < 2 && !halves; i++) {   // only a half that looks different from the last picture, one per picture, in turn
@@ -79,7 +78,7 @@ static void drawBattle() {
   if (halves) battleRows(FightTop, FightBottom, halves);
   if (arena.shotX != NoFx) battleRows(ShotY, ShotY + 32, 3);   // the shot in flight
 #ifdef CHSIM
-  if (!halves && !chargeUi.on) checkScreen(HintTop, [] { battleRows(0, HEIGHT, 3); });   // else the other half may still wait
+  if (!halves) checkScreen(HintTop, [] { battleRows(0, HEIGHT, 3); });   // else the other half may still wait
 #endif
 }
 
@@ -91,7 +90,6 @@ static void battlePictures(int n) {
     if (skip) skip--;
     else {
       drawBattle();
-      chargeOver();
       nextPicture();
       if (buttonsNow & A_BUTTON) skip = 2;
     }
@@ -102,7 +100,9 @@ static void battlePictures(int n) {
 // Half h fires at the other half, whose health counts down to `left`.
 static void battleShot(uint8_t h, uint8_t left) {
   AWFighter &s = arena.fighters[h], &t = arena.fighters[h ^ 1];
-  playSound(SoundThump);
+  const int weapon = unitSounds[s.kind] & 15;
+  const bool bomb = weapon == SoundDrop - SoundGun;   // its explosion is long: no hit cuts into it
+  playSound(SoundGun + weapon);
   arena.fxHalf = h;
   for (int i = 0; i < 16; i++) {   // muzzle flash, recoil, then the shot flies across the middle
     if (i < 8) { arena.fxFrame = i / 4; s.dx = i < 4 ? -2 : -1; }
@@ -111,7 +111,7 @@ static void battleShot(uint8_t h, uint8_t left) {
   }
   arena.shotX = NoFx;
   battleRows(ShotY, ShotY + 32, 3);
-  playSound(SoundHit);
+  playSound(bomb ? SoundBoom : SoundHit);
   arena.fxHalf = h ^ 1;
   for (int i = 0, k = 0, sp = 0; i < 24 || t.health > left; i++) {   // sparks, shake, health counts down
     arena.fxFrame = SparkFrame + sp;
@@ -121,7 +121,7 @@ static void battleShot(uint8_t h, uint8_t left) {
       if (figures(--t.health) < before) {
         arena.boomHalf = h ^ 1;
         arena.boomTime = 16;
-        playSound(t.health ? SoundHit : SoundDestroyed);
+        if (!t.health || !bomb) playSound(t.health ? SoundHit : SoundDestroyed);
       }
       battleRows(0, PlateH, (2 >> h) + 4);
       battleRows(NameBottom, PlateH, (2 >> h) + 4);
@@ -138,14 +138,6 @@ static void battleShot(uint8_t h, uint8_t left) {
 // `left0` for the attacker and `left1` for the defender. The counterattack plays when the attacker lost health.
 // False: A is held in the enemy's turn, no scene.
 static bool battle(uint8_t left0, uint8_t left1) {
-  const int side = match.side;
-  chargeUi = { leads.who[side] && !aiTurn };
-  bool full = false;   // the attack filled the charge
-  if (leads.who[side] && !leads.tried && leads.charge[side] < FullCharge) {   // the first attack of the turn charges the skill, also without a scene
-    leads.tried = 1;
-    addCharge(((nextRandom() >> 5) + 2) / 3 - 1);   // 2, 1, 0 or -1, mostly 1 or 0
-    full = leads.charge[side] == FullCharge;
-  }
   if (hurry()) return false;
   arena.fxFrame = arena.shotX = NoFx;
   arena.boomTime = 0;
@@ -155,14 +147,11 @@ static bool battle(uint8_t left0, uint8_t left1) {
   battlePictures(PicturesPerSecond);   // 1 s to see who fights where
   battleShot(0, left1);
   if (left0 < arena.fighters[0].health) battleShot(1, left0);
-  if (chargeUi.on && full) readyBand();
-  else do {   // A or B goes back to the map
+  do {   // A or B goes back to the map
     drawBattle();
-    chargeOver();
     hint(PromptStamp, PromptNext);   // every time: its lines move
     nextPicture();
   } while (!(confirmed() || backed() || hurry()));   // A still held in the enemy's turn: at once
-  chargeUi.on = false;
   enter(AWScene::Map);
   return true;
 }

@@ -1,0 +1,143 @@
+# The sound effects, picked by the user (2026-12-25) in spikes/sound-effects/listen.html of the workspace.
+# A name (the order is the enum in ArduwarsDX/Music.h), then its steps, one a line, a second layer after "+". The first layer takes the
+# voice of the chords, the second one the drums. "loop": it goes round until stopSound.
+# wave: 0 noise, else how many of 256 parts of a wave are on. note: 69 is 440 Hz. fade: volume lost in 4 ms, in quarters (below 0: it swells).
+# slide: the pitch's change in 4 ms, in 256ths. length: in 4 ms. Together both layers stay under 107, one alone under 45: else it distorts over the music.
+#wave note volume fade slide length
+Confirm
+  128 69 44 2 0 9
+  128 76 44 5 0 36
+  +
+  0 108 34 14 0 9
+Back
+  64 81 44 4 0 7
+  64 74 44 7 0 22
+Cursor
+  64 88 26 8 0 5
+Buy
+  32 83 44 0 0 10
+  32 88 44 0 0 10
+  32 95 44 2 0 80
+  +
+  0 115 28 10 0 10
+  0 60 0 0 0 10
+  0 115 28 3 0 34
+Turn
+  0 104 45 14 0 12
+  0 104 45 14 0 12
+  0 104 45 14 0 12
+  0 104 55 5 0 44
+  +
+  0 60 0 0 0 36
+  64 81 40 3 0 54
+Hop
+  64 62 44 5 14 22
+Captured
+  32 74 44 0 0 10
+  32 78 44 0 0 10
+  32 81 44 0 0 10
+  32 86 44 0 0 10
+  32 81 44 0 0 10
+  32 90 44 2 0 90
+  +
+  0 60 0 0 0 50
+  32 81 34 2 0 66
+Skill
+  32 74 44 0 0 6
+  32 77 44 0 0 6
+  32 81 44 0 0 6
+  32 86 44 0 0 6
+  32 74 44 0 0 6
+  32 77 44 0 0 6
+  32 81 44 0 0 6
+  32 86 44 0 0 6
+  32 89 44 0 0 6
+  32 93 44 0 0 6
+  32 98 44 2 0 80
+Miss
+  32 84 44 0 -8 14
+  32 77 44 3 -8 34
+Hit
+  0 98 62 6 -11 42
+  +
+  128 71 42 7 -24 24
+  0 60 0 0 0 18
+Destroyed
+  0 110 64 0 -6 7
+  0 95 64 1 -3 60
+  0 86 49 1 -3 190
+  +
+  128 74 42 2 -16 60
+  0 104 34 5 -5 28
+  0 98 26 3 -5 36
+  0 60 0 0 0 133
+Gun
+  0 109 72 28 -14 10
+  0 60 0 0 0 5
+  0 109 72 28 -14 10
+  0 60 0 0 0 5
+  0 109 72 28 -14 10
+  0 60 0 0 0 5
+  0 109 72 28 -14 10
+  0 60 0 0 0 5
+  +
+  0 60 0 0 0 60
+Cannon
+  0 112 62 4 -5 5
+  0 96 60 3 -5 76
+  +
+  128 76 43 4 -24 40
+  0 60 0 0 0 41
+Big
+  0 106 62 0 -9 10
+  0 88 62 2 -4 120
+  +
+  128 69 43 2 -18 80
+  0 60 0 0 0 50
+Rocket
+  0 104 62 8 -8 10
+  0 88 30 -3 5 42
+  0 106 60 4 -5 60
+  +
+  128 64 40 8 -26 16
+  0 60 0 0 0 96
+Drop
+  0 100 40 20 0 6
+Boom
+  0 114 62 0 -4 8
+  0 100 62 1 -3 60
+  0 90 47 1 -1 180
+  +
+  128 72 43 1 -14 90
+  0 82 24 1 0 90
+  0 60 0 0 0 68
+Foot
+  0 101 30 18 -14 6
+  0 60 0 0 0 9
+  0 97 24 14 -14 6
+Drive
+  64 38 48 5 0 10
+  64 38 48 5 0 10
+  64 38 48 5 0 10
+  +
+  0 88 24 16 -10 5
+  0 88 24 16 -10 5
+  0 88 24 16 -10 5
+  0 88 24 16 -10 5
+  0 88 24 16 -10 5
+  0 88 24 16 -10 5
+Heli
+  0 96 34 12 -8 10
+  0 96 34 12 -8 10
+  0 96 34 12 -8 10
+Plane loop
+  0 114 30 0 1 40
+  0 117 30 0 -1 40
+  +
+  0 88 30 0 0 80
+Ship loop
+  0 108 14 -1 0 80
+  0 108 34 1 0 80
+  +
+  0 94 28 1 0 80
+  0 94 8 -1 0 80

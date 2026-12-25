@@ -326,10 +326,11 @@ def main(names):
     tables = b''.join(struct.pack('<H5bx', a, n, *box(lines[a:a + n])) for a, n in table[32:])   # Tables.h: AWTables, in its order
     tables += b''.join(v.to_bytes(2, 'little') for t in chars['tints'] for v in t) + numberTable('fogSpots', 'h')
     tables += b''.join(struct.pack('4b', *box(lines[a:a + n])) for a, n in table[:32])
-    for name in 'instruments attackTable unitStats effects unitMove unitPrice unitSight shopOrder'.split(): tables += numberTable(name)
+    for name in 'instruments attackTable unitStats unitSounds unitMove unitPrice unitSight shopOrder'.split(): tables += numberTable(name)
     tables += bytes(len(tables) % 2)   # the struct ends on an even place
     const('TablesBlock', len(data) // 512); const('TablesSize', len(tables))
     data += tables.ljust(1024, b'\0'); assert len(tables) <= 1024
+    const('SoundBlock', len(data) // 512); data += effects()
     const('RouteData', len(data))
     data += routeData + bytes(-len(routeData) % 512)
     const('PieceBlock', len(data) // 512)
@@ -355,6 +356,23 @@ def main(names):
     old = [k for k in now if now[k] != menu['from'].get(k)] + [l for l in (goals[m][1] for m in pick) if l and l not in menu['texts']]
     if old: print('THE MENU PICTURES ARE OLD, run spikes/boxes/newcard.py of the workspace, then this again. Changed:', *old)
     print(f'card file: {len(out)} bytes: data {len(data)}, {len(lines)} pieces (biggest {max(map(len, lines))}), strips {len(strip)}')
+
+def effects():   # Assets/Music/effects.txt in places of 72 bytes, 7 a block, for playSound (Music.h): where layer 2 starts (0: none), its steps, 255 after each layer
+    places, order = [], re.search(r'enum : uint8_t \{ (SoundConfirm.*?) \}', open(os.path.join(GAME, 'Music.h')).read(), re.S)[1].replace('Sound', '').replace(',', ' ').split()
+    for line in open(os.path.join(ROOT, 'Assets/Music/effects.txt')):
+        words = line.split('#')[0].split()
+        if not words: continue
+        if words[0].isalpha():
+            places.append(bytearray(1)); i = len(places) - 1
+            assert words[0] == order[i] and (words[1:] == ['loop']) == (i >= order.index('Plane')), f'effects.txt: {line}'
+        elif words == ['+']: places[-1].append(255); places[-1][0] = len(places[-1])
+        else:
+            wave, note, volume, fade, slide, length = map(int, words)
+            assert 0 <= wave < 255 and 0 <= note < 120 and 0 <= volume < 107 and length > 0, f'effects.txt: {line}'
+            places[-1] += struct.pack('3B2bB', wave, note, volume, fade, slide, length)
+    assert len(places) == len(order) and max(map(len, places)) < 72, 'effects.txt: a sound is missing or too long'
+    places = [bytes(p + b'\xff').ljust(72, b'\0') for p in places]
+    return b''.join(b''.join(places[i:i + 7]).ljust(512, b'\0') for i in range(0, len(places), 7))
 
 def numberTable(name, code='B'):   # the table `name` of the game's headers as bytes. In its braces: numbers, names of enums and constants, HITS (Rules.h)
     src = re.sub(r'//.*', '', ''.join(open(os.path.join(GAME, f)).read() for f in sorted(os.listdir(GAME)) if f.endswith('.h') and f != 'card.h'))

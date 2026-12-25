@@ -289,7 +289,12 @@ static void aiMove() {
     unloading = true;
     return;
   }
-  // it stayed with nothing to attack or capture: a land unit fortifies
+  // it stayed with nothing to attack or capture: the first one signals, the other land units fortify
+  if (!pathLength && !ambushed && !inside(selSide, selUnit) && canSignal()) {
+    aiShow(u.c, u.r);
+    signalNow();
+    return;
+  }
   if (!pathLength && (u.kind() < FirstPlane || u.kind() == Bulwark)) u.fortified = 1;
   if (!pathLength) refreshMap();
 }

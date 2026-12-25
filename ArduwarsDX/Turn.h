@@ -127,6 +127,7 @@ static __attribute__((noinline)) bool backed() {
   return true;
 }
 static __attribute__((noinline)) int stepChoice(int chosen, int count) {
+  if (justPressed(UP_BUTTON | DOWN_BUTTON)) playSound(SoundCursor);
   if (justPressed(DOWN_BUTTON)) chosen++;
   if (justPressed(UP_BUTTON)) chosen += count - 1;
   return chosen % count;
@@ -179,7 +180,7 @@ static void closeCard(const AWCard &c) {
 
 static void viewAgain() { redrawPart({ camX, camY, camX + WIDTH, camY + HEIGHT, 0 }); noClip(); }
 const AWCard WholeView = { 1, 7, WIDTH - 2, HEIGHT - 14, 0, 0 };
-enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OReturn };   // the orders and their places
+enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OSignal, OReturn };   // the orders and their places
 extern const AWText orders[];
 // A list of strips to pick from. The options are the texts of `list` whose bit is set in `shown`, `number` goes in front of the first one.
 // B picks: returns the text's place in the list. A: -1. title 0: none.
@@ -214,7 +215,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
 }
 // The answers of every question, and the orders (unitMenu).
 const AWText noYes[] = { TX(LOCA_no), TX(LOCA_yes), TX(LOCA_no) };   // noYes + 1: YES, NO (the buy box)
-extern const AWText orders[] = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture), TX(LOCA_unload), TX(LOCA_fortify), TX(LOCA_skipTurn), TX(LOCA_moveOrder), TX(LOCA_return) };
+extern const AWText orders[] = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture), TX(LOCA_unload), TX(LOCA_fortify), TX(LOCA_skipTurn), TX(LOCA_moveOrder), 0, TX(LOCA_return) };
 
 // One line on a band across the screen, B or A closes it. unit: with the selected unit on it, away from where it stands. A map's goal has nobody.
 static void loadColors(uint32_t at);
@@ -398,6 +399,14 @@ static void prepareTopBar() {
   if (aiTurn) barText(bar.lower[0], 2, TX(LOCA_enemyTurn));
   else if (ready) { barNumber(bar.lower[0], 2, ready); barText(bar.lower[0], 2, TX(LOCA_ready)); }
   if (printX > 4) bar.units = printX + 9;
+  bar.charge = leads.who[viewer] ? leads.charge[viewer] : 255;
+  static const uint8_t bolt[] = { 12, 6, 15, 12, 6, 2 };
+  for (int i = 0; i < 6; i++) bar.right[i + 1][0] = uint32_t(bolt[i]) << 24;
+  if (bar.charge != FullCharge) return;
+  textBold = true;
+  printX = 32;
+  barText(bar.right[0], 2, TX(LOCA_charged));
+  textBold = false;
 }
 
 static __attribute__((noinline)) void heal(AWUnit &u, int hp) {
@@ -440,6 +449,7 @@ static void upkeep() {
 }
 
 #include "Leads.h"
+#include "Charge.h"
 
 // The map's reinforcements whose day has come arrive as the day starts (after the map's tiles, tools/mapconv.py:
 // a count, then per unit its day, its side and the AWUnit). A taken tile or a full army: that one stays away.
@@ -508,7 +518,7 @@ static __attribute__((noinline)) void shortCircuit() {
     break;
   }
   for (int i = 0; i < match.unitCount[1]; i++) { AWUnit &u = unitOf(1, i); if (u.health > damage) u.health -= damage; }
-  playSound(damage > 1 ? SoundDestroyed : damage ? SoundHit : SoundBack);
+  playSound(damage > 1 ? SoundDestroyed : damage ? SoundHit : SoundMiss);
   int moving = damage > 1 ? 40 : damage * 13;   // pictures: the screen shakes, Orm flickers under power
   for (int k = 0; k < 25 || !confirmed(); k++) {
     const bool shakes = k < moving;
@@ -539,8 +549,7 @@ static void startTurn() {
   if (skipping) drawAll = true;
   skipping = false;
   viewer = shown;
-  leads.on &= ~(1 << side);   // the own skill of the last turn is over
-  leads.tried = 0;
+  leads.signal[side] = 0;   // the own skill of the last turn is over, a new unit may signal
   saveMatch();   // the match as the turn starts
   upkeep();
   labCheck();
@@ -552,6 +561,7 @@ static void startTurn() {
     fogSweepStart();
     refreshMap();   // the units stand ready again, the top bar shows the new day and money
   }
+  if (!aiTurn) playSound(SoundTurn);
   turnBand();
   randomState += pictureCount;   // the damage roll depends on when B was pressed
   if (onMap) return;
@@ -624,6 +634,8 @@ static void walkPath() {
     // drawn in the depth of whichever tile is further in front
     uint8_t wc = u.c, wr = u.r;
     if (d < 2) { wc = nc; wr = nr; }
+    if (aiTurn && (skipping || isFog(nc, nr))) stopSound();   // nobody hears what nobody sees
+    else playSound(SoundFoot + (unitSounds[u.kind()] >> 4));
     walkC = wc;
     walkR = wr;
     int sx = dc - dr, sy = dc + dr;
@@ -640,6 +652,7 @@ static void walkPath() {
     }
   }
   walking = false;
+  if (music.loop) stopSound();
   u.fortified = 0;   // walking leaves the sandbags behind
   setHigh(u);
   if (!unloading) moveCargo(startC, startR);   // out of a carrier: the other unit inside stays
@@ -672,6 +685,10 @@ static void removeUnit(uint8_t side, uint8_t i) {
   uint8_t last = --match.unitCount[side];
   unitOf(side, i) = unitOf(side, last);
   moveBit(match.cargo[side], i, last);
+  uint8_t &s = leads.signal[side];   // the one that signaled moves along, or is gone
+  const int n = s & SignalLost;
+  if (n == i + 1) s |= SignalLost;
+  else if (n == last + 1) s = (s & SkillUsed) | (i + 1);
 }
 static void destroyUnit(uint8_t side, uint8_t i) {
   AWUnit &u = unitOf(side, i);
@@ -767,6 +784,7 @@ static bool chooseTarget() {
       updateMapView();
       return false;
     }
+    if (justPressed(LEFT_BUTTON | RIGHT_BUTTON | UP_BUTTON | DOWN_BUTTON)) playSound(SoundCursor);
     if (justPressed(RIGHT_BUTTON | DOWN_BUTTON)) t = nextTarget(t, 1);
     if (justPressed(LEFT_BUTTON | UP_BUTTON)) t = nextTarget(t, -1);
   }
@@ -793,7 +811,7 @@ static void capture(uint8_t b) {
   mapChanged = true;   // the first picture makes the draw list again
   for (int f = aiTurn && (skipping || isFog(c, r)) ? 36 : 0; f < 36;) {   // the AI in the fog: no hop
     mapPicture();
-    if (f % 12 == 9) playSound(SoundThump);   // lands
+    if (f % 12 == 9) playSound(SoundHop);   // lands
     walkY = y0 - hop[f++ % 12];
     updateMapView();
   }
@@ -857,12 +875,13 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
   while (true) {
     rangeOn = arrowOn = cursorShown = false;
     prepareCursor();
-    uint8_t shown = 1 << OLoad;
+    int shown = 1 << OLoad;
     if (!boarding) {
       shown = canFortify ? 1 << OFortify : u.fortified ? 1 << OSkip : 1 << OMove;   // a walk clears Fortify
       if (!unloading) {
         if (markTargets()) shown |= 1 << OAttack;
         if (canCapture) shown |= 1 << OCapture;
+        if (!ambushed && !dist(u.c, u.r, startC, startR) && canSignal()) shown |= 1 << OSignal;   // it has not moved
         if (loadOf(selSide, u.c, u.r)) shown |= 1 << OUnload;
       }
     }
@@ -874,6 +893,10 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
     }
     if (o == OCapture) {
       capture(b);
+      break;
+    }
+    if (o == OSignal) {
+      signalNow();
       break;
     }
     if (o == OUnload) {
@@ -960,6 +983,7 @@ static void shop(uint8_t kind) {
   int names = 0;   // so many of the names next to the wheel still need a clean map, one in a picture
   bool dirtyDial = false, asked = false;   // to draw
   int chosen = 0;
+  bar.charge = 255;   // its title stands there
   drawAll = true;
   openCard(false);
   while (true) {
@@ -998,13 +1022,13 @@ static void shop(uint8_t kind) {
       names = 2;
     }
     else if (pay && confirmed()) {
-      if (ask == 1) { addUnit(match.side, k, cursorC, cursorR); break; }
+      if (ask == 1) { addUnit(match.side, k, cursorC, cursorR); playSound(SoundBuy); break; }
       ask = !ask;   // BUY? YES, NO: YES is the default (user, 2026-12-01)
       asked = true;
       names = 2;
     }
     else if (justPressed(UP_BUTTON | DOWN_BUTTON)) {
-      if (ask) { ask = 3 - ask; asked = dirtyDial = true; }
+      if (ask) { ask = 3 - ask; asked = dirtyDial = true; playSound(SoundCursor); }
       else {
         chosen = stepChoice(chosen, count);
         turn = justPressed(DOWN_BUTTON) ? 3 : -3;
