@@ -76,60 +76,67 @@ static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 25
   }
 }
 
-// The options, a screen of its own that pushes the main menu out to the left. Finished pictures (spikes/mainmenu/bakeoptions.py): a line each for VOLUME, MUSIC,
-// EFFECTS, MENUS, DELETE SAVE and the answers NO and YES (64 round and round), then the strips fly in, fly out, and the slide.
-// This picture n, with the levels' blocks. in, out: how far the strips have flown.
-enum : uint16_t { OptionIn = 7 * 64, OptionOut = OptionIn + 17, OptionSlide = OptionOut + 5 * 6 };
-static __attribute__((noinline)) void optionPicture(int n, int row, int in, int out) {
+// The options, a screen of its own that pushes the main menu out to the left: one list on a tilted panel, a section's header stays at the top until the next
+// one pushes it out. All pictures come finished (spikes/mainmenu/bakeoptions.py, the list of the options is there): every option at rest, NO and YES of
+// DELETE SAVE?, the panel comes in, it goes, the way to every option (DOWN, then UP), the slide.
+enum : uint16_t { OptionAsk = OptionCount, OptionIn = OptionAsk + 2, OptionOut = OptionIn + 8, OptionWay = OptionOut + OptionCount * 5, OptionSlide = OptionWay + OptionCount * 16 };
+// Picture n with the levels' steps in it. Its 8 bytes: where they stand (-128: not there), how far the panel still is to the right, the first row below the header.
+static __attribute__((noinline)) void optionPicture(int n, int row) {
   gfx_wait();
+  int8_t at[8];
+  memcpy(at, cardBlock(BakeBlock + OptionPlaces + n / 64) + n % 64 * 8, 8);
   film(OptionFilm + n * 16, 0, HEIGHT);
-  if (row < 5) for (int i = 0, y = 29; i < 4; i++) {
-    const bool on = i == row;
-    const int k = in - i * 2;
-    int x = 101 + (k < 0 ? WIDTH : k < 6 ? "\x11\x09\x05\x03\x02\x01"[k] : 0) + max(0, out - i * 6);
-    for (int b = Levels; b && x < WIDTH; b--, x += 5) fillRect(x, y + (on ? 7 : 3), min(3, WIDTH - x), on ? 9 : 7, b > quiet[i] ? 14 : on ? 11 : 12);
-    y += on ? 24 : 14;
-  }
+  setClip(0, at[5], WIDTH, HEIGHT);
+  for (int i = 0; i < 4; i++) if (at[i] != -128)
+    for (int b = 0; b < Levels; b++) {
+      const int look = (i == row) * 2 + (b < Levels - quiet[i]), x = 106 + at[4] + b * 4, y = at[i] + 8 - b * 2;
+      fillRect(x, y, 3, 2 + b * 2, "\x0C\x0E\x0B\0"[look]);
+      fillRect(x, y, 3, 1, OptionSoft >> look * 4 & 15);   // a soft top
+    }
+  noClip();
   none(over);
   nextPicture();
 }
 static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle is still saved
   if (saved) loadMatch(); else match.day = 0;
-  int row = 0;
+  int row = 0, way = 0;   // way: the picture on the way to the option, 0 at rest
   newColors(ColorsSlide + saved);
-  for (int t = 0; t < 8; t++) optionPicture(OptionSlide + saved * 8 + t, 5, 0, 0);
+  for (int t = 0; t < 8; t++) optionPicture(OptionSlide + saved * 8 + t, 0);
   gfx_wait();
   newColors(ColorsOptions);
-  for (int t = 0; t < 17; t++) optionPicture(OptionIn + t, 0, t - 4, 0);
-  for (int at = 0;; at++) {
-    optionPicture(row * 64 + (at & 63), row, 99, 0);
-    if (row > 4) {   // DELETE SAVE? 5 NO, 6 YES
-      if (justPressed(UP_BUTTON | DOWN_BUTTON)) row ^= 5 ^ 6;
-      else if (backed()) row = 4;
-      else if (confirmed()) {
-        if (row == 6) {   // the battle and the story, the levels stay
+  for (int t = 0; t < 8; t++) optionPicture(OptionIn + t, 0);
+  while (true) {
+    optionPicture(way ? way : row, row);
+    if (way && !(++way - OptionWay & 7)) way = 0;
+    if (row >= OptionAsk) {   // DELETE SAVE? NO, YES
+      const int now = row - OptionAsk;
+      row = OptionAsk + stepChoice(now, 2);
+      if (confirmed()) {
+        if (now) {   // the battle and the story, the levels stay
           saved = false;
           match.day = 0;
           storyWon = 0;
           saveMatch();
           playSound(SoundDestroyed);
         }
-        row = 4;
-      }
+      } else if (!backed()) continue;
+      row = OptionCount - 1;
       continue;
     }
     if (backed()) break;
-    if (row == 4) { if (confirmed()) { row = 5; continue; } }
-    else {
+    if (row == OptionCount - 1 && confirmed()) { row = OptionAsk; way = 0; continue; }
+    if (row < 4) {
       const int to = quiet[row] + justPressed(LEFT_BUTTON) - justPressed(RIGHT_BUTTON);
       if (to != quiet[row] && unsigned(to) <= Levels) { quiet[row] = to; playSound(row == 2 ? SoundHit : SoundConfirm); }
     }
-    row = stepChoice(row, 5);
+    const int was = row;
+    row = stepChoice(row, OptionCount);
+    if (row != was) way = OptionWay + row * 16 + (justPressed(UP_BUTTON) ? 8 : 0);
   }
-  for (int t = 0; t < 6; t++) optionPicture(OptionOut + row * 6 + t, row, 99, t * 20 + 14);
+  for (int t = 0; t < 5; t++) optionPicture(OptionOut + row * 5 + t, row);
   gfx_wait();
   newColors(ColorsSlide + saved);
-  for (int t = 7; t >= 0; t--) optionPicture(OptionSlide + saved * 8 + t, 5, 0, 0);
+  for (int t = 7; t >= 0; t--) optionPicture(OptionSlide + saved * 8 + t, 0);
   saveMatch();
   return saved;
 }
