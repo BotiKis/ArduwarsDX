@@ -252,7 +252,7 @@ static void loadMap(uint8_t index) {
 }
 
 // A picture at x, y on the map picture (at most 48 wide and high) reaches into the list's area.
-static bool inList(int x, int y) {
+static __attribute__((noinline)) bool inList(int x, int y) {
   return uint16_t(x - winX0 + 47) < ListW + 47 && uint16_t(y - winY0 + 47) < ListH + 47;
 }
 
@@ -535,7 +535,7 @@ static __attribute__((noinline)) uint16_t unitPiece(const AWDrawItem &d) {
 constexpr uint8_t ReadLimit = 3, ReadyLimit = 6;
 bool limited;   // the edge is drawn now
 uint8_t rangePhase;   // of the marching outline. It stands still while the camera moves: no time to draw it again
-static bool noRead(uint16_t piece, uint8_t limit) { return (listMade || pictureReads >= limit) && findSlot(piece) < 0; }
+static bool noRead(int piece, int limit) { return (listMade || pictureReads >= limit) && findSlot(piece) < 0; }
 
 enum : uint8_t { FromMap, FromGround, FromThings };
 // The first piece of a top or a cover, piece MapPieces on, 12 per tile: every tile has its own, cut out of the map picture (tools/dxcard.py).
@@ -566,7 +566,7 @@ static void drawTop(uint8_t at, int x, int y, uint8_t from) {
   const AWDrawItem &d = drawItems[drawOrder[at]];
   AWRect t = topRect(d, { clipX0 + camX, clipY0 + camY, clipX1 + camX, clipY1 + camY, 0 });
   if (!topNeeded(at, t, from)) return;
-  uint16_t n = topPiece(d);
+  int n = topPiece(d);
   for (uint8_t more = 1; more; n++) {
     if (limited && noRead(n, ReadLimit)) { grow(later, t.x0, t.y0, t.x1, t.y1); return; }   // no time now
     more = cached(n)[4] & 15;

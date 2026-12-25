@@ -22,3 +22,4 @@ static const AWInstrument instruments[] = {
   { 128, 34, 0, 2, Noise, 0 },          // 17 soft drum
   { 128, 40, 0, 2, Kick, 0 },           // 18 heartbeat
 };
+#define instruments tables.instruments

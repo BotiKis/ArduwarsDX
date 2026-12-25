@@ -9,7 +9,6 @@
 // A block (512 bytes) takes about 1 ms. It lands in CHGfx's send buffer, which is free then, and the part
 // that is needed moves into a slot of the cache.
 #include <CHGame.h>
-#include <Fat.h>
 #include <SdSpi.h>
 #include <string.h>
 #ifdef CHSIM
@@ -66,7 +65,7 @@ static_assert(GFX_CHUNK_ROWS == 1, "build with tools/game.py: the RAM is counted
 constexpr uint16_t NoTag = 0xFFFF, DataTag = 0x8000;   // DataTag + n: 128 bytes of the data part. Else a piece number.
 constexpr uint8_t WindowSize = 128;
 
-fat::Run cardRuns[4];
+#include "CardFile.h"
 uint8_t cardRunCount;
 constexpr uint32_t NoBlock = 0xFFFFFFFF;
 uint32_t mapPieces;                     // the blocks between piece MapPieces and the first one of the map in play
@@ -85,8 +84,8 @@ static uint8_t *scratch() {
 static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) {
   if (n == scratchBlock) return (uint8_t *)gfx_chunkScratch();
   uint8_t *b = scratch();
-  while (!cardRunCount || !fat::read(cardRuns, cardRunCount, n, b)) {
-    cardRunCount = fat::open("AWDATA  BIN", cardRuns, 4, b);
+  while (!cardRunCount || !cardRead(n, cardRunCount, b)) {
+    cardRunCount = cardOpen(b);
     if (!cardRunCount) { cardError(); b = scratch(); }
   }
   COUNT(reads, 1);
@@ -94,6 +93,8 @@ static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) {
   scratchBlock = n;
   return b;
 }
+
+#include "Tables.h"
 
 // Slots from byte `from` of the pool on, all empty.
 static void clearCache(int from) {
@@ -108,7 +109,7 @@ static uint8_t *workArea() {
   for (int i = slotCount - 3; i < slotCount; i++) slotTag[i] = NoTag;
   return slots + (slotCount - 3) * SlotSize;
 }
-static int findSlot(uint16_t tag) {
+static int findSlot(int tag) {
   for (int i = 0; i < slotCount; i++) if (slotTag[i] == tag) return i;
   return -1;
 }

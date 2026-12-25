@@ -8,7 +8,6 @@
 // The songs lie on the card in pieces of 32 bytes (tools/songs.py makes them from Assets/Music/tunes.txt), 2 pieces are in RAM.
 // 0-127: wait n + 1 sixteenths. 128 | voice << 5 | instrument, then a note number (instrument 0: off, no note). It goes round for ever.
 enum : uint8_t { ThemeMenu, ThemeGame, ThemeScene1, ThemeBattle1, ThemeScene2, ThemeBattle2, ThemeScene3, ThemeBattle3, ThemeScene4, ThemeBattle4, ThemeWin, ThemeLose };
-struct AWInstrument { uint8_t width, volume, sustain, decay, kind, chord; };   // decay: volume lost per 8 ms. chord: two steps in half tones
 enum : uint8_t { Plain, Vibrato, Kick, Noise };
 #include "instruments.h"
 struct AWVoice { uint16_t phase, step; uint8_t volume, instrument, note, age; };
@@ -68,6 +67,7 @@ static const uint8_t effects[] = {
   59, 2, 0,                          // 28 thump
   74, 2, 78, 2, 81, 4, 0,            // 31 captured
 };
+#define effects tables.effects
 static void playSound(uint8_t s) {
   static const uint8_t at[] = { 0, 5, 10, 19, 28, 31 };
   music.effect = 0;

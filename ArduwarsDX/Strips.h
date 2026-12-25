@@ -8,7 +8,7 @@ static uint8_t accent() { return 14 + match.side; }
 // A picture 96 wide on the card, 10 rows a block. Color 13 is see-through, x is even. Inside the clip's rows.
 static __attribute__((noinline)) void stamp(int n, int x, int y, int h) {
   x >>= 1;
-  const int from = max(0, -x), to = min(StampWide, 64 - x);
+  const int from = max(0, clipX0 / 2 - x), to = min(StampWide, 64 - x);   // clipX0: the charge's rings end in the middle of the battle
   for (int j = max(0, clipY0 - y); j < h && y + j < clipY1; j++) {
     const uint8_t *row = cardBlock(BakeBlock + n + j / 10) + j % 10 * StampWide;
     uint8_t *p = (uint8_t *)gfx_fb + (y + j) * GFX_FB_STRIDE + x;
@@ -44,10 +44,9 @@ struct AWStrips {
     }
   }
 };
-// Who leads the side whose turn comes and what the band says, a place in TurnFilm: Mira PLAYER 1, Mira YOUR TURN, Branka PLAYER 2, then ENEMY TURN with
-// Branka, Vree, Nil and Noll, Orm, Sable and the machine of VS AI. In the story the one the mission is against.
-static int leader() {
+// The band of a turn in the story, a place in TurnFilm: Mira YOUR TURN, then ENEMY TURN with Branka, Vree, Nil and Noll, Orm or Sable, the one the mission
+// is against. The matches outside the story have their characters (Leads.h).
+static __attribute__((noinline)) int leader() {
   static const uint8_t foes[] = { 3, 3, 4, 3, 4, 4, 4, 4, 6, 5, 7, 5, 7, 6, 6 };
-  if (match.aiSide == NoAI) return match.side * 2;
-  return !match.side ? 1 : match.mission ? foes[match.mission - 1] : 8;
+  return match.side ? foes[match.mission - 1] : 1;
 }

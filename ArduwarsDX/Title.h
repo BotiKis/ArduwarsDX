@@ -76,28 +76,35 @@ static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 25
   }
 }
 
-// The map picker: a dial with all maps, 4 screens from one to the next. Up and down turn it, held it goes on. Left and right: the next category.
-static uint8_t pickMap(bool ai) {   // the map, 255 on A
+// The two dials, 4 screens from one place to the next. Up and down turn them, held they go on. The lines behind the name move: 24 rows of their own.
+// maps: all maps, left and right go to the next category. Else the characters. text: whose choice it is, taken: the other player's, passed over.
+// The map or the character (1 to 8), 255 on A.
+static uint8_t dial(bool maps, int text, int taken) {
   menuBegin(AWScene::Picker);
-  newColors(ai ? ColorsPicker : ColorsPickerBlue);
-  list.screen = 0;
-  int at = 0, to = 0, held = 0;   // the screen, the one to go to, pictures UP or DOWN is held
+  const int count = (maps ? PickCount : 8) * 4, top = maps ? 88 : 77;
+  int at = taken == 1 ? 4 : 0, to = at, held = 0, near = -1, drawn = -1;   // the screen, the one to go to, pictures UP or DOWN is held
+  if (maps) newColors(text ? ColorsPicker : ColorsPickerBlue);
   while (true) {
-    list.screen = DialStrip + at * 16;
-    menuRows(0, 88);
-    film(PickFilm + (at * 64 + tick()) * 3, 88, 24);   // the lines move
-    menuRows(112, HEIGHT);
+    sent();
+    const int next = (at + 2) / 4 % 8;
+    if (!maps && next != near) leadColors(8, near = next, 0);
+    list.screen = (maps ? DialStrip : LeadStrip) + at * 16;
+    if (at != drawn) { menuRows(0, top); menuRows(top + 24, HEIGHT); }   // else only the lines move
+    drawn = at;
+    film((maps ? PickFilm + at * 192 : CharLines + next * 192) + tick() * 3, top, 24);
+    if (!maps) stamp(CharSides + text * 2, 32, 2, 15);
     nextPicture();
     if (backed()) return 255;
-    uint32_t place = pickMaps + to / 4 * 3;
-    if (confirmed()) return cardPeek(place);
-    if (at != to) at = (at + (uint8_t(to - at + PickCount * 4) % (PickCount * 4) < PickCount * 2 ? 1 : PickCount * 4 - 1)) % (PickCount * 4);
-    uint8_t b = buttonsNow;
+    const uint32_t place = pickMaps + to / 4 * 3;
+    if (confirmed()) return maps ? cardPeek(place) : to / 4 + 1;
+    if (at != to) at = (at + ((to - at + count) % count < count / 2 ? 1 : count - 1)) % count;
+    const int b = buttonsNow;
     held = b & (UP_BUTTON | DOWN_BUTTON) ? held + 1 : 0;
     if (held == 1 || held > 15) {
       if (held > 15) held -= 5;
-      to = (to + (b & DOWN_BUTTON ? 4 : PickCount * 4 - 4)) % (PickCount * 4);
+      do to = (to + (b & DOWN_BUTTON ? 4 : count - 4)) % count; while (to / 4 + 1 == taken);
     }
+    if (!maps) continue;
     if (justPressed(LEFT_BUTTON)) at = to = cardPeek(place + 1) * 4;
     if (justPressed(RIGHT_BUTTON)) at = to = cardPeek(place + 2) * 4;
   }
@@ -116,7 +123,7 @@ static __attribute__((noinline)) void glide(int8_t &lean, int8_t target) {
   int8_t d = (target - lean) >> 3;
   lean += d ? d : (target > lean) - (target < lean);
 }
-static __attribute__((optimize("O2"))) void specks(uint16_t picture, uint8_t step) {
+static __attribute__((noinline)) void specks(uint16_t picture, uint8_t step) {
   const uint8_t *b = cardBlock(StripBlock + SpeckStrip + picture * 6 + step / 27), *shows = b + SpeckCount * 2 + step % 27 * ((SpeckCount + 7) / 8);
   for (uint8_t i = 0; i < SpeckCount; i++, b += 2) {
     if (!(shows[i >> 3] >> (i & 7) & 1)) continue;
@@ -221,6 +228,27 @@ static __attribute__((noinline)) void startScreen() {
   crowded = false;
 }
 
+// Who plays: both players pick, or the player and then the dice for the computer. Then NAME against NAME. false: A on the first dial.
+static bool chooseLeads(bool ai) {
+  leads = {};
+  do {
+    const int who = dial(false, ai * 2, 0);
+    if (who == 255) return false;
+    leads.who[0] = who;
+    leads.who[1] = ai ? (who + pictureCount % 7) % 8 + 1 : dial(false, 1, who);
+  } while (leads.who[1] == 255);
+  int t = 0;
+  do {
+    sent();
+    if (!t) leadColors(8, leads.who[0] - 1, leads.who[1] - 1);
+    for (int s = 0; s < 2; s++) film(VsFilm + (((leads.who[s] - 1) * 2 + s) * 84 + t) * 8, s * 64, 64);
+    if (t == 5 || t == 16) playSound(SoundThump);
+    if (++t == 84) t = 20;
+    nextPicture();
+  } while (!(confirmed() || backed()));
+  return true;
+}
+
 // The title screens. Returns the map picked, + VsAI against the computer, StoryMission + a mission, or Continue (the saved match).
 // back: from a story mission, straight to the continent.
 static uint8_t titleScreens(bool back) {
@@ -253,7 +281,8 @@ static uint8_t titleScreens(bool back) {
         if (m != Continue) return m;
         continue;
       }
-      uint8_t map = pickMap(chosen == TileAI);
+      uint8_t map;
+      do map = dial(true, chosen == TileAI, -1); while (map != 255 && !chooseLeads(chosen == TileAI));
       if (map != 255) return map | (chosen == TileAI ? VsAI : 0);
     }
   }

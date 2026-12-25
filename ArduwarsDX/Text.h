@@ -31,7 +31,7 @@ static __attribute__((noinline)) void printChar(char c) {
     if (s && (part = m >> (32 - s))) w[1] = (w[1] & ~part) | (v & part);
   }
 }
-static __attribute__((noinline)) void printCharAt(int x, int y, int c) { printX = x; printY = y; printChar(c); }
+static void printCharAt(int x, int y, int c) { printX = x; printY = y; printChar(c); }
 // A box with round corners: how much the first rows are cut on each side, 4 bits each.
 static __attribute__((noinline)) void cardRect(int x, int y, int w, int h, uint32_t cuts, uint8_t gray) {
   for (int j = 0; j < h; j++) {
@@ -50,7 +50,7 @@ static __attribute__((noinline)) void drawCard(int x, int y, int w, int h, int t
 }
 static __attribute__((noinline)) void drawCardOf(const AWCard &c) { drawCard(c.x, c.y, c.w, c.h, c.tip, c.point); }
 // A disc, row by row.
-static __attribute__((noinline)) void drawDisc(int cx, int cy, int r, uint8_t gray) {
+static void drawDisc(int cx, int cy, int r, uint8_t gray) {
   int x = 0;
   for (int j = -r; j <= r; j++) {
     const int room = r * r + r - j * j;

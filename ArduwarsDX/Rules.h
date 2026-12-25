@@ -4,7 +4,9 @@
 
 // Unit kinds: see Match.h. Move distance per kind, from the old game.
 // Planes fly: 1 more than the old game, and the ground under them costs nothing (flood). The AIRLIFT stays at 8, the move window's limit.
+static_assert(KindCount == Kinds, "Tables.h");
 const uint8_t unitMove[KindCount] = { 3, 2, 5,  6, 7, 4, 4, 3, 3, 4,  6, 8, 5, 8,  5, 6, 6, 6, 3 };
+#define unitMove tables.unitMove
 
 // Terrain kinds (tools/mapconv.py): 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill.
 // The move range adds 7: a shipyard, land for land units and water for ships.
@@ -20,7 +22,9 @@ static uint8_t terrainBits(uint8_t kind) { return classTerrain[moveClass(kind)];
 
 // Price per kind in hundreds, and sight in tiles, from Arduwars 1.1.
 const uint8_t unitPrice[KindCount] = { 10, 30, 60,  40, 50, 60, 120, 60, 60, 150,  90, 150, 220, 80,  120, 180, 100, 90, 30 };
+#define unitPrice tables.unitPrice
 const uint8_t unitSight[KindCount] = { 2, 1, 3,  4, 2, 2, 2, 2, 3, 3,  4, 5, 4, 3,  4, 5, 2, 3, 2 };
+#define unitSight tables.unitSight
 
 // Building i on the SD card: its tile and kind.
 uint8_t bldC, bldR, bldKind;
@@ -62,6 +66,7 @@ const uint8_t unitStats[KindCount][3] = {
   {6,1,0}, {9,1,1}, {11,1,1}, {0,0,2},
   {8,1,2}, {9,3,3}, {0,0,2}, {6,1,1}, {2,1,6},
 };
+#define unitStats tables.unitStats
 static __attribute__((noinline)) uint8_t unitStat(uint8_t kind, uint8_t i) { return unitStats[kind][i]; }
 static uint8_t unitReach(uint8_t kind) { return unitStat(kind, 1); }
 
@@ -81,6 +86,7 @@ const uint8_t attackTable[KindCount][4] = {
   HITS(0b000000000011111111000000UL), HITS(0b111111111111111111100000UL),
   HITS(0UL), HITS(0b000000000000001111000000UL), HITS(0b111111111100001111100000UL),
 };
+#define attackTable tables.attackTable
 
 constexpr uint8_t FullHealth = 10;
 constexpr uint8_t FortifyBonus = 2;   // extra defense behind sandbags, the same as a hill
@@ -99,14 +105,21 @@ static uint8_t coverAt(uint8_t c, uint8_t r) {
 
 // The planned damage of `a` on `d`: attack scaled by health (rounded up), less 10% per point of defense,
 // cover and Fortify (to the nearest), at least 1. 0 when `a` can not hit `d`. Planes get no cover.
-static uint8_t damage(const AWUnit &a, const AWUnit &d) {
+// The skill of the side whose turn it is counts for its attacks, not for the hit back (back): Mira hits as if at full health, Orm leaves
+// 1 of the cover and hits 1 harder, Branka hits 2 harder on 8 or more health. The other side's Pip takes 1 off, never below 1.
+static uint8_t damage(const AWUnit &a, const AWUnit &d, bool back = false) {
   int ak = a.kind(), dk = d.kind();
   if (!(attackTable[ak][dk >> 3] >> (~dk & 7) & 1)) return 0;
-  uint8_t num = unitStat(ak, 0) * a.health + (FullHealth - 1), hit = num / FullHealth;
-  int block = unitStat(dk, 2) + (d.fortified ? FortifyBonus : 0);
-  if (dk < FirstPlane || dk >= FirstShip) block += coverAt(d.c, d.r);
-  uint8_t cut = uint8_t(hit * block + 5) / 10;
-  return hit > cut ? hit - cut : 1;
+  const int skill = back ? 0 : skillOn(match.side);
+  int num = unitStat(ak, 0) * (skill == Mira ? FullHealth : a.health) + (FullHealth - 1), hit = num / FullHealth;
+  int cover = d.fortified ? FortifyBonus : 0;
+  if (dk < FirstPlane || dk >= FirstShip) cover += coverAt(d.c, d.r);
+  if (skill == Orm && cover > 1) cover = 1;
+  hit = max(hit - (hit * (unitStat(dk, 2) + cover) + 5) / 10, 1);
+  if (skill == Orm) hit++;
+  if (skill == Branka && d.health > 7) hit += 2;
+  if (!back && hit > 1 && skillOn(match.side ^ 1) == Pip) hit--;
+  return hit;
 }
 
 // A real hit: 1 less (1 in 4), as planned (2 in 4) or 1 more (1 in 4), never below 1.
@@ -161,7 +174,7 @@ uint8_t pathDir[MaxPath], pathLength;
 static bool inRange(uint8_t c, uint8_t r) {
   unsigned wc = c - rangeC, wr = r - rangeR;
   if (wc >= RangeSize || wr >= RangeSize) return false;
-  uint16_t i = wr * RangeSize + wc;
+  int i = wr * RangeSize + wc;
   return bitAt(rangeBits, i);
 }
 
@@ -244,13 +257,13 @@ static __attribute__((noinline)) void fillWindow() {
 // Tiles are taken in order of most moves left, so each tile spreads once. A tile with m moves left is at most
 // moves - m steps away: only that box is searched. Own units can be passed, the other side's units block.
 // Keeps the reached tiles in rangeBits and the step into each in rangeFrom.
-static void flood(uint8_t moves, uint8_t kind) {
+static void flood(int moves, int kind) {
   uint8_t *ground = groundAt(), *left = leftAt();
   memset(rangeBits, 0, sizeof(rangeBits));
   setBit(rangeBits, RangeTiles / 2);   // the center
   left[Center] = moves;
   uint8_t allowed = terrainBits(kind), flies = isPlane(kind);
-  for (uint8_t m = moves; m > 0; m--) {
+  for (int m = moves; m > 0; m--) {
     int k = moves - m;
     if (k > RangeHalf) k = RangeHalf;
     int lo = RangeHalf - k, hi = RangeHalf + k;
@@ -283,6 +296,7 @@ static void floodRange() {
   rangeR = int8_t(u.r) - RangeHalf;
   fillWindow();
   int moves = unitMove[u.kind()] + 1;
+  if (skillOn(match.side ^ 1) == Pip) moves = moves / 2 + 1;   // JAMMED: half as far, rounded up
   if (groundAt()[Center] == 5 && !isPlane(u.kind())) moves++;   // starting on a road gives one more, not to a plane
   if (unloading) { moves = 2; groundAt()[Center] = 0; }   // out of a carrier: one step onto any tile it can stand on
   // Own units inside the range stay inside the outline, but the unit can not stop on them (canStop).
@@ -509,20 +523,21 @@ static void labCheck() {
   }
 }
 
-static void fogReady() { fogDone = fogChanged; fogChanged = false; }   // a piece of fog work is through
+static __attribute__((noinline)) void fogReady() { fogDone = fogChanged; fogChanged = false; }   // a piece of fog work is through
 
 static bool seenBy(uint8_t side, int c, int r) {
   int me = side + 1;
-  if (fullView & me) return true;
+  const bool blind = side == match.side && skillOn(side ^ 1) == Sable;   // GRAY FOG: 1 tile far
+  if (fullView & me && !blind) return true;
   for (int i = 0; i < match.unitCount[side]; i++) {
     AWUnit &u = unitOf(side, i);
     uint8_t d = dist(u.c, u.r, c, r);
-    if (d <= sightOf(u) && (!d || lineOfSight(u.c, u.r, c, r, side))) return true;
+    if (d <= (blind ? 1 : sightOf(u)) && (!d || lineOfSight(u.c, u.r, c, r, side))) return true;
   }
   for (uint8_t i = 0; i < buildingCount; i++) {
     if (ownerOf(i) != me) continue;
     readBuilding(i);
-    if (dist(bldC, bldR, c, r) <= 2) return true;
+    if (dist(bldC, bldR, c, r) <= 2 - blind) return true;
   }
   return false;
 }
@@ -576,7 +591,7 @@ static void fogStep(int tiles) {
 
 // Once per picture on the free map, after it was drawn: less while the camera moves, none when the card had much to do.
 static void fogWork() {
-  uint8_t tiles = !(buttonsNow & (LEFT_BUTTON | RIGHT_BUTTON | UP_BUTTON | DOWN_BUTTON)) ? 2 * FogPerLayer : pictureReads > 4 ? 0 : 2;
+  int tiles = !(buttonsNow & (LEFT_BUTTON | RIGHT_BUTTON | UP_BUTTON | DOWN_BUTTON)) ? 2 * FogPerLayer : pictureReads > 4 ? 0 : 2;
   if (fogSweeping) fogSweep(tiles);
   else fogStep(tiles);
 }

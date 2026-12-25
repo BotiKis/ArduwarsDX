@@ -13,13 +13,13 @@
 #   V: blocks 4 wide, 256 high. H: 256 wide, 4 high (the new edge of a pan). S: 32 x 32 (any rectangle).
 #   U: one block per tile, the 24 x 40 pixels a unit on it can cover. C: two blocks per tile, the 48 x 24 of the cursor.
 # - the songs (block MusicBlock on), made by songs.py from Assets/Music/tunes.txt, 16 pieces of 32 bytes a block.
-import multiprocessing, os, sys
+import multiprocessing, os, re, struct, sys
 from PIL import Image, ImageOps
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens, boxfont, continentwater, menupics
+import story, songs, screens, boxfont, continentwater, menupics, charpics
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -272,6 +272,7 @@ def main(names):
     const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
     strip += screens.strips(len(strip) // 512, const, color, ART)
     menu, menuData = menupics.load(); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
+    chars, charData = charpics.load(); charAt = len(strip) // 512; strip += charData
     for name, n in menu['strips'].items(): const(name, menuAt + n)
     for name, n in menu['numbers'].items(): const(name, n)
     pieceBlocks = (len(lines) + 1) // 2
@@ -322,11 +323,21 @@ def main(names):
     strip += bytes(-len(strip) % 512)
     assert len(data) < 65536
     data += bytes(-len(data) % 512)
+    tables = b''.join(struct.pack('<H5bx', a, n, *box(lines[a:a + n])) for a, n in table[32:])   # Tables.h: AWTables, in its order
+    tables += b''.join(v.to_bytes(2, 'little') for t in chars['tints'] for v in t) + numberTable('fogSpots', 'h')
+    tables += b''.join(struct.pack('4b', *box(lines[a:a + n])) for a, n in table[:32])
+    for name in 'instruments attackTable unitStats effects unitMove unitPrice unitSight shotOf shopOrder'.split(): tables += numberTable(name)
+    const('TablesBlock', len(data) // 512); const('TablesSize', len(tables))
+    data += tables.ljust(1024, b'\0'); assert len(tables) <= 1024
     const('RouteData', len(data))
     data += routeData + bytes(-len(routeData) % 512)
     const('PieceBlock', len(data) // 512)
     const('StripBlock', len(data) // 512 + pieceBlocks)
     const('NewColors', (len(data) // 512 + pieceBlocks + menuAt) * 512); const('BakeBlock', len(data) // 512 + pieceBlocks + menuAt + menu['bake'])   # the menus' colors and pictures
+    const('ColorsChar', (charAt - menuAt) * 16)   # for newColors: the 8 leaders on the dark map, the picker and VS screen, the dark battle
+    for name, n in chars['at'].items(): const(name, charAt - menuAt - menu['bake'] + n)   # from BakeBlock on, as the menus' pictures
+    const('LeadStrip', charAt + chars['at']['CharScreen'])   # the picker's screens, from StripBlock on
+    head.append('const uint16_t charTints[8][2] = { ' + ', '.join(f'{{ {a}, {b} }}' for a, b in chars['tints']) + ' };   // each character\'s dark and light color')
     const('MusicBlock', len(data) // 512 + pieceBlocks + len(strip) // 512)
     head.append('struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them')
     pic = lambda rows: ', '.join(f'{{ {a}, {n}, {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in rows)
@@ -341,6 +352,21 @@ def main(names):
     old = [k for k in now if now[k] != menu['from'].get(k)] + [l for l in (goals[m][1] for m in pick) if l and l not in menu['texts']]
     if old: print('THE MENU PICTURES ARE OLD, run spikes/boxes/newcard.py of the workspace, then this again. Changed:', *old)
     print(f'card file: {len(out)} bytes: data {len(data)}, {len(lines)} pieces (biggest {max(map(len, lines))}), strips {len(strip)}')
+
+def numberTable(name, code='B'):   # the table `name` of the game's headers as bytes. In its braces: numbers, names of enums and constants, HITS (Rules.h)
+    src = re.sub(r'//.*', '', ''.join(open(os.path.join(GAME, f)).read() for f in sorted(os.listdir(GAME)) if f.endswith('.h') and f != 'card.h'))
+    names = {}
+    for body in re.findall(r'enum : uint8_t \{(.*?)\}', src, re.S):
+        n = -1
+        for item in filter(None, map(str.strip, body.split(','))):
+            key, _, value = item.partition('='); n = int(value, 0) if value else n + 1; names[key.strip()] = n
+    names.update((k, int(v)) for k, v in re.findall(r'\b(\w+) = (\d+)[,;]', ' '.join(re.findall(r'constexpr uint8_t [^;{]*;', src))))
+    reach = lambda a, b: 0xFFFFFF >> a & ~(0xFFFFFF >> b)
+    names['HITS'] = lambda m: [m >> 16, m >> 8 & 255, m & 255, sum(bit for bit, a, b in ((1, 8, names['FirstPlane']), (2, names['FirstPlane'], names['FirstShip']), (4, names['FirstShip'], names['KindCount']), (8, 0, 8)) if m & reach(a, b))]
+    body = re.search(rf'const \w+ {name}\[[^=]*= (\{{.*?\}});', src, re.S)[1]
+    flat = lambda v: [x for y in v for x in flat(y)] if isinstance(v, list) else [v]
+    values = flat(eval(re.sub(r'(?<=\d)UL\b', '', body).replace('{', '[').replace('}', ']'), names))
+    return struct.pack(f'<{len(values)}{code}', *values)
 
 def test():
     rows = [[(x // 9 + y // 12) % 16 if (x * 7 + y * 3) % 5 else None for x in range(60)] for y in range(50)]

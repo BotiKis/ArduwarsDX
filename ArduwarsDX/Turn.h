@@ -159,13 +159,13 @@ enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, ORet
 extern const AWText orders[];
 // A list of strips to pick from. The options are the texts of `list` whose bit is set in `shown`, `number` goes in front of the first one.
 // B picks: returns the text's place in the list. A: -1. title 0: none.
-static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0) {
+static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0, int skill = 0) {   // skill: the picture for a text 0
   AWStrips s = {};
   uint8_t at[8];
   if (title) s.title = textPlace(title);
   for (int i = 0; i < 8; i++) if (shown >> i & 1) {
     at[s.count] = i;
-    s.add(label(list[i]) + (number && !i ? number * LabelSize : 0));   // N LEFT: a picture for each number
+    s.add(!list[i] ? skill : label(list[i]) + (number && !i ? number * LabelSize : 0));   // N LEFT: a picture for each number
   }
   s.x = scene == AWScene::Story && !title ? StoryX : 57;
   const int y = (scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
@@ -194,9 +194,12 @@ extern const AWText orders[] = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture
 
 // One line on a band across the screen, B or A closes it. unit: with the selected unit on it, away from where it stands. A map's goal has nobody.
 static void loadColors(uint32_t at);
-static void newColors(uint8_t n);
+static void newColors(int n);
+static void armyColors(bool light);
+static void leadBand(int who, int say);
 static void band(AWCard card, int film0, int in, int top, int unit) {   // in: the pictures before the 64 that go round. top: a stamp over each (2 blocks)
   int at = 0;
+  wiping = top;   // its colors are not those of the top bar
   openCard(unit >= 0);
   do {
     drawScene();
@@ -209,6 +212,7 @@ static void band(AWCard card, int film0, int in, int top, int unit) {   // in: t
     if (fogSweeping) fogSweep(FogPerBox);   // YOUR TURN on the map: the fog is worked out under the band
   } while (nextPicture(), !(confirmed() || backed()));
   if (top) { sent(); loadColors(palettes + uint8_t(scene) * 32); }
+  wiping = false;
   closeCard(card);
 }
 static void dialog(AWText text, bool unit = false) {
@@ -217,12 +221,16 @@ static void dialog(AWText text, bool unit = false) {
 }
 // A turn begins: the leader slides in, larger than the band. Around it only the map's dark colors show, so the leader brings the others along.
 static void turnBand() {
+  if (const int who = leads.who[match.side]) {
+    leadBand(who, match.side * 2 + (match.aiSide != NoAI));
+    const int foe = skillOn(match.side ^ 1);   // two players: what the other one's skill does to this turn
+    if (match.aiSide == NoAI && (1 << Pip | 1 << Twins | 1 << Sable) >> foe & 1) leadBand(foe, 4);
+    return;
+  }
   static const uint8_t face[] = { 0, 0, 1, 1, 2, 3, 4, 5, 6 };
   gfx_wait();
-  wiping = true;
   newColors(ColorsFace + face[leader()]);
   band({ 1, 30, WIDTH - 2, 66, 0, 0 }, TurnFilm + leader() * 76 * 9, 12, 2, -1);
-  wiping = false;
 }
 
 // The wipe: black bars close in from the top and the bottom, about 6 rows each per picture (12 pictures, 0.24 s).
@@ -255,9 +263,10 @@ static void wipe(bool in) {
 static void loadColors(uint32_t at) {
   cardSeek(at);
   cardBytes((uint8_t *)gfx_pal, 32);
-  gfx_setPalette(gfx_pal, 16);
+  if (scene <= AWScene::Black) armyColors(true);
+  else gfx_setPalette(gfx_pal, 16);
 }
-static void newColors(uint8_t n) { memcpy(gfx_pal, cardBlock(NewColors / 512 + n / 16) + n % 16 * 32, 32); gfx_setPalette(gfx_pal, 16); }
+static void newColors(int n) { memcpy(gfx_pal, cardBlock(NewColors / 512 + n / 16) + n % 16 * 32, 32); gfx_setPalette(gfx_pal, 16); }
 static __attribute__((noinline)) void enter(AWScene s) {
   if (s == scene) return;
   if (scene != AWScene::Black) wipe(false);
@@ -318,7 +327,7 @@ static __attribute__((noinline)) uint8_t missionByte(int m, int field) { return 
 static AWText missionText(uint8_t m, uint8_t field) { return TX(storyText) + missionByte(m, field) + (missionByte(m, field + 1) << 8); }
 
 // Who a side is: YOU and ENEMY against the AI, else p1 or p2.
-static __attribute__((noinline)) AWText sideName(uint8_t side, AWText p1, AWText p2) {
+static AWText sideName(uint8_t side, AWText p1, AWText p2) {
   if (match.aiSide == NoAI) return side ? p2 : p1;
   return side == match.aiSide ? TX(LOCA_enemy) : TX(LOCA_you);
 }
@@ -375,14 +384,15 @@ static __attribute__((noinline)) void heal(AWUnit &u, int hp) {
 // At the start of a turn, from Arduwars 1.1: a capture with nobody on the building starts over,
 // each own city pays 2000, a unit on an own building of its kind heals 2 (planes at airports, ships at
 // shipyards, land units at the others), each own Assist heals the own units next to it by 1.
-static __attribute__((noinline)) void upkeep() {
-  int side = match.side, me = side + 1;
+static __attribute__((noinline)) void earn(int side, int n) { n += match.money[side]; match.money[side] = min(n, 999); }
+static void upkeep() {
+  int side = match.side, me = side + 1, pay = 0;
   for (int i = 0; i < buildingCount; i++) {
     readBuilding(i);
     AWBuilding &b = match.buildings[i];
     if (!unitOn(bldC, bldR)) b.capture = fullCapture(bldKind);
     if (b.owner != me) continue;
-    if (bldKind == 1) { uint16_t &m = match.money[side]; m += 20; if (m > 999) m = 999; }
+    if (bldKind == 1) pay += 20;
     uint8_t u = unitAt(side, bldC, bldR);
     if (u == 255) continue;
     AWUnit &on = unitOf(side, u);
@@ -390,6 +400,12 @@ static __attribute__((noinline)) void upkeep() {
     uint8_t port = kind < FirstShip ? 3 : 4;   // planes heal at airports, ships at shipyards
     if (kind < FirstPlane || kind == Bulwark ? bldKind != 3 && bldKind != 4 : bldKind == port) heal(on, 2);
   }
+  if (skillOn(side ^ 1) == Twins) {   // FUNNEL FUNDS: half of it, 8000 at most
+    const int part = min(pay / 2, 80);
+    pay -= part;
+    earn(side ^ 1, part);
+  }
+  earn(side, pay);
   for (int a = 0; a < match.unitCount[side]; a++) {
     AWUnit &as = unitOf(side, a);
     if (as.kind() != Assist) continue;
@@ -398,6 +414,8 @@ static __attribute__((noinline)) void upkeep() {
       if (distance(as, *o) == 1) heal(*o, 1);
   }
 }
+
+#include "Leads.h"
 
 // The map's reinforcements whose day has come arrive as the day starts (after the map's tiles, tools/mapconv.py:
 // a count, then per unit its day, its side and the AWUnit). A taken tile or a full army: that one stays away.
@@ -418,7 +436,7 @@ static void reinforce() {
 
 static void drawCells(int x, int y, uint8_t w, uint8_t h, uint16_t first, uint8_t how);
 // PRESS B, blinking, white on a black strip: one picture made of LOCA_pressB, its letters would be 5 reads.
-static __attribute__((noinline)) void pressB(uint8_t y) { if (pictureCount & 32) drawCells(44, y - 1, 40, 9, PressPieces, 0); }
+static void pressB(uint8_t y) { if (pictureCount & 32) drawCells(44, y - 1, 40, 9, PressPieces, 0); }
 
 // Mission 15, SHORT CIRCUIT: every 4th day as player 1's turn starts, Pip hacks Orm on screens of its own (hack in tools/screens.py).
 // A line runs over the signal, 32 columns, there and back. B stops it: on the middle 2 columns of the peak every Orm unit loses
@@ -496,6 +514,8 @@ static void startTurn() {
   if (hotSeat) shown = side;
   aiTurn = side == ai;
   viewer = shown;
+  leads.on &= ~(1 << side);   // the own skill of the last turn is over
+  leads.tried = 0;
   saveMatch();   // the match as the turn starts
   upkeep();
   labCheck();
@@ -545,7 +565,7 @@ static void endTurn() {
 
 static __attribute__((noinline)) void centerOnUnit(AWUnit &u) { centerOn(u.c, u.r); }
 static void refogUnit(AWUnit &u) { refog(u.c, u.r); }
-static void dropSelection() {
+static __attribute__((noinline)) void dropSelection() {
   turn = AWTurn::Free;
   rangeOn = arrowOn = false;
   cursorShown = true;
@@ -661,7 +681,7 @@ static void fight(uint8_t t) {
   setFighter(1, enemy, d);
   uint8_t hit = rollDamage(damage(a, d));
   hurt(d, hit);
-  if (d.health && distance(a, d) == 1 && unitReach(a.kind()) == 1 && unitReach(d.kind()) == 1 && (hit = damage(d, a)))
+  if (d.health && distance(a, d) == 1 && unitReach(a.kind()) == 1 && unitReach(d.kind()) == 1 && (hit = damage(d, a, true)))
     hurt(a, rollDamage(hit));
   battle(a.health, d.health);
   if (!d.health) destroyUnit(enemy, t);
@@ -728,8 +748,9 @@ static void capture(uint8_t b) {
   walking = false;
   mapChanged = true;
   AWBuilding &bd = match.buildings[b];
-  if (u.health < bd.capture) { bd.capture -= u.health; return; }
   readBuilding(b);
+  const int points = u.health << (bldKind && skillOn(selSide) == Vree);   // FORECLOSURE: twice as many, not on an HQ
+  if (points < bd.capture) { bd.capture -= points; return; }
   bd.owner = selSide + 1;
   bd.capture = fullCapture(bldKind);
   if ((!bldKind && (selSide || match.goal[0] != GoalEscort)) || onGoal(GoalTake)) { winner = selSide + 1; return; }
@@ -838,9 +859,10 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
 // Per shop (workshop, airport, shipyard): where its list starts in shopOrder (and the end). shopOrder: the unit kinds in the order the shops list them.
 const uint8_t shopFirstOf[4] = { 0, 11, 15, 19 };
 const uint8_t shopOrder[KindCount] = { 0, 1, Bulwark, 2, 3, 4, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
-static uint8_t shopFirst(uint8_t kind) { return shopFirstOf[kind - 2]; }
-static uint8_t shopCount(uint8_t kind) { return shopFirstOf[kind - 1] - shopFirst(kind); }
-static uint8_t shopUnit(uint8_t kind, uint8_t i) { return shopOrder[shopFirst(kind) + i]; }
+#define shopOrder tables.shopOrder
+static uint8_t shopFirst(int kind) { return shopFirstOf[kind - 2]; }
+static __attribute__((noinline)) int shopCount(int kind) { return shopFirstOf[kind - 1] - shopFirst(kind); }
+static __attribute__((noinline)) uint8_t shopUnit(int kind, int i) { return shopOrder[shopFirst(kind) + i]; }
 // A bought unit of kind k on tile (c, r): it waits until the next turn.
 static void addUnit(uint8_t side, uint8_t k, uint8_t c, uint8_t r) {
   uint8_t price = unitPrice[k];
@@ -885,7 +907,7 @@ static void shop(uint8_t kind) {
   int count = shopCount(kind), step = 255, turn = 0, ask = 0;
   int names = 0;   // so many of the names next to the wheel still need a clean map, one in a picture
   bool dirtyDial = false, asked = false;   // to draw
-  int8_t chosen = 0;
+  int chosen = 0;
   drawAll = true;
   openCard(false);
   while (true) {
@@ -948,9 +970,9 @@ static void shop(uint8_t kind) {
 // The match in one flash page (at most 244 bytes): all of AWMatch, but the units packed in 3 bytes each (unpack in Match.h).
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
 constexpr uint32_t SaveMagic = save::magic("AWDX");
-constexpr uint8_t SaveVersion = 2;
+constexpr uint8_t SaveVersion = 3;
 constexpr uint16_t SaveHead = offsetof(AWMatch, units), SaveTail = sizeof(AWMatch) - offsetof(AWMatch, cargo);
-constexpr uint16_t SaveSize = SaveHead + SaveTail + 2 * MaxUnits * 3 + 2;   // the won missions last
+constexpr uint16_t SaveSize = SaveHead + SaveTail + 2 * MaxUnits * 3 + 2 + sizeof(AWLeads);   // the won missions, then the characters
 static_assert(SaveSize <= save::MAX_DATA, "the match must fit a save page");
 static void saveMatch() {
   if (!save::available()) return;
@@ -966,7 +988,8 @@ static void saveMatch() {
     *p++ = u->type | u->health << 5;
   }
   *p++ = storyWon;
-  *p = storyWon >> 8;
+  *p++ = storyWon >> 8;
+  memcpy(p, &leads, sizeof leads);
   save::write(SaveMagic, SaveVersion, SaveSize);
 }
 static bool loadMatch() {
@@ -979,12 +1002,13 @@ static bool loadMatch() {
   AWUnit *u = match.units[0];
   for (int i = 2 * MaxUnits; i; i--, p += 3) unpack(*u++, p[0], p[1], p[2] & 31, p[2] >> 5 | (p[1] & 0x20) >> 2);
   storyWon = p[0] | p[1] << 8;
+  memcpy(&leads, p + 2, sizeof leads);
   return true;
 }
 
 // A new match: money, start units and building owners from the map (loadMap). map: the map, + VsAI against the computer,
 // StoryMission + a mission (against the computer, with its goal), or Continue (the saved match is in `match`).
-static void startMatch(uint8_t map) {
+static void startMatch(int map) {
   bool saved = map == Continue, vsAI = !saved && map & VsAI;
   int mission = 0;
   if (saved) map = match.map;
@@ -994,6 +1018,7 @@ static void startMatch(uint8_t map) {
   match.aiSide = NoAI;
   if (mission || vsAI) match.aiSide = 1;
   match.mission = mission;
+  if (mission) leads = {};
   loadMap(map);
   match.day = 1;
   if (mission--) for (int i = 0; i < 3; i++) match.goal[i] = missionByte(mission, MisGoal + i);
@@ -1011,11 +1036,13 @@ static void startMatch(uint8_t map) {
 
 // End Turn box: "N LEFT" (only while units can still act), END TURN, BACK, GIVE UP (asks GIVE UP BATTLE?, in story GIVE UP MISSION?). A works as BACK.
 static void endTurnMenu() {
-  static const AWText options[] = { TX(LOCA_unitsLeft), TX(LOCA_endTurn), TX(LOCA_back), TX(LOCA_giveUp) };
+  static const AWText options[] = { TX(LOCA_unitsLeft), 0, TX(LOCA_endTurn), TX(LOCA_back), TX(LOCA_giveUp) };
   uint8_t ready = readyUnits(match.side);
-  int8_t chosen = showBox(0, options, ready ? 15 : 14, ready);   // BACK (2) and A (-1) close it
-  if (chosen == 1) endTurn();
-  if (chosen == 3 && showBox(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle), noYes, 3) == 1) winner = Quit;
+  const int side = match.side;
+  int8_t chosen = showBox(0, options, 28 | (leads.charge[side] == FullCharge) << 1 | !!ready, ready, SkillLabel + side * LabelSize);   // BACK (3) and A (-1) close it
+  if (chosen == 1) useSkill();
+  if (chosen == 2) endTurn();
+  if (chosen == 4 && showBox(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle), noYes, 3) == 1) winner = Quit;
   if (chosen == 0) {   // N LEFT shows only while a unit can still act: the first of them
     AWUnit *o = &unitOf(match.side, 0);
     while (o->moved) o++;

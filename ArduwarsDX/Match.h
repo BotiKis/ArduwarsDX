@@ -89,6 +89,13 @@ struct AWMatch {
 constexpr uint16_t SoundOff = 0x8000;   // the top bit of storyWon, no mission uses it: the sound is off
 
 AWMatch match;
+// The characters of a match outside the story: who leads each side (0 none), the charge of the skill (full at 6), whose skill is on (a bit each,
+// from its use until that side's next turn) and if the side whose turn it is has had its attack that can charge. In the save behind the match.
+enum : uint8_t { NoLead, Mira, Pip, Branka, Vree, Twins, Orm, Sable, Tomas };
+constexpr uint8_t FullCharge = 6;
+struct AWLeads { uint8_t who[2], charge[2], on, tried; };
+AWLeads leads;
+static __attribute__((noinline)) int skillOn(int side) { return leads.on >> side & 1 ? leads.who[side] : 0; }
 uint16_t storyWon;   // story mode: the won missions (up to 16), a bit each, in their own save block (progress, ArduwarsFX.ino)
 
 // A story mission's record on the card (storyMissions, tools/story.py).

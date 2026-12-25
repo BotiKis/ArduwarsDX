@@ -27,8 +27,10 @@ void setup() {
   chipBegin();
 #endif
   scene = AWScene::Black;   // enter() brings the colors
+  loadTables();
 #ifdef CHSIM
   chgame.setFrameRate(PicturesPerSecond);
+  checkTables();
 #endif
   soundBegin();
   cursorShown = true;

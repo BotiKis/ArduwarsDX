@@ -54,6 +54,7 @@ static void storyLetters(uint8_t top, uint8_t from, uint8_t to) {
 }
 // The fog over the last missions: 6 clouds drift 0 to 3 pixels to the right and back, each its own beat. The time stands still while the camera moves.
 const int16_t fogSpots[] = { 520, 82, 568, 84, 612, 84, 487, 42, 535, 42, 583, 42 };   // x, y
+#define fogSpots tables.fogSpots
 uint8_t fogTime;
 static int fogDrift(uint8_t i) { uint8_t t = uint8_t(fogTime + i * 85) >> 5; return t & 4 ? 7 - t : t; }
 constexpr uint8_t CardTop = 48, SceneTop = 81, NameTop = 99, FaceTop = SceneTop - 80;
@@ -106,7 +107,7 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
 static __attribute__((noinline)) void redrawMark(uint8_t m) { int x = spotX(m), y = spotY(m); storyRedraw(x - 24, y - 25, x + 25, y + 12); }
 
 // The marks that change in this picture: of a flag only the cloth, of an open mission the blinking ring.
-static __attribute__((noinline)) void stepMarks() {
+static void stepMarks() {
   for (uint8_t m = 0, n = cardPeek(storyMissions); m < n; m++) {
     if (!isShown(m) || markBeat(m) % (isWon(m) ? FlagStep : 16)) continue;
     int x = spotX(m), y = spotY(m);

@@ -21,7 +21,7 @@ static void glideCam(int toX, int toY) {
     if (camX == x && camY == y) return;   // as far as the camera goes
   }
 }
-static uint8_t aimFirst() {
+static __attribute__((noinline)) uint8_t aimFirst() {
   AWUnit &u = selected();
   int8_t foes[MaxUnits];
   int count = 0, chosen = 0;

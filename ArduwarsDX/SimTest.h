@@ -8,6 +8,11 @@
 //   W n        the won missions, a bit each (on the start box)
 //   E          ends the turn
 //   V n        player n wins
+//   U side k   the kind of a side's first unit
+//   O side w c a side's character (1 to 8) and its charge
+//   I c r      the first unit of the side whose turn it is goes to tile c, r, the camera too
+//   J LABEL    prints what the skills change (hit, reach, sight)
+//   D n        the dice start at n
 //   Y LABEL    prints the state of the match: money, units, buildings
 //   Z          sends the last picture's 20 ms of sound: 320 bytes, 16,000 a second (the play window)
 //   R          the next picture is drawn from scratch
@@ -67,7 +72,7 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
 #ifdef CHSIM
   if (cmd == 'Y') {   // Y LABEL  prints the state of the match
     if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) {
-      fprintf(f, "%s: day %d side %d winner %d turn %d cursor %d,%d money %d %d\n", args, match.day, match.side, winner, (int)turn, cursorC, cursorR, match.money[0], match.money[1]);
+      fprintf(f, "%s: day %d side %d winner %d turn %d cursor %d,%d money %d %d leads %d:%d %d:%d on %d\n", args, match.day, match.side, winner, (int)turn, cursorC, cursorR, match.money[0], match.money[1], leads.who[0], leads.charge[0], leads.who[1], leads.charge[1], leads.on);
       for (int s = 0; s < 2; s++) { fprintf(f, "  units %d:", s + 1); for (int i = 0; i < match.unitCount[s]; i++) { AWUnit &u = match.units[s][i]; fprintf(f, " k%d@%d,%d h%d%s", u.kind(), u.c, u.r, u.health, u.moved ? "*" : ""); } fputc('\n', f); }
       fprintf(f, "  buildings:"); for (int i = 0; i < buildingCount; i++) { readBuilding(i); fprintf(f, " %d:k%d@%d,%d o%d c%d", i, bldKind, bldC, bldR, match.buildings[i].owner, match.buildings[i].capture); } fputc('\n', f);
       fclose(f);
@@ -79,6 +84,21 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
   if (cmd == 'Z') { sim_out(heard, sizeof heard); return true; }
   if (cmd == 'X') return powerOff = true;
   if (cmd == 'E') return turnOver = true;
+  if (cmd == 'I') { AWUnit &u = match.units[match.side][0]; u.c = number(args); u.r = number(args); setHigh(u); centerOnUnit(u); updateMapView(); return mapChanged = true; }
+  if (cmd == 'D') { randomState = number(args); return true; }
+  if (cmd == 'U') { int s = number(args) & 1; match.units[s][0].type = number(args); return mapChanged = true; }
+  if (cmd == 'J') {   // what the skills change, for the first unit of each side: the hit, the hit back, the tiles it reaches, the tiles its side sees
+    if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) {
+      const int s = match.side, was = selUnit, side = selSide; int reach = 0, sees = 0;
+      selSide = s; selUnit = 0; floodRange(); rangeOn = false;
+      for (int i = 0; i < RangeTiles; i++) reach += bitAt(rangeBits, i);
+      for (int c = 0; c < mapW; c++) for (int r = 0; r < mapH; r++) sees += seenBy(s, c, r);
+      fprintf(f, "J %s: hit %d back %d reach %d sees %d\n", args, damage(match.units[s][0], match.units[s ^ 1][0]), damage(match.units[s ^ 1][0], match.units[s][0], true), reach, sees);
+      selSide = side; selUnit = was; fclose(f);
+    }
+    return true;
+  }
+  if (cmd == 'O') { int s = number(args) & 1; leads.who[s] = number(args); leads.charge[s] = number(args); return true; }
   if (cmd == 'V') { winner = number(args); return true; }
   if (cmd == 'W') { storyWon = number(args); return true; }
 #endif
@@ -139,6 +159,9 @@ static void measure() {
     a.type = k % KindCount;
     d.type = (k * 7 + 3) % KindCount;
     a.health = d.health = FullHealth;
+#ifdef AWSHOT   // each one with the charge of the skill
+    leads = { { Mira, Branka }, { AWSHOT, 0 }, 0, 0 };
+#endif
     setFighter(0, 0, a);
     setFighter(1, 1, d);
     battle(FullHealth - 4, k & 1 ? 0 : 3);
@@ -174,4 +197,37 @@ static void measure() {
   }
 }
 #endif
+#endif
+
+#ifdef CHSIM   // The tables from the card are those of the headers (Tables.h). The last lines of the file: here the names mean the headers' again
+#undef morePictures
+#undef charTints
+#undef fogSpots
+#undef topBoxes
+#undef instruments
+#undef attackTable
+#undef unitStats
+#undef effects
+#undef unitMove
+#undef unitPrice
+#undef unitSight
+#undef shotOf
+#undef shopOrder
+static void checkTables() {
+  bool same = true;
+  same &= sizeof tables.morePictures == sizeof morePictures && !memcmp(tables.morePictures, morePictures, sizeof morePictures);
+  same &= sizeof tables.charTints == sizeof charTints && !memcmp(tables.charTints, charTints, sizeof charTints);
+  same &= sizeof tables.fogSpots == sizeof fogSpots && !memcmp(tables.fogSpots, fogSpots, sizeof fogSpots);
+  same &= sizeof tables.topBoxes == sizeof topBoxes && !memcmp(tables.topBoxes, topBoxes, sizeof topBoxes);
+  same &= sizeof tables.instruments == sizeof instruments && !memcmp(tables.instruments, instruments, sizeof instruments);
+  same &= sizeof tables.attackTable == sizeof attackTable && !memcmp(tables.attackTable, attackTable, sizeof attackTable);
+  same &= sizeof tables.unitStats == sizeof unitStats && !memcmp(tables.unitStats, unitStats, sizeof unitStats);
+  same &= sizeof tables.effects == sizeof effects && !memcmp(tables.effects, effects, sizeof effects);
+  same &= sizeof tables.unitMove == sizeof unitMove && !memcmp(tables.unitMove, unitMove, sizeof unitMove);
+  same &= sizeof tables.unitPrice == sizeof unitPrice && !memcmp(tables.unitPrice, unitPrice, sizeof unitPrice);
+  same &= sizeof tables.unitSight == sizeof unitSight && !memcmp(tables.unitSight, unitSight, sizeof unitSight);
+  same &= sizeof tables.shotOf == sizeof shotOf && !memcmp(tables.shotOf, shotOf, sizeof shotOf);
+  same &= sizeof tables.shopOrder == sizeof shopOrder && !memcmp(tables.shopOrder, shopOrder, sizeof shopOrder);
+  if (!same) { fprintf(stderr, "the tables on the card are old: run tools/dxcard.py\n"); exit(1); }
+}
 #endif

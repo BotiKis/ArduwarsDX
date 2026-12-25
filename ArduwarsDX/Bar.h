@@ -23,7 +23,7 @@ static inline __attribute__((always_inline)) void barStrip(uint32_t *w, int x, u
   if (s > 8) w[i + 1] = (w[i + 1] & ~(0xFFFFFFu >> (32 - s))) | end >> (32 - s);
 }
 // Row y of the screen, from `from`, with its part of the strips into w. Every 2 rows they lean 1 pixel to the left. Takes about 30 us.
-static __attribute__((noinline, optimize("O2"))) void barLine(int y, const uint32_t *from, uint32_t *w) {
+static __attribute__((noinline)) void barLine(int y, const uint32_t *from, uint32_t *w) {
   for (int i = 0; i < 16; i++) w[i] = from[i];
   // the strip, its letters, its edge and lines, the units' strip, its letters. Numbers of the map's colors:
   // Aldren light steel with white and steel, the enemy dark gray with red and black
