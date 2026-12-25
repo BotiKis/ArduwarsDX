@@ -3,8 +3,9 @@
 // (tools/dxcard.py makes it, card.h says where everything is). The program holds only code and small tables.
 // Not final: the pictures, their colors and the layout of the start screen, the menus and the battle.
 // noinline in the code: a function that is smaller shared than copied into its callers, each one measured (inline.py in the workspace's spikes/lean).
-// Compiler settings that make the code smaller, for everything below. Together about 500 bytes less than with the first two alone.
-#pragma GCC optimize ("no-move-loop-invariants", "no-tree-loop-im", "no-caller-saves", "no-tree-loop-optimize", "no-ssa-phiopt", "no-guess-branch-probability")
+// Compiler settings that make the code smaller, for everything below. Together about 550 bytes less than with the first two alone.
+// They count only here: a -f setting on the command line does nothing for this code. "no-shrink-wrap" and "no-ira-hoist-pressure" save 112 bytes more, but menus get 1% slower.
+#pragma GCC optimize ("no-move-loop-invariants", "no-tree-loop-im", "no-caller-saves", "no-tree-loop-optimize", "no-ssa-phiopt", "no-guess-branch-probability", "no-tree-tail-merge")
 #include "Features.h"
 #include "Device.h"
 #include "Match.h"
