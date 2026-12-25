@@ -81,8 +81,9 @@ static void mixMs(uint8_t *out) {   // the next ms: 16 values
   if (music.on) { readScore(); if (!(music.tick++ & 7)) shapeVoices(); }
   for (int i = 0; i < 16; i++) out[i] = 0;
   uint8_t *end = out + 16;
+  const int all = 4 - quiet[0], loud = all * (4 - quiet[1]);   // of 16. At 0 the music runs on silently
   for (AWVoice &v : music.voices) {
-    uint32_t volume = v.volume;
+    uint32_t volume = (v.volume * loud + 15) >> 4;   // rounded up: a low level leaves no quiet instrument out
     if (!volume || (music.effect && &v == music.voices + 1)) continue;
     uint32_t p = v.phase, step = v.step, width = instruments[v.instrument].width << 8;
     uint8_t *o = out;
@@ -96,11 +97,11 @@ static void mixMs(uint8_t *out) {   // the next ms: 16 values
   if (uint8_t e = music.effect) {
     if (!music.effectLeft) music.effectLeft = effects[e] * 15;
     uint16_t step = noteStep(effects[e - 1]), p = music.effectPhase;
-    for (uint8_t *o = out; o != end; o++) { p += step; if (p >> 15) *o += 45; }
+    const int beep = 45 * all * (4 - quiet[e < 10 ? 3 : 2]) >> 4;   // the first 10 numbers are the menus' two beeps
+    for (uint8_t *o = out; o != end; o++) { p += step; if (p >> 15) *o += beep; }
     music.effectPhase = p;
     if (!--music.effectLeft) music.effect = effects[e + 1] ? e + 2 : 0;
   }
-  if (storyWon & SoundOff) memset(out, 0, 16);   // the music runs on silently
 }
 
 static void loadSong() {   // the next piece of the song from the card

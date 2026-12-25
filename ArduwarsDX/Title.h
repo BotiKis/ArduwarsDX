@@ -50,14 +50,14 @@ static __attribute__((noinline)) void showScreen(uint32_t n) {
   nextPicture();
 }
 
-// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, SOUND, CREDITS as slices of their pictures, one under the other.
+// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, OPTIONS, CREDITS as slices of their pictures, one under the other.
 // The chosen one is open and in color, the others are gray. Another entry: its slice opens while the old one closes. The names answer at once.
-enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileSound, TileCredits };
+enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileOptions, TileCredits };
 static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 255 on A
   // Films: for every entry 64 pictures round and round, 2 it goes with (DOWN), 2 (UP), 7 it comes with (DOWN), 7 (UP). The names are in them.
   menuBegin(AWScene::Tiles);
   int seen = chosen, colors = -1, at = 0;
-  const int state = (saved + (storyWon & SoundOff ? 2 : 0)) * 6;
+  const int state = saved * 6;
   while (true) {
     gfx_wait();
     if (colors != seen) newColors(colors = seen);
@@ -74,6 +74,64 @@ static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 25
     at = justPressed(UP_BUTTON) ? 66 : 64;
     do chosen = stepChoice(chosen, 6); while (!chosen && !saved);
   }
+}
+
+// The options, a screen of its own that pushes the main menu out to the left. Finished pictures (spikes/mainmenu/bakeoptions.py): a line each for VOLUME, MUSIC,
+// EFFECTS, MENUS, DELETE SAVE and the answers NO and YES (64 round and round), then the strips fly in, fly out, and the slide.
+// This picture n, with the levels' blocks. in, out: how far the strips have flown.
+enum : uint16_t { OptionIn = 7 * 64, OptionOut = OptionIn + 17, OptionSlide = OptionOut + 5 * 6 };
+static __attribute__((noinline)) void optionPicture(int n, int row, int in, int out) {
+  gfx_wait();
+  film(OptionFilm + n * 16, 0, HEIGHT);
+  if (row < 5) for (int i = 0, y = 29; i < 4; i++) {
+    const bool on = i == row;
+    const int k = in - i * 2;
+    int x = 101 + (k < 0 ? WIDTH : k < 6 ? "\x11\x09\x05\x03\x02\x01"[k] : 0) + max(0, out - i * 6);
+    for (int b = 4; b && x < WIDTH; b--, x += 6) fillRect(x, y + (on ? 7 : 3), min(4, WIDTH - x), on ? 9 : 7, b > quiet[i] ? 14 : on ? 11 : 12);
+    y += on ? 24 : 14;
+  }
+  none(over);
+  nextPicture();
+}
+static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle is still saved
+  if (saved) loadMatch(); else match.day = 0;
+  int row = 0;
+  newColors(ColorsSlide + saved);
+  for (int t = 0; t < 8; t++) optionPicture(OptionSlide + saved * 8 + t, 5, 0, 0);
+  gfx_wait();
+  newColors(ColorsOptions);
+  for (int t = 0; t < 17; t++) optionPicture(OptionIn + t, 0, t - 4, 0);
+  for (int at = 0;; at++) {
+    optionPicture(row * 64 + (at & 63), row, 99, 0);
+    if (row > 4) {   // DELETE SAVE? 5 NO, 6 YES
+      if (justPressed(UP_BUTTON | DOWN_BUTTON)) row ^= 5 ^ 6;
+      else if (backed()) row = 4;
+      else if (confirmed()) {
+        if (row == 6) {   // the battle and the story, the levels stay
+          saved = false;
+          match.day = 0;
+          storyWon = 0;
+          saveMatch();
+          playSound(SoundDestroyed);
+        }
+        row = 4;
+      }
+      continue;
+    }
+    if (backed()) break;
+    if (row == 4) { if (confirmed()) { row = 5; continue; } }
+    else {
+      const int to = quiet[row] + justPressed(LEFT_BUTTON) - justPressed(RIGHT_BUTTON);
+      if (to != quiet[row] && unsigned(to) < 5) { quiet[row] = to; playSound(row == 2 ? SoundHit : SoundConfirm); }
+    }
+    row = stepChoice(row, 5);
+  }
+  for (int t = 0; t < 6; t++) optionPicture(OptionOut + row * 6 + t, row, 99, t * 20 + 14);
+  gfx_wait();
+  newColors(ColorsSlide + saved);
+  for (int t = 7; t >= 0; t--) optionPicture(OptionSlide + saved * 8 + t, 5, 0, 0);
+  saveMatch();
+  return saved;
 }
 
 // The two dials, 4 screens from one place to the next. Up and down turn them, held they go on. The lines behind the name move: 24 rows of their own.
@@ -199,7 +257,7 @@ static __attribute__((noinline)) void startScreen() {
   menuBegin(AWScene::Title);
   crowded = true;
   int8_t lean = 0, leanY = 0;   // -64 to 64
-  int drift = 0, held = 0, shown = 999;
+  int drift = 0, shown = 999;
   uint8_t shine = NoShine;
   for (unsigned i = 0; i < TitleKeep; i++) memcpy(pool + i * 512, cardBlock(StripBlock + TitleData + i), 512);
   clearCache(TitleKeep * 512);
@@ -221,8 +279,6 @@ static __attribute__((noinline)) void startScreen() {
     glide(lean, b & RIGHT_BUTTON ? FullLean : b & LEFT_BUTTON ? -FullLean : 0);
     glide(leanY, b & DOWN_BUTTON ? FullLean : b & UP_BUTTON ? -FullLean : 0);
     if (++drift == 20480) drift = 0;   // all of them are back at their start
-    held = b == (LEFT_BUTTON | A_BUTTON) ? held + 1 : 0;
-    if (held == 10 * PicturesPerSecond) { if (!loadMatch()) match.day = 0; storyWon &= SoundOff; saveMatch(); playSound(SoundDestroyed); }   // story from the beginning
     if (confirmed()) break;
   }
   crowded = false;
@@ -254,7 +310,7 @@ static bool chooseLeads(bool ai) {
 static uint8_t titleScreens(bool back) {
   while (true) {
     if (!back) {
-      loadMatch();   // SOUND OFF counts from the first note on
+      loadMatch();   // the sound levels count from the first note on
       startScreen();
     }
     bool saved = !back && loadMatch() && match.day;   // a finished match is saved with day 0
@@ -267,7 +323,7 @@ static uint8_t titleScreens(bool back) {
         if (chosen == TileContinue) return Continue;
         randomState += pictureCount;
       }
-      if (chosen == TileSound) { storyWon ^= SoundOff; if (!saved) match.day = 0; saveMatch(); }
+      if (chosen == TileOptions) saved = options(saved);
       if (chosen == TileCredits) { playTheme(ThemeScene4); playScene(TX(storyCredits)); }   // the story's credits roll, A held speeds it up, B leaves
       if (chosen > TilePlayer) continue;
       if (saved) {   // asked over the slices without their names

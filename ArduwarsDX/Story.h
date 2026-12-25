@@ -288,7 +288,7 @@ static int storyScreens(bool back) {
     uint8_t m = match.mission - 1;
     storyCamera(m, true);
     if (winner != Quit) playScene(winner == 1 ? missionText(m, MisAfter) : TX(storyLost));
-  } else if (!(storyWon & ~SoundOff)) {
+  } else if (!storyWon) {
     storyCamera(0, true);
     playTheme(ThemeScene1);
     playScene(TX(storyScenes));

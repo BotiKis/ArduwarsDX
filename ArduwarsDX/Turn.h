@@ -972,7 +972,7 @@ static void shop(uint8_t kind) {
 constexpr uint32_t SaveMagic = save::magic("AWDX");
 constexpr uint8_t SaveVersion = 3;
 constexpr uint16_t SaveHead = offsetof(AWMatch, units), SaveTail = sizeof(AWMatch) - offsetof(AWMatch, cargo);
-constexpr uint16_t SaveSize = SaveHead + SaveTail + 2 * MaxUnits * 3 + 2 + sizeof(AWLeads);   // the won missions, then the characters
+constexpr uint16_t SaveSize = SaveHead + SaveTail + 2 * MaxUnits * 3 + 2 + sizeof(AWLeads) + sizeof quiet;   // the won missions, then the characters, then the sound levels
 static_assert(SaveSize <= save::MAX_DATA, "the match must fit a save page");
 static void saveMatch() {
   if (!save::available()) return;
@@ -990,6 +990,7 @@ static void saveMatch() {
   *p++ = storyWon;
   *p++ = storyWon >> 8;
   memcpy(p, &leads, sizeof leads);
+  memcpy(p + sizeof leads, quiet, sizeof quiet);
   save::write(SaveMagic, SaveVersion, SaveSize);
 }
 static bool loadMatch() {
@@ -1003,6 +1004,7 @@ static bool loadMatch() {
   for (int i = 2 * MaxUnits; i; i--, p += 3) unpack(*u++, p[0], p[1], p[2] & 31, p[2] >> 5 | (p[1] & 0x20) >> 2);
   storyWon = p[0] | p[1] << 8;
   memcpy(&leads, p + 2, sizeof leads);
+  memcpy(quiet, p + 2 + sizeof leads, sizeof quiet);
   return true;
 }
 
