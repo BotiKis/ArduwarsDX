@@ -27,6 +27,7 @@ ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
 GAME = os.path.join(ROOT, 'ArduwarsDX')
 Kinds = 20   # rows of a color unit sheet, as KindCount (Match.h). The gray sheets of unitsheet.py stay at 19: they have no Ram
+SheetOrder = [0, 1, 2, 18, 3, 19] + list(range(4, 18))   # the kind of each row of the color unit sheets: Soldier, Mech, Specops, Bulwark, Scout, Ram, Assist, then as the kinds
 MaxPiece, Left, Top = 224, 48, 24   # Left, Top: the map picture starts this far left of and above tile (0, 0)'s picture
 
 def indexes(im, s='Map'):   # rows of palette numbers in the colors of screen s (standin_colors.Sets), None where see-through
@@ -43,7 +44,7 @@ def pieces(rows, x0=0, y0=0):
     rows = [r + [None] * (w * 8 - len(r)) for r in rows]
     used = sorted({v for r in rows for v in r if v is not None})
     if 8 + 3 * w * len(rows) > MaxPiece or len(used) > 7:
-        if len(rows) == 1: sys.exit('a picture row has more than 7 colors')
+        if len(rows) == 1: raise ValueError('a picture row has more than 7 colors')
         fit = min((MaxPiece - 8) // (3 * w), len(rows) - 1) if len(used) <= 7 else len(rows) // 2
         return pieces([r[:] for r in rows[:fit]], x0 + a, y0) + pieces([r[:] for r in rows[fit:]], x0 + a, y0 + fit)
     out = bytearray([w, len(rows), (x0 + a) & 255, y0 & 255]) + sum(v << 4 * (i + 1) for i, v in enumerate(used)).to_bytes(4, 'little')
@@ -52,18 +53,19 @@ def pieces(rows, x0=0, y0=0):
     return [bytes(out)]
 
 def unitRows(side, kind, col):   # a unit picture with its white outline: rows of palette numbers from x -1, y -1 on
+    row = SheetOrder.index(kind)
     name = ('unitsAldren', 'unitsEnemy')[side] + '_24x24.png'
     path = os.path.join(ROOT, 'Assets/GamespritesColor/map', name)
     if not os.path.exists(path):
         im = unitsheet.load(os.path.join(ART, 'units', name)).crop((col * 24, kind * 24, col * 24 + 24, kind * 24 + 24))
         return [[None] * 26] + [[None] + r + [None] for r in indexes(color.paint(im, color.Army[side]))] + [[None] * 26]
-    where = f'{name}, row {kind + 1}, column {col + 1}'
+    where = f'{name}, row {row + 1}, column {col + 1}'
     im = Image.open(path).convert('RGBA')
     if im.size != (384, 24 * Kinds): sys.exit(f'{name} is {im.size[0]}x{im.size[1]}, it must be 384x{24 * Kinds}: a row per unit')
-    im = im.crop((col * 24, kind * 24, col * 24 + 24, kind * 24 + 24))
-    odd = {p[:3] for p in im.getdata() if p[3] >= 128} - set(color.Index['Picker'])
+    im = im.crop((col * 24, row * 24, col * 24 + 24, row * 24 + 24))
+    odd = {p[:3] for p in im.getdata() if p[3] >= 128} - set(color.Index['Map'])
     if odd: sys.exit(f'{where}: not colors of the map: ' + ', '.join('#%02X%02X%02X' % c for c in odd))
-    rows = indexes(im, 'Picker')
+    rows = indexes(im)
     if not any(v is not None for r in rows for v in r): sys.exit(f'{where} is empty')
     if any(r[i:i + 4] == [13] * 4 for r in rows for i in range(21)): sys.exit(f'{where}: 4 pixels of water blue side by side would get sun glints')
     return outline(rows, 10 <= kind < 14)
@@ -74,15 +76,26 @@ def outline(rows, plane=False):   # a plane has no room for it above its first r
     ring = lambda x, y: 9 if (y >= 0 or not plane) and any(at(x + a, y + b) is not None for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))) else None
     return [[ring(x, y) if at(x, y) is None else at(x, y) for x in range(-1, w + 1)] for y in range(-1, h + 1)]
 
-def twoPieces(rows, x0, y0):   # one piece, else cut across or down, as near the middle as each half has at most 7 colors. None: it does not fit
-    p = pieces([r[:] for r in rows], x0, y0)
+def twoPieces(rows, x0, y0):   # one piece, else cut across or down, as near the middle as each half has at most 7 colors, else two that overlap. None: it does not fit
+    def cut(rows, x, y):   # three pieces when a row has more than 7 colors: too many
+        try: return pieces(rows, x, y)
+        except ValueError: return [None] * 3
+    p = cut([r[:] for r in rows], x0, y0)
     if len(p) == 1: return p
     for down in (False, True):
         n = len(rows[0]) if down else len(rows)
         for c in sorted(range(1, n), key=lambda c: abs(2 * c - n)):
-            p = (pieces([r[:c] for r in rows], x0, y0) + pieces([r[c:] for r in rows], x0 + c, y0) if down
-                 else pieces([r[:] for r in rows[:c]], x0, y0) + pieces([r[:] for r in rows[c:]], x0, y0 + c))
+            p = (cut([r[:c] for r in rows], x0, y0) + cut([r[c:] for r in rows], x0 + c, y0) if down
+                 else cut([r[:] for r in rows[:c]], x0, y0) + cut([r[:] for r in rows[c:]], x0, y0 + c))
             if len(p) == 2: return p
+    n, has = len(rows), lambda part: {v for r in part for v in r if v is not None}   # else both halves hold the rows from b to a and share their colors there, as few rows as it takes
+    for a, b in sorted(((a, b) for a in range(1, n + 1) for b in range(a)), key=lambda q: (q[0] - q[1], abs(sum(q) - n))):
+        up, low = has(rows[:b]), has(rows[a:])
+        for v in sorted(has(rows) - up - low): (up if len(up) < 7 else low).add(v)
+        if max(len(up), len(low)) > 7: continue
+        p = (cut([r[:] if y < b else [v if v in up else None for v in r] for y, r in enumerate(rows[:a])], x0, y0)
+             + cut([r[:] if y >= a else [None if v in up else v for v in r] for y, r in enumerate(rows)][b:], x0, y0 + b))
+        if len(p) == 2: return p
 
 def fewest(rows):   # a big colorful picture: cut in two from top to bottom where that takes the fewest pieces, each half in rows as long as 7 colors and the room last
     def stack(rows, x0):
@@ -222,7 +235,7 @@ def main(names):
             for col in range(16):   # front-right steps 0-7, back-right steps 0-7
                 rows = unitRows(side, kind, col)
                 p = twoPieces(rows, -1, -1)
-                if not p: sys.exit(f'player {side + 1}, unit row {kind + 1}, column {col + 1}: too many colors')
+                if not p: sys.exit(f'player {side + 1}, unit row {SheetOrder.index(kind) + 1}, column {col + 1}: too many colors')
                 assert [r[:26] for r in paint(p, 40, 26, -1, -1)] == rows
                 lines += [q[:4] + bytes([q[4] | len(p) - 1 - i]) + q[5:] for i, q in enumerate(p)] + [bytes(8)] * (2 - len(p))   # the unused nibble: how many follow
     def add(name, pics):

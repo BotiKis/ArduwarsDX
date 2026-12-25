@@ -164,13 +164,16 @@ static __attribute__((noinline)) void setClip(int x0, int y0, int x1, int y1) {
 static void noClip() { setClip(0, 0, WIDTH, HEIGHT); }
 
 // Row y from x0 up to x1: every pixel becomes (pixel & keep) | set. keep and set hold
-// 8 pixels, the first of an 8 pixel word in the low 4 bits. From SRAM: the fog and the boxes are made of it.
+// 8 pixels, the first of an 8 pixel word in the low 4 bits. From SRAM: the fog and the boxes are made of it. Darkened grass is the dark pine.
 RAMFUNC(awSpan) static void rowSpan(int y, int x0, int x1, uint32_t keep, uint32_t set) {
   uint32_t *w = (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE) + (x0 >> 3), *last = (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE) + ((x1 - 1) >> 3);
   uint32_t m = 0xFFFFFFFFu << (x0 & 7) * 4, end = 0xFFFFFFFFu >> (7 - ((x1 - 1) & 7)) * 4;
-  for (; w < last; w++, m = 0xFFFFFFFFu) *w = (*w & (keep | ~m)) | (set & m);
-  m &= end;
-  *w = (*w & (keep | ~m)) | (set & m);
+  for (;; m = 0xFFFFFFFFu) {
+    if (w == last) m &= end;
+    const uint32_t v = *w, grass = v >> 3 & v >> 1 & ~(v | v >> 2) & keep & 0x11111111u;   // number 10 turns into 3, not 2: that one is for the accents
+    *w = (v & (keep | ~m)) | ((set | grass) & m);
+    if (w++ == last) return;
+  }
 }
 static __attribute__((noinline)) void span(int y, int x0, int x1, uint32_t keep, uint32_t set) {
   if (y < clipY0 || y >= clipY1) return;

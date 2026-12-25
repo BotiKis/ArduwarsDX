@@ -5,10 +5,14 @@
 
 // Player 2's army in the colors of its character: dark, and light too unless a band's portrait is there. Player 1 stays light blue with
 // every character (user, 2026-12-25): the map's light water has the same color.
-static void armyColors(bool light) {
+// The accents of player 1's units have a number of their own, 2: its character's color, Mira's without one. Around a band it is the dark one, but Pip's shirt needs 2 there.
+// Sable's units have white ones: only the menus are gray (user, 2026-12-25).
+static __attribute__((noinline)) uint16_t accent(int who, bool light) { return light && who == Sable ? 0xFFFF : charTints[who - 1][light]; }
+static void armyColors(bool light, int band) {
+  if (band != Pip) gfx_pal[2] = accent(leads.who[0] ? leads.who[0] : Mira, light);
   if (const int who = leads.who[1]) {
-    gfx_pal[7] = charTints[who - 1][0];
-    if (light) gfx_pal[15] = charTints[who - 1][1];
+    gfx_pal[7] = accent(who, false);
+    if (light) gfx_pal[15] = accent(who, true);
   }
   gfx_setPalette(gfx_pal, 16);
 }
@@ -23,7 +27,7 @@ static __attribute__((noinline)) void leadColors(int set, int who, int other) {
 static __attribute__((noinline)) void leadBand(int who, int say) {
   gfx_wait();
   newColors(ColorsChar + who - 1);
-  armyColors(false);
+  armyColors(false, who);
   band({ 1, 30, WIDTH - 2, 66, 0, 0 }, LeadFilm + ((who - 1) * 6 + say) * 76 * 9, 12, 2, -1);
 }
 // The side whose turn it is uses its skill: PATCH UP heals at once, the others work through skillOn.
@@ -45,7 +49,7 @@ static void explainColors() {
   const uint16_t gray = gfx_pal[8];
   newColors(ColorsChar + leads.who[side] - 1);
   if (side) { gfx_pal[15] = gfx_pal[14]; gfx_pal[14] = gfx_pal[8]; gfx_pal[8] = gray; }
-  armyColors(false);
+  armyColors(false, leads.who[side]);
 }
 static void explain() {
   const int n = ExplainFace + (match.side * 8 + leads.who[match.side] - 1) * 9;

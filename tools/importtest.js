@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), assert = require('assert'), dir = path.join(__dirname, '../MapBuilder/');
 const m = { exports: {} }; new Function('module', fs.readFileSync(dir + 'art.js', 'utf8') + fs.readFileSync(dir + 'import.js', 'utf8') + ';module.exports.PALETTE = PALETTE;')(m);
 const { matcher, colorize, cellColors, adjust, PALETTE } = m.exports, none = new Set(), known = new Set(PALETTE.map(String));
-for (const how of ['near', 'light', 'hue']) PALETTE.forEach((c, i) => assert.equal(matcher(how, none)(...c), i));   // a map color stays
+for (const how of ['near', 'light', 'hue']) PALETTE.forEach(c => assert.deepEqual(PALETTE[matcher(how, none)(...c)], c));   // a map color stays (number 2 repeats 3)
 assert([0, 1, 8, 9].includes(matcher('near', none)(120, 120, 120)));                     // gray stays gray
 assert.notEqual(matcher('near', new Set([10]))(...PALETTE[10]), 10);                       // a color left out is not used
 // a picture of 8x6 pixels, 4x4 samples each: a slope of colors, the left column empty

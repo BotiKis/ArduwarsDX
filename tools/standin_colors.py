@@ -5,7 +5,9 @@
 import os
 from PIL import Image
 from graysprite import shade
-RGB4 = [0x112, 0x89A, 0x354, 0x243, 0x864, 0x257, 0x468, 0x712,    # fogged: black, stone, dark grass, dark pine, brown, deep water, army 1, army 2
+# Number 2 is not a dark twin: the accents of player 1's units have it, in the light color of its character (armyColors in Leads.h), Mira's pink without
+# one. The unit sheets hold them in that pink. No map picture may use it. Fogged grass (10) is the dark pine (3): rowSpan in Device.h.
+RGB4 = [0x112, 0x89A, 0xF8A, 0x243, 0x864, 0x257, 0x468, 0x712,    # fogged: black, stone, (the accents), dark pine, brown, deep water, army 1, army 2
         0x446, 0xFFF, 0x7A5, 0x485, 0xFD9, 0x5BC, 0xACE, 0xE33]    # road,   white, grass, pine, sand, water, army 1, army 2 (7, 15: the color of its character in a match)
 RGB = [tuple((v >> s & 15) * 17 for s in (8, 4, 0)) for v in RGB4]
 INDEX = {c: i for i, c in enumerate(RGB)}
@@ -20,7 +22,7 @@ TitleRGB4 = MenuRGB4[:12] + [0xFB3, 0x357] + MenuRGB4[14:]   # the start screen:
 # The menu's picture tiles, and the map picker (the colors of the final map art). Their screens come finished from spikes/menu/bake.py
 # The tiles: GIVE UP BATTLE? stands on them, so 3 and 11 are the boxes' greens here too, 10 (the line under its title) is tan.
 TilesRGB4 = [0x001, 0xA35, 0x700, 0x452, 0xE21, 0x57A, 0xFDB, 0xE79, 0x334, 0xFFE, 0xCB8, 0x694, 0xD97, 0xF92, 0x4AE, 0xBCD]
-PickerRGB4 = RGB4
+PickerRGB4 = RGB4[:2] + [0x354] + RGB4[3:]   # with the dark grass
 # The battle's: player 1 in steel blue, the enemy in gray and red, fire in color (user, 2026-12-24)
 #          black  light  mid    steel d steel  red d  red    fire   dark   white  sand   brown  grass  green  green d sky
 BattleRGB4 = [0x112, 0xCDE, 0x889, 0x357, 0x7AD, 0x712, 0xE33, 0xFB3, 0x445, 0xFFF, 0xFD9, 0xA74, 0x9C4, 0x5A3, 0x264, 0x7CF]
@@ -59,7 +61,8 @@ def art(name): return Image.open(os.path.join(ColorArt, name)).convert('RGBA')
 def cells(im, w, h): return [im.crop((x, y, x + w, y + h)) for y in range(0, im.height, h) for x in range(0, im.width, w)]
 def custom(name, im):   # a map's own picture (an upload of the Map Builder): as it is when it holds only the map's 16 colors, else (4 grays, from before) its color version by name, else in sand
     im = im.convert('RGBA'); im.putdata([p[:3] + (255,) if p[3] >= 128 else (0, 0, 0, 0) for p in im.getdata()])
-    if all(p[:3] in INDEX for p in im.getdata() if p[3]): return im
+    im.putdata([RGB[3] + (p[3],) if p[:3] == rgb(0x354) else p for p in im.getdata()])   # the dark grass, a color of the map until the accents took its place
+    if all(INDEX.get(p[:3], 2) != 2 for p in im.getdata() if p[3]): return im
     path = f'custom/{name}.png'
     if os.path.exists(os.path.join(ColorArt, path)) and art(path).size == im.size: return art(path)
     print(f'no color picture for the sprite "{name}": drawn in sand'); return paint(im, House)

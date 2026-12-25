@@ -203,7 +203,7 @@ constexpr uint32_t SkillLabel = 174683;
 constexpr uint32_t ExplainFace = 175071;
 constexpr uint32_t SignalLabel = 175215;
 constexpr uint32_t LeadStrip = 242174;
-const uint16_t charTints[8][2] = { { 43402, 64597 }, { 17058, 48584 }, { 47778, 64840 }, { 24979, 48221 }, { 12849, 30045 }, { 34948, 59782 }, { 16938, 40149 }, { 17201, 44669 } };   // each character's dark and light color
+const uint16_t charTints[8][2] = { { 43402, 64597 }, { 17058, 48584 }, { 47778, 64840 }, { 24979, 48221 }, { 4501, 13119 }, { 34948, 59782 }, { 25390, 40149 }, { 17201, 44669 } };   // each character's dark and light color
 constexpr uint32_t MusicBlock = 356826;
 struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them
 // Of the 32 tops only the box is needed.

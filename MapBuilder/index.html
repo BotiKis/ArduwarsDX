@@ -1760,7 +1760,8 @@ for (const [id, chars] of GROUPS) for (const ch of chars.split(' ')) {
 SCENERY.forEach(([name, hint], k) => k >= TREES[0] ? 0 : toolButton($('sceneryTools'), name, '', hint, x => drawPiece(x, k, 0, -14), () => tool = { kind: 'scenery', v: k }, 'scenery' + k));   // barn, ruins, buoy. Fields have no button: ploughed soil took their place, old maps still show them
 for (const k in BIG) toolButton($('sceneryTools'), SCENERY[k][0], '', SCENERY[k][1], async x => { const s = spritePicture(BIG[k], pieceName(+k)); await s.ready; x.imageSmoothingEnabled = false; if (s.data) x.drawImage(s.img, 0, 8, 48, s.img.height / 2); }, () => tool = { kind: 'scenery', v: +k }, 'scenery' + k);
 for (const [name, k, hint] of BUILDINGS) toolButton($('buildingTools'), nice(name), '', `${nice(name)}: ${hint}.`, x => drawBuilding(x, k, 0, -14), () => tool = { kind: 'building', v: name }, 'building' + name);
-UNITS.forEach((name, k) => toolButton($('unitTools'), nice(name), (PRICE[k] * 100).toLocaleString('en'), `${nice(name)}, costs ${(PRICE[k] * 100).toLocaleString('en')}. ${SHIP.has(k) ? 'Starts on water.' : 'Starts on land.'}`, x => drawUnit(x, k, false, 1, 1, 46), () => tool = { kind: 'unit', v: name }, 'unit' + name));
+const UNIT_ORDER = [0, 1, 2, 18, 3, 19];   // these buttons come first, as in the shop
+[...UNIT_ORDER, ...UNITS.keys()].filter((k, i, all) => all.indexOf(k) === i).map(k => [UNITS[k], k]).forEach(([name, k]) => toolButton($('unitTools'), nice(name), (PRICE[k] * 100).toLocaleString('en'), `${nice(name)}, costs ${(PRICE[k] * 100).toLocaleString('en')}. ${SHIP.has(k) ? 'Starts on water.' : 'Starts on land.'}`, x => drawUnit(x, k, false, 1, 1, 46), () => tool = { kind: 'unit', v: name }, 'unit' + name));
 toolButton($('markTools'), 'Tile select', '', 'Drag to select. Shift adds, Option (Alt) removes. Pick from the list to move or delete one thing.', x => { x.strokeStyle = css('--fg'); x.lineWidth = 2; x.setLineDash([4, 3]); x.strokeRect(9, 9, 30, 30); }, () => tool = { kind: 'select', v: '' }, 'select');
 toolButton($('markTools'), 'Lasso', '', 'Draw around things to select them. Shift adds, Option (Alt) removes.', x => { x.strokeStyle = css('--fg'); x.lineWidth = 2; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(10, 28); x.bezierCurveTo(6, 12, 30, 6, 38, 16); x.bezierCurveTo(44, 26, 24, 40, 14, 34); x.stroke(); }, () => tool = { kind: 'lasso', v: '' }, 'lasso');
 toolButton($('markTools'), 'Move', '', 'Drag a thing or a selection.', x => { x.strokeStyle = css('--fg'); x.fillStyle = css('--fg'); x.lineWidth = 2.5; x.beginPath(); x.moveTo(24, 8); x.lineTo(24, 40); x.moveTo(8, 24); x.lineTo(40, 24); x.stroke(); for (const [a, b, c, d, e, f] of [[24, 5, 19, 11, 29, 11], [24, 43, 19, 37, 29, 37], [5, 24, 11, 19, 11, 29], [43, 24, 37, 19, 37, 29]]) { x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.lineTo(e, f); x.fill(); } }, () => tool = { kind: 'move', v: '' }, 'move');
@@ -1804,7 +1805,7 @@ const IMPORT_HOW = [['sharp', 'Sharp'], ['soft', 'Soft'], ['ssim', 'Perceptual']
 const IMPORT_MATCH = [['near', 'Closest color'], ['light', 'Brightness'], ['hue', 'Hue']];
 const IMPORT_DITHER = [['', 'None'], ['smooth', 'Smooth'], ['light', 'Smooth, light'], ['pattern', 'Pattern'], ['checker', 'Checker']];
 function importWindow(files, add) {
-  const o = { width: null, how: 'dpid', match: 'near', off: new Set(), dither: '', strength: 50, bright: 0, contrast: 0, sat: 0, bg: null };
+  const o = { width: null, how: 'dpid', match: 'near', off: new Set([2]), dither: '', strength: 50, bright: 0, contrast: 0, sat: 0, bg: null };
   const body = $('importTpl').content.cloneNode(true), q = s => body.querySelector(s), el = {}; let at = 0, timer = 0, raf = 0;
   for (const n of ['name', 'file', 'prev', 'next', 'size', 'big', 'width', 'num', 'bg', 'strength', 'how', 'match', 'dither', 'colors', 'note']) el[n] = q(`[data-i="${n}"]`);
   const outs = Object.fromEntries([...body.querySelectorAll('output')].map(x => [x.dataset.o, x])), sliders = [...body.querySelectorAll('input[type=range]')], tiles = [];
@@ -1814,8 +1815,8 @@ function importWindow(files, add) {
     b.addEventListener('click', () => { o[key] = v; show(); }); el[key].append(b); tiles.push({ b, pic, key, v });
   } };
   strip('how', IMPORT_HOW); strip('match', IMPORT_MATCH); strip('dither', IMPORT_DITHER);
-  const swatches = PALETTE.map((c, n) => {
-    const b = document.createElement('button'); b.type = 'button'; b.style.background = `rgb(${c})`; b.setAttribute('aria-label', `Map color ${n + 1}`);
+  const swatches = PALETTE.map((c, n) => {   // 2 repeats 3 (art.js)
+    const b = document.createElement('button'); b.type = 'button'; b.style.background = `rgb(${c})`; b.setAttribute('aria-label', `Map color ${n + 1}`); b.hidden = n === 2;
     b.addEventListener('click', () => { if (o.off.has(n)) o.off.delete(n); else if (o.off.size < PALETTE.length - 1) o.off.add(n); show(); }); el.colors.append(b); return b;
   });
   const show = () => {   // the settings now, the big picture in the next frame, the small ones when the hand rests

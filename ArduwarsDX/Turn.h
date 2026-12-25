@@ -201,6 +201,13 @@ extern const AWText orders[];
 static void loadColors(uint32_t at);
 static void explainColors();
 static void explain();
+// The boxes of player 2 have the light color of its units' accents. Sable's units are white, its boxes gray: while one is open the accents are gray too.
+static __attribute__((noinline)) void boxColor(bool open) {
+  if (scene != AWScene::Map || !match.side || leads.who[1] != Sable) return;
+  sent();
+  gfx_pal[15] = open ? charTints[Sable - 1][1] : 0xFFFF;
+  gfx_setPalette(gfx_pal, 16);
+}
 static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0, int skill = 0) {   // skill: the picture for a text 0
   AWStrips s = {};
   uint8_t at[8];
@@ -212,6 +219,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
   s.x = scene == AWScene::Story && !title ? StoryX : 57;
   const int y = (skill ? 67 : scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
   const bool locked = skill && leads.charge[match.side] < FullCharge;   // ULTIMATE is always there and tells what it does, B needs the full bar
+  boxColor(true);
   if (skill) { s.chosen = locked && at[0] == 1; explainColors(); }
   int8_t pick = -1;
   openCard(false);
@@ -233,6 +241,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
     if (s.chosen != was) { cardHit = true; if (scene == AWScene::Story) drawAll = true; }
   }
   if (skill) { sent(); loadColors(palettes + uint8_t(scene) * 32); }
+  else boxColor(false);
   closeCard(WholeView);
   return pick;
 }
@@ -242,11 +251,12 @@ extern const AWText orders[] = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture
 
 // One line on a band across the screen, B or A closes it. unit: with the selected unit on it, away from where it stands. A map's goal has nobody.
 static void newColors(int n);
-static void armyColors(bool light);
+static void armyColors(bool light, int band);
 static void leadBand(int who, int say);
 static void band(AWCard card, int film0, int in, int top, int unit) {   // in: the pictures before the 64 that go round. top: a stamp over each (2 blocks)
   int at = 0;
   wiping = top;   // its colors are not those of the top bar
+  if (!top) boxColor(true);
   openCard(unit >= 0);
   do {
     drawScene();
@@ -259,6 +269,7 @@ static void band(AWCard card, int film0, int in, int top, int unit) {   // in: t
     if (fogSweeping) fogSweep(FogPerBox);   // YOUR TURN on the map: the fog is worked out under the band
   } while (nextPicture(), !(confirmed() || backed()));
   if (top) { sent(); loadColors(palettes + uint8_t(scene) * 32); }
+  else boxColor(false);
   wiping = false;
   closeCard(card);
 }
@@ -304,7 +315,7 @@ static __attribute__((noinline)) void wipe(bool in) {
 static void loadColors(uint32_t at) {
   cardSeek(at);
   cardBytes((uint8_t *)gfx_pal, 32);
-  if (scene <= AWScene::Black) armyColors(true);
+  if (scene <= AWScene::Black) armyColors(true, 0);
   else gfx_setPalette(gfx_pal, 16);
 }
 static void newColors(int n) { memcpy(gfx_pal, cardBlock(NewColors / 512 + n / 16) + n % 16 * 32, 32); gfx_setPalette(gfx_pal, 16); }
@@ -893,7 +904,9 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
       }
     }
     if (canCancel) shown |= 1 << OReturn;   // takes the move back
+    boxColor(true);
     int o = boarding && unloading ? OLoad : orderCard(shown);   // back inside: no box
+    boxColor(false);
     if (o == OAttack) {
       fight(placeTarget);
       break;
@@ -940,7 +953,7 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
 // one in the middle with its price and specs on a card. B asks BUY? on the same card and buys (the unit waits until the next turn), A closes.
 // Per shop (workshop, airport, shipyard): where its list starts in shopOrder (and the end). shopOrder: the unit kinds in the order the shops list them.
 const uint8_t shopFirstOf[4] = { 0, 12, 16, 20 };
-const uint8_t shopOrder[KindCount] = { 0, 1, Bulwark, 2, 3, 4, Ram, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
+const uint8_t shopOrder[KindCount] = { 0, 1, 2, Bulwark, 3, Ram, 4, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
 #define shopOrder tables.shopOrder
 static uint8_t shopFirst(int kind) { return shopFirstOf[kind - 2]; }
 static __attribute__((noinline)) int shopCount(int kind) { return shopFirstOf[kind - 1] - shopFirst(kind); }
@@ -991,6 +1004,7 @@ static void shop(uint8_t kind) {
   bool dirtyDial = false, asked = false;   // to draw
   int chosen = 0;
   bar.charge = 255;   // its title stands there
+  boxColor(true);
   uint16_t &red = gfx_pal[match.side ? 14 : 15];   // the other army's light color, not seen in here: red for "you can not", whatever the characters' colors are
   const uint16_t was = red;
   red = 0xE986;
@@ -1049,6 +1063,7 @@ static void shop(uint8_t kind) {
   }
   red = was;
   gfx_setPalette(gfx_pal, 16);
+  boxColor(false);
   spot = 0;
   drawAll = true;
   refreshMap();
