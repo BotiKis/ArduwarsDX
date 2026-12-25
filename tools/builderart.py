@@ -25,7 +25,8 @@ def main():
     with open(os.path.join(OUT, 'art.js'), 'w') as f:
         f.write('// Made by tools/builderart.py. Do not edit.\n'
                 f'const BLACK = {json.dumps("#%02x%02x%02x" % color.RGB[0])};   // the empty space around the map\n'
-                f'const SAND = {json.dumps([color.RGB[i] for i in color.House])};   // an uploaded picture without a color version: its 4 grays in the game, dark to light\n'
+                f'const PALETTE = {json.dumps(color.RGB)};   // the 16 colors of the map, uploaded pictures take them\n'
+                f'const SAND = {json.dumps([color.RGB[i] for i in color.House])};   // an older upload in 4 grays without a color version: its shades in the game, dark to light\n'
                 f'const COLORED = {json.dumps(names)};   // pictures with a color version in custom/\n')
     print('Map Builder art copied: tiles.png, units.png, unitsEnemy.png, custom/, art.js')
 

@@ -459,7 +459,7 @@ const DECOR = { T: 50, F: 51, E: 52, p: 53 };   // terrain char -> slot of tiles
 const pyRound = x => { const f = Math.floor(x), d = x - f; return d < .5 ? f : d > .5 ? f + 1 : f % 2 === 0 ? f : f + 1; };
 const num = v => String(Math.round(v * 100) / 100);
 // Custom sprites (uploaded): a piece whose kind is a name, [name, x, y, top]. The pictures stay in the map:
-// m.sprites[name] = a PNG in base64, 4 grays, any size. top: painted over all ground, buildings and scenery.
+// m.sprites[name] = a PNG in base64 in the map's 16 colors (4 grays from before), any size. top: painted over all ground, buildings and scenery.
 const CUSTOM = k => typeof k === 'string';
 const SPRITE_MAX = [1600, 900];   // nothing bigger than the largest map's picture could ever show
 function pngSize(b64) { const d = atob(b64.slice(0, 32)), n = i => [0, 1, 2, 3].reduce((v, j) => v * 256 + d.charCodeAt(i + j), 0); return [n(16), n(20)]; }
@@ -469,16 +469,20 @@ const artOf = k => CUSTOM(k) ? cur.sprites[k] : BIG[k];   // the picture of a pi
 const pieceName = k => CUSTOM(k) ? k : SCENERY[k][0];
 const spriteName = s => { const n = String(s).replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/_{2,}/g, '_').replace(/\s+/g, ' ').trim().slice(0, 40).trim(); return !n || /^\d+$/.test(n) ? ('sprite ' + n).trim() : n; };   // safe in the map file, never just a number
 const loaded = new Map();   // name and base64 -> {img, data, ready}
-// A picture as the game shows it (custom in tools/standin_colors.py): the color version of that name and size in custom/, else its 4 grays in sand. The map file keeps the 4 grays.
+// A picture as the game shows it (custom in tools/standin_colors.py): as it is when it holds only the map's colors. One in 4 grays, from before: the color version of that name and size in custom/, else in sand.
 function spritePicture(b64, name) {
   const id = name + ':' + b64; let s = loaded.get(id); if (s) return s;
   s = { img: null, data: null }; loaded.set(id, s);
   const load = src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
   s.ready = (async () => {
     const gray = await load('data:image/png;base64,' + b64); if (!gray) return;
-    const color = COLORED.includes(name) ? await load('custom/' + encodeURIComponent(name) + '.png') : null, own = color && color.width === gray.width && color.height === gray.height;
-    const c = document.createElement('canvas'); c.width = gray.width; c.height = gray.height; const x = c.getContext('2d'); x.drawImage(own ? color : gray, 0, 0);
-    const d = x.getImageData(0, 0, c.width, c.height), a = d.data;
+    const c = document.createElement('canvas'); c.width = gray.width; c.height = gray.height; const x = c.getContext('2d'); x.drawImage(gray, 0, 0);
+    let d = x.getImageData(0, 0, c.width, c.height), a = d.data, own = true;
+    for (let i = 0; i < a.length && own; i += 4) own = a[i + 3] < 128 || INMAP.has(a[i] << 16 | a[i + 1] << 8 | a[i + 2]);
+    if (!own && COLORED.includes(name)) {
+      const color = await load('custom/' + encodeURIComponent(name) + '.png');
+      if (color && color.width === c.width && color.height === c.height) { x.clearRect(0, 0, c.width, c.height); x.drawImage(color, 0, 0); d = x.getImageData(0, 0, c.width, c.height); own = true; }
+    }
     if (!own) {
       for (let i = 0; i < a.length; i += 4) if (a[i + 3] >= 128) { const q = SAND[shadeOf(a, i)]; a[i] = q[0]; a[i + 1] = q[1]; a[i + 2] = q[2]; a[i + 3] = 255; } else a[i + 3] = 0;
       x.putImageData(d, 0, 0);
@@ -486,6 +490,19 @@ function spritePicture(b64, name) {
     s.img = c; s.data = d; if (cur) drawIso();
   })();
   return s;
+}
+const INMAP = new Set(PALETTE.map(([r, g, b]) => r << 16 | g << 8 | b));
+const labOf = (r, g, b) => {   // OKLab: distances in it are close to what the eye sees
+  [r, g, b] = [r, g, b].map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+  return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s];
+};
+const LABS = PALETTE.map(c => labOf(...c)), nearest = new Map();
+const GRAYS = [0, 1, 8, 9];   // black, light gray, dark gray, white: a gray pixel takes one of these, no green or brown
+function mapColor(r, g, b) {   // the closest of the map's 16 colors
+  const id = r << 16 | g << 8 | b; let q = nearest.get(id);
+  if (!q) { const p = labOf(r, g, b), gray = Math.hypot(p[1], p[2]) < .01, far = c => (c[0] - p[0]) ** 2 + (c[1] - p[1]) ** 2 + (c[2] - p[2]) ** 2; q = PALETTE[LABS.reduce((n, c, i) => (!gray || GRAYS.includes(i)) && far(c) < far(LABS[n]) ? i : n, 0)]; nearest.set(id, q); }
+  return q;
 }
 const shadeOf = (a, i) => Math.floor((Math.floor((a[i] * 299 + a[i + 1] * 587 + a[i + 2] * 114) / 1000) * 3 + 127) / 255);   // the nearest of 4 grays, as tools/graysprite.py
 // A piece p = [kind, x, y] (x, y as a building's object: centred on tile (c, r) is 24c+24, 24r+24). Canvas coordinates as the baker places it.
@@ -1737,19 +1754,19 @@ toolButton($('markTools'), 'Move', '', 'Drag a thing or a selection.', x => { x.
 toolButton($('markTools'), 'Eraser', '', 'Drag to erase what is ticked. Right-click erases with any tool.', x => { x.save(); x.translate(24, 25); x.rotate(-Math.PI / 4); x.lineWidth = 2.5; x.strokeStyle = css('--fg'); x.fillStyle = css('--fg'); x.fillRect(-17, -9, 12, 18); x.strokeRect(-17, -9, 34, 18); x.beginPath(); x.moveTo(-5, -9); x.lineTo(-5, 9); x.stroke(); x.restore(); x.fillStyle = css('--muted'); x.fillRect(8, 38, 24, 2); }, () => tool = { kind: 'mark', v: 'erase' }, 'markerase');
 markTool();
 
-// ---- Custom sprites: upload a picture, it becomes 4 grays and its own button, kept in this map ----
+// ---- Custom sprites: upload a picture, it takes the map's 16 colors and gets its own button, kept in this map ----
 let toolTop = 0, spriteSig = null;
 const sameName = (name, but) => Object.keys(cur.sprites || {}).find(n => n !== but && n.toLowerCase() === name.toLowerCase());
 $('spriteAdd').addEventListener('click', () => $('spriteIn').click());
-async function spriteFrom(file) {   // one picture to a 4 gray sprite, or { err }
+async function spriteFrom(file) {   // one picture to a sprite in the map's colors, or { err }
   let img; try { img = await createImageBitmap(file); } catch (e) { return { err: 'is not a picture' }; }
   if (img.width > SPRITE_MAX[0] || img.height > SPRITE_MAX[1]) return { err: `is ${img.width}x${img.height}, at most ${SPRITE_MAX.join('x')}` };
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
   const x = c.getContext('2d'); x.drawImage(img, 0, 0);
   const d = x.getImageData(0, 0, c.width, c.height), a = d.data; let holes = false;
-  for (let i = 0; i < a.length; i += 4) {   // as tools/graysprite.py: the nearest of 4 grays by brightness, see-through under half
-    const there = a[i + 3] >= 128, v = there ? shadeOf(a, i) * 85 : 0;
-    a[i] = a[i + 1] = a[i + 2] = v; a[i + 3] = there ? 255 : 0; holes ||= !there;
+  for (let i = 0; i < a.length; i += 4) {   // see-through under half
+    const there = a[i + 3] >= 128, v = there ? mapColor(a[i], a[i + 1], a[i + 2]) : [0, 0, 0];
+    a[i] = v[0]; a[i + 1] = v[1]; a[i + 2] = v[2]; a[i + 3] = there ? 255 : 0; holes ||= !there;
   }
   x.putImageData(d, 0, 0);
   const b64 = c.toDataURL('image/png').split(',')[1];

@@ -57,7 +57,14 @@ def paintIn(s, im, colors):   # the same in the colors of screen s
 ColorArt = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../Assets/GamespritesColor/map')
 def art(name): return Image.open(os.path.join(ColorArt, name)).convert('RGBA')
 def cells(im, w, h): return [im.crop((x, y, x + w, y + h)) for y in range(0, im.height, h) for x in range(0, im.width, w)]
-def custom(name, gray):   # a map's own picture (a sprite of the Map Builder): its color version by name, else in sand
+def custom(name, im):   # a map's own picture (an upload of the Map Builder): as it is when it holds only the map's 16 colors, else (4 grays, from before) its color version by name, else in sand
+    im = im.convert('RGBA'); im.putdata([p[:3] + (255,) if p[3] >= 128 else (0, 0, 0, 0) for p in im.getdata()])
+    if all(p[:3] in INDEX for p in im.getdata() if p[3]): return im
     path = f'custom/{name}.png'
-    if os.path.exists(os.path.join(ColorArt, path)) and art(path).size == gray.size: return art(path)
-    print(f'no color picture for the sprite "{name}": drawn in sand'); return paint(gray, House)
+    if os.path.exists(os.path.join(ColorArt, path)) and art(path).size == im.size: return art(path)
+    print(f'no color picture for the sprite "{name}": drawn in sand'); return paint(im, House)
+
+def test():
+    im = Image.new('RGBA', (3, 1)); im.putdata([RGB[15] + (255,), RGB[13] + (255,), (9, 9, 9, 0)])
+    assert list(custom('x', im).getdata()) == [RGB[15] + (255,), RGB[13] + (255,), (0, 0, 0, 0)]   # in the map's colors: kept
+    im.putpixel((1, 0), (85, 85, 85, 255)); assert custom('x', im).getpixel((1, 0)) == RGB[House[1]] + (255,)   # a gray one: sand

@@ -275,7 +275,7 @@ def main(names):
         w, h, tiles, blds, decks = mapconv.loadMap(path, gray, buildings)
         scenery, shifted = mapconv.loadScenery(path, w, h, tiles, decks)
         parts = mapconv.shiftedParts(shifted, w, h, tiles, decks, pics)
-        under, over, custom = mapconv.loadCustom(path, h)
+        under, over, custom = mapconv.loadCustom(path, h, lambda im: im.convert('RGBA'))
         custom = {k: color.custom(k[1], im) for k, im in custom.items()}
         scenery = sorted(scenery + under, key=lambda p: p[3])
         # ponytail: one still picture of the sea (wave step 0). The glints need the other 15 on the card and reads to show them.
@@ -449,6 +449,7 @@ def numberTable(name, code='B'):   # the table `name` of the game's headers as b
     return struct.pack(f'<{len(values)}{code}', *values)
 
 def test():
+    color.test()
     rows = [[(x // 9 + y // 12) % 16 if (x * 7 + y * 3) % 5 else None for x in range(60)] for y in range(50)]
     p = pieces(rows, 3, -9)
     assert all(len(q) <= MaxPiece for q in p) and [r[:60] for r in paint(p, 80, 50, 3, -9)] == rows

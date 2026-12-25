@@ -414,7 +414,7 @@ def snapShades(im):
     im.putdata([(shade(r, g, b) * 85,) * 3 + (255,) if a >= 128 else (0, 0, 0, 0) for r, g, b, a in im.getdata()])
     return im
 
-def loadCustom(tmx, h):
+def loadCustom(tmx, h, shown=snapShades):   # shown: a picture as the game shows it (dxcard.py: in color)
     # the custom sprites of a map: (pieces layered like scenery, pieces painted on top, their pictures by key)
     name = os.path.basename(tmx)
     root = ET.parse(tmx).getroot()
@@ -425,7 +425,7 @@ def loadCustom(tmx, h):
         at = props(obj); sprite = at.get('sprite'); key = ('custom', sprite)
         if sprite not in pictures: sys.exit(f'{name}: custom object {obj.get("id")} shows the sprite "{sprite}", the map holds no such picture')
         if key not in art:
-            try: art[key] = snapShades(Image.open(io.BytesIO(base64.b64decode(pictures[sprite]))))
+            try: art[key] = shown(Image.open(io.BytesIO(base64.b64decode(pictures[sprite]))))
             except (ValueError, OSError): sys.exit(f'{name}: the sprite "{sprite}" is no picture')
         ox, oy = float(obj.get('x')), float(obj.get('y'))
         (over if at.get('top') == 'true' else under).append((key, round(ox - oy + h * 24 - art[key].width / 2), sceneryPlace(ox, oy, h)[1], ox + oy))
