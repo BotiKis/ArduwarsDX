@@ -86,7 +86,7 @@ SceneryNames = {54: 'barn', 55: 'ruin 1', 56: 'ruin 2', 57: 'ruin 3', 58: 'buoy'
                 95: 'two trees 1', 96: 'two trees 2', 97: 'field', 98: 'field 2',
                 110: 'tuft 1', 111: 'tuft 2', 112: 'tuft 3', 113: 'tuft 4', 114: 'tuft 5', 115: 'tuft 6',
                 131: 'tall grass 1', 132: 'tall grass 2', 133: 'tall grass 3', 134: 'tall grass 4'}
-Rocky, Stones = range(583, 647), range(525, 531)   # DX: rocky ground (also on forest, hill and mountain, where grass shows), loose stones
+Rocky, Stones = range(583, 647), range(525, 531)   # DX: rocky ground, loose stones
 DirtSlots, TextureSlots = range(116, 131), (*range(135, 455), *Rocky)
 GroundSlots = (*DirtSlots, *TextureSlots)   # dirt road tracks and ground textures: on a tile middle, on plains, stamped on their tile's ground
 SceneryNames.update({s: 'dirt road' for s in DirtSlots}); SceneryNames.update({s: 'stones' for s in Stones})
@@ -340,10 +340,10 @@ def sceneryPlace(ox, oy, h):
     return round(ox - oy + h * 24 - 24), round((ox + oy) / 2 - 24)
 
 def texGround(i, j, w, h, tiles, decks):
-    # what a ground texture finds on tile (i, j): 'land' (plains, grass, fields), 'road' (a flat road), or None
+    # what a ground texture finds on tile (i, j): 'land' (plains, grass, fields, and forest, hill, mountain: there it shows only where the tile shows grass, onRough in bake()), 'road' (a flat road), or None
     if not (0 <= i < w and 0 <= j < h) or any(d[:2] == (i, j) for d in decks): return None
     t = tiles[j * w + i]
-    return 'land' if terrainKind(t) == 0 else 'road' if t in FlatRoads else None
+    return 'land' if terrainKind(t) in (0, 1, 2, 6) else 'road' if t in FlatRoads else None
 
 def loadScenery(tmx, w, h, tiles, decks=()):
     # the pieces of the object layer "Scenery": (slot, left, top, sort key x + y), and the ground texture pieces that
@@ -364,7 +364,7 @@ def loadScenery(tmx, w, h, tiles, decks=()):
                 dx, dy = ox - (24 * c + 24), oy - (24 * r + 24)
                 sx, sy = round(dx - dy), round((dx + dy) / 2)
                 if sx or sy: shifted.append((slot, c, r, sx, sy)); continue   # any tile of the map, its pixels are cut to the ground (shiftedParts)
-                if not texGround(c, r, w, h, tiles, decks) and not (slot in Rocky and terrainKind(tiles[r * w + c]) in (1, 2, 6)): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on plains, grass, fields or a flat road, no bridge')
+                if not texGround(c, r, w, h, tiles, decks): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on plains, grass, fields, forest, hill, mountain or a flat road, no bridge')
                 out.append((slot, *sceneryPlace(24 * c + 24, 24 * r + 24, h), 24 * (c + r) + 48))
                 continue
             kind = terrainKind(tiles[r * w + c])
@@ -382,7 +382,7 @@ def onGround(x, y):
 def shiftedParts(shifted, w, h, tiles, decks, art):
     # A texture patch off the tile middle: the same pieces as on the grid, all moved by the same picture pixels. Each
     # piece is cut by the tile every pixel is seen on (the frontmost one whose ground covers it), and each part is
-    # stamped with that tile's ground, so no tile in front cuts it: (slot, diagonal, picture, left, top). Pixels off the
+    # stamped with that tile's ground, so no tile in front cuts it: (slot, column, row, picture, left, top). Pixels off the
     # map, on other ground or on a bridge are dropped. A road tile takes pixels only when a piece of the same patch
     # (texture and shift) stands on it.
     patch = lambda slot, sx, sy: ((slot - TextureSlots[0]) // 64, sx, sy)
@@ -405,7 +405,7 @@ def shiftedParts(shifted, w, h, tiles, decks, art):
             if not ground or ground == 'road' and (*patch(slot, sx, sy), i, j) not in standing: continue
             part = Image.new('RGBA', (48, 64))
             for px, py, color in dots: part.putpixel((px, py), color)
-            parts.append((slot, i + j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16))
+            parts.append((slot, i, j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16))
     return parts
 
 def snapShades(im):
@@ -454,14 +454,14 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
     def stand(art, x, y):
         pic.alpha_composite(art, (x, y))
         if lay: lay.paste((0, 0, 0, 0), (x, y, x + art.width, y + art.height), art.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
-    def onRock(k, px, s):   # rocky ground on a forest, hill or mountain tile only where that tile shows grass: its trees and peaks stay in front
-        im, d = pieces[k], (px - (h - 1) * 24) // 24
-        t = tiles[(s + d) // 2 + (s - d) // 2 * w]
-        if k not in Rocky or terrainKind(t) not in (1, 2, 6): return im
-        im = im.copy(); q = terrain[t].load(); p = im.load(); off = im.height - 48; lawn = terrain[15].getpixel((24, 28))
+    def onRough(k, im, x, y, c, r):   # a ground texture on a forest, hill or mountain tile only where that tile shows grass: its trees and peaks stay in front
+        t = tiles[r * w + c]
+        if k not in TextureSlots or terrainKind(t) not in (1, 2, 6): return im
+        u, v = x - (c - r) * 24 - (h - 1) * 24, y - (c + r) * 12   # the texture's corner on the tile's picture
+        im = im.copy(); q = terrain[t].load(); p = im.load(); lawn = terrain[15].getpixel((24, 28))
         for j in range(im.height):
-            for i in range(48):
-                if j < off or q[i, j - off] != lawn: p[i, j] = (0, 0, 0, 0)
+            for i in range(im.width):
+                if not (0 <= i + u < 48 and 0 <= j + v < 48) or q[i + u, j + v] != lawn: p[i, j] = (0, 0, 0, 0)
         return im
     for s in range(w + h - 1):
         for c in range(w):
@@ -470,8 +470,12 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
                 t, x = tiles[r * w + c], (c - r) * 24 + (h - 1) * 24
                 if tall.get(t): stand(terrain[t], x, s * 12)
                 else: pic.alpha_composite(terrain[t], (x, s * 12))
-        ground = [(k, onRock(k, px, s), px, py + 48 - pieces[k].height) for k, px, py, key in scenery if k in GroundSlots and key == 24 * s + 48]
-        ground += [(k, im, x, y) for k, d, im, x, y in parts if d == s]
+        ground = []
+        for k, px, py, key in scenery:
+            if k in GroundSlots and key == 24 * s + 48:
+                d = (px - (h - 1) * 24) // 24; x, y = px, py + 48 - pieces[k].height
+                ground.append((k, onRough(k, pieces[k], x, y, (s + d) // 2, (s - d) // 2), x, y))
+        ground += [(k, onRough(k, im, x, y, i, j), x, y) for k, i, j, im, x, y in parts if i + j == s]
         for k, im, x, y in sorted(ground, key=lambda p: (p[0] not in TextureSlots, p[0])):
             pic.alpha_composite(im, (x, y))   # ground pieces lie on their own tile, textures in slot order under a dirt road: art of the tiles in front still covers them
         for k, px, py, key in scenery:   # a flat piece lies over the diagonals before and after its own: right after the terrain of the next one
@@ -892,21 +896,28 @@ def test():
     low = Image.new('RGBA', (48, 64)); low.putpixel((24, 44), (0, 0, 255, 255)); top = Image.new('RGBA', (48, 64)); top.putpixel((24, 44), (255, 0, 0, 255))
     pic = bake(2, 2, [0] * 4, [], [ground], [], (), (), [(116, *sceneryPlace(24, 24, 2), 48), (135, *sceneryPlace(24, 24, 2), 48)], {116: top, 135: low})[0]
     assert (255, 0, 0, 255) in set(pic.getdata()) and (0, 0, 255, 255) not in set(pic.getdata())
-    # ground textures: on a tile middle only on land or a flat road, not on a ramp or under a bridge
-    assert [texGround(0, 0, 1, 1, [t], ()) for t in (15, 30, 36, 17, 0)] == ['land', 'road', None, None, None]
+    # ground textures: on a tile middle only on land, forest, hill, mountain or a flat road, not on a ramp, water or under a bridge
+    assert [texGround(0, 0, 1, 1, [t], ()) for t in (15, 30, 36, 17, 18, 19, 0)] == ['land', 'road', None, 'land', 'land', 'land', None]
     assert texGround(0, 0, 1, 1, [15], [(0, 0, 2)]) is None and texGround(1, 0, 1, 1, [15], ()) is None
     # off the middle: cut by the tile under each pixel, so no tile in front cuts it
     full = Image.new('RGBA', (48, 64)); flat = Image.new('RGBA', (48, 48))
     for y in range(24):
         for x in range(48):
-            if abs(x + 0.5 - 24) / 24 + abs(y + 0.5 - 12) / 12 <= 1: full.putpixel((x, 32 + y), (255, 0, 0, 255)); flat.putpixel((x, 16 + y), (255, 255, 255, 255))
+            if abs(x + 0.5 - 24) / 24 + abs(y + 0.5 - 12) / 12 <= 1: full.putpixel((x, 32 + y), (255, 0, 0, 255))
+            if onGround(x, y): flat.putpixel((x, 16 + y), (255, 255, 255, 255))
     count = lambda im: sum(1 for p in im.getdata() if p == (255, 0, 0, 255))
     def shown(cells, tiles):
         terrain = {t: flat for t in tiles}
         return count(bake(3, 3, tiles, [], terrain, [], parts=shiftedParts(cells, 3, 3, tiles, (), {135: full}))[0])
     land, middle = [15] * 9, [(135, 1, 1, 10, 3)]
     assert shown(middle, land) == count(full)
-    assert 0 < shown(middle, land[:5] + [17] + land[6:]) < count(full)   # pixels on a forest tile (2, 1) are dropped
+    assert 0 < shown(middle, land[:5] + [0] + land[6:]) < count(full)   # pixels on a water tile (2, 1) are dropped
+    assert shown(middle, land[:5] + [17] + land[6:]) == count(full)   # a forest tile takes them (its art here is the plain tile)
+    # on a hill a texture shows only where the tile shows grass, on the tile middle and off it
+    hill = flat.copy(); hill.putpixel((24, 28), (0, 0, 0, 255))
+    onHill = lambda tile, **more: count(bake(3, 3, land[:4] + [18] + land[5:], [], {15: flat, 18: tile}, [], **more)[0])
+    for more in ({'scenery': [(135, *sceneryPlace(48, 48, 3), 96)], 'pieces': {135: full}}, {'parts': shiftedParts([(135, 1, 1, 2, 1)], 3, 3, land[:4] + [18] + land[5:], (), {135: full})}):
+        assert onHill(hill, **more) == onHill(flat, **more) - 1
     assert 0 < shown([(135, 0, 0, 0, -6)], land) < count(full)   # and the ones off the map
     # a road tile takes them only when a piece of the patch stands on it
     roadAt = lambda i: [30 if k == i else 15 for k in range(9)]
