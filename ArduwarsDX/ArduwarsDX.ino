@@ -5,6 +5,7 @@
 // noinline in the code: a function that is smaller shared than copied into its callers, each one measured (inline.py in the workspace's spikes/lean).
 // Compiler settings that make the code smaller, for everything below. Together about 500 bytes less than with the first two alone.
 #pragma GCC optimize ("no-move-loop-invariants", "no-tree-loop-im", "no-caller-saves", "no-tree-loop-optimize", "no-ssa-phiopt", "no-guess-branch-probability")
+#include "Features.h"
 #include "Device.h"
 #include "Match.h"
 #include "MapView.h"
