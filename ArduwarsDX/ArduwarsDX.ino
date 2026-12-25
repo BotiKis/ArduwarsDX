@@ -76,5 +76,5 @@ void loop() {
   saveMatch();
 }
 #ifndef CHSIM
-#include "order.h"   // where the functions lie in the program, about 900 bytes (tools/order.py)
+#include "order.h"   // where the functions lie in the program, about 1,500 bytes (tools/order.py)
 #endif
