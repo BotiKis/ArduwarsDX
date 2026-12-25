@@ -26,9 +26,7 @@ constexpr int HintTop = HEIGHT - 16;
 enum : uint8_t { PromptNext, PromptStart, PromptReplay, PromptSkip };   // of PromptStamp (tools/prompts.py)
 static __attribute__((noinline)) void hint(int n, int i) { stamp(n + (i * 64 + tick()) * 2, 32, HintTop, 16); }
 // Rows as wide as the screen, 8 a block
-static __attribute__((noinline)) void film(int n, int y, int h) {
-  for (int j = 0; j < h; j++) memcpy((uint8_t *)gfx_fb + (y + j) * GFX_FB_STRIDE, cardBlock(BakeBlock + n + j / 8) + j % 8 * 64, 64);
-}
+static __attribute__((noinline)) void film(int n, int y, int h) { rowsAt(BakeBlock + n, y, h, 0, 64); }
 static int textPlace(AWText text) { return ((const uint16_t *)cardBlock(BakeBlock + TextIndex + text / 256))[text % 256]; }
 static int label(AWText text) { return LabelStamp + textPlace(text) + (scene == AWScene::Story ? 2 : army()) * LabelLook; }   // the resting strip, 2 blocks, then the chosen one
 constexpr int LabelSize = 194;

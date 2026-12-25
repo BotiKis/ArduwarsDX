@@ -91,7 +91,7 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
     if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) {
       const int s = match.side, was = selUnit, side = selSide; int reach = 0, sees = 0;
       selSide = s; selUnit = 0; floodRange(); rangeOn = false;
-      for (int i = 0; i < RangeTiles; i++) reach += bitAt(rangeBits, i);
+      for (int i = 0; i < RangeTiles; i++) reach += way[i] >> 4 != 0;
       for (int c = 0; c < mapW; c++) for (int r = 0; r < mapH; r++) sees += seenBy(s, c, r);
       fprintf(f, "J %s: hit %d back %d reach %d sees %d\n", args, damage(match.units[s][0], match.units[s ^ 1][0]), damage(match.units[s ^ 1][0], match.units[s][0], true), reach, sees);
       selSide = side; selUnit = was; fclose(f);

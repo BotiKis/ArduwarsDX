@@ -11,16 +11,6 @@ static void sight(int x, int y, bool on, int tick) {    // x odd or even: a pict
   if (on) stamp(SightStamp + ((tick >> 3 & 1) * 2 + (x & 1)) * 5, (x & ~1) - 20, y - 20, 41);
   else stamp(DotStamp + (x & 1) * 3, (x & ~1) - 20, y - 11, 23);
 }
-static void glideCam(int toX, int toY) {
-  while (camX != toX || camY != toY) {
-    const int x = camX, y = camY;
-    mapPicture();
-    glideAxis(camX, toX);
-    glideAxis(camY, toY);
-    updateMapView();
-    if (camX == x && camY == y) return;   // as far as the camera goes
-  }
-}
 static __attribute__((noinline)) uint8_t aimFirst() {
   AWUnit &u = selected();
   int8_t foes[MaxUnits];
@@ -31,13 +21,10 @@ static __attribute__((noinline)) uint8_t aimFirst() {
   uint8_t result;
   int was = -1;   // the enemy in the last picture
   for (int tick = 0; ; tick++) {
-    const int x = camX, y = camY;
-    glideAxis(camX, min(max(camX, fx(chosen) - WIDTH + 28), fx(chosen) - 28));   // only as far as the enemy needs
-    glideAxis(camY, min(max(camY, fy(chosen) - HEIGHT + 44), fy(chosen) - BarH - 24));
-    updateMapView();
+    const bool moved = glideTo(min(max(camX, fx(chosen) - WIDTH + 28), fx(chosen) - 28), min(max(camY, fy(chosen) - HEIGHT + 44), fy(chosen) - BarH - 24));   // only as far as the enemy needs
     drawScene();
     AWUnit &e = enemy(foes[chosen]);
-    if (was != chosen || camX != x || camY != y) viewAgain();
+    if (was != chosen || moved) viewAgain();
     else {   // still: a clean map only under the sight with the cursor, and under the unit. All of it is too slow
       redrawPart({ fx(chosen) - 24, fy(chosen) - 21, fx(chosen) + 25, tileY(e.c, e.r) + 41, 0 });
       redrawPart({ unitX(u) - 1, unitY(u) - planeLift(u.kind()) - 1, unitX(u) + 28, unitY(u) + 28, 0 });

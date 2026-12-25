@@ -27,7 +27,7 @@ static void aiLook() {
 // Closeness of tile (c, r) to building b for a unit of `kind`, from the route maps. Move classes: foot, wheels, air, ship.
 // Closeness on the goal itself, 127 - route length elsewhere, 0 no way.
 static __attribute__((noinline)) uint8_t routeAt(uint8_t c, uint8_t r, uint8_t kind, uint8_t b) {
-  return gridByte(c, r, mapRoutes + (moveClass(kind) * buildingCount + b) * mapW * mapH);
+  return cardPeek(mapRoutes + ((moveClass(kind) * buildingCount + b) * mapH + r) * mapW + c);
 }
 
 // A story mission with an escort: the escorted unit is player 1's first.
@@ -176,35 +176,27 @@ static __attribute__((noinline)) void aiScoreTile(int c, int r) {
   if (score > work.ai.best) { work.ai.best = score; work.ai.bestC = c; work.ai.bestR = r; work.ai.target = tileTarget; }
 }
 
-// Scores every tile the unit can reach (rangeBits), a picture after every 6 tiles. The picture is drawn from here, not from aiScoreTile: the stack would get too deep.
+// Scores every tile the unit can reach, a picture after every 6 tiles. The picture is drawn from here, not from aiScoreTile: the stack would get too deep.
 static void aiScore() {
   work.ai.best = -32000;
   work.ai.target = 255;
   int n = 6;
-  int i = 0;
-  for (int wr = 0; wr < RangeSize; wr++)
-    for (int wc = 0; wc < RangeSize; wc++, i++) {
-      if (!bitAt(rangeBits, i)) continue;
-      aiScoreTile(rangeC + wc, rangeR + wr);
-      if (!--n) { n = 6; mapPicture(); }
-    }
+  for (int i = 0; i < RangeTiles; i++) {
+    if (!(way[i] >> 4)) continue;
+    aiScoreTile(rangeC + i % RangeSize, rangeR + i / RangeSize);
+    if (!--n) { n = 6; mapPicture(); }
+  }
 }
 
 // The camera glides to tile (c, r) when the player can see it.
 static void aiShow(uint8_t c, uint8_t r) {
-  if (skipping || isFog(c, r)) return;
-  while (true) {
-    int x = camX, y = camY;
-    glideTo(c, r);
-    if (x == camX && y == camY) return;
-    mapPicture();
-  }
+  if (!skipping && !isFog(c, r)) glideCam(centerX(c, r), centerY(c, r));
 }
 
 // Only the tile the unit stands on can be chosen: a held or ambushed unit attacks from where it stands.
 static void aiStay() {
-  memset(rangeBits, 0, sizeof(rangeBits));
-  setBit(rangeBits, uint8_t(selected().r - rangeR) * RangeSize + uint8_t(selected().c - rangeC));
+  memset(way, 0, sizeof way);
+  way[wayAt(selected().c, selected().r)] = 16;
 }
 
 // One unit's move: plan in pieces, walk (hidden in the player's fog), then attack, capture or fortify.

@@ -69,7 +69,7 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
     textWhite = true;
     if (roll) {
       int top = max(123 + boxByte() * 2 - (story.open >> 2), 0);   // the end picture's, it stays at 0. The menu's roll has none (wave)
-      if (!story.wave) for (int y = max(top, clipY0); y < clipY1; y++) memcpy(gfx_fb + y * GFX_FB_STRIDE, cardBlock(StripBlock + EndStrip + (y - top) / 8) + (y - top) % 8 * GFX_FB_STRIDE, GFX_FB_STRIDE);
+      if (!story.wave) rowsAt(StripBlock + EndStrip, top, HEIGHT, 0, 64);
       if (top > clipY0) storyLetters(0, 0, 255);   // below the end picture's first row is no text
     }
   } else {
@@ -178,9 +178,7 @@ static __attribute__((noinline)) void drawStory() {
 
 static void storyBegin() {   // no map from here on: all of the pool is cache
   enter(AWScene::Story);
-  mapBytes = 0;
-  mapHdr = { 0, 0, 0, ContinentWide };
-  for (uint8_t i = 0; i < 3; i++) mapPics[i] = StripBlock + ContinentStrip + continentPart[i];
+  mapHdr = { 0, 0, 0, ContinentWide, { StripBlock + ContinentStrip + continentPart[0], StripBlock + ContinentStrip + continentPart[1], StripBlock + ContinentStrip + continentPart[2] } };
   clearCache(0);
   drawAll = true;
 }

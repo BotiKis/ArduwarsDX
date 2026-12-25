@@ -30,7 +30,7 @@ constexpr uint8_t FirstPlane = 10, FirstShip = 14, KindCount = 19;
 constexpr uint8_t Assist = 4, Airlift = 13, Lander = 16, Bulwark = 18;
 static_assert(KindCount <= 24, "the attack table has 24 bits, the draw list 5 kind bits");
 
-// 8 bytes per unit, so that unit i is a shift away and every field a plain load. The card has them packed in 4 bytes, the save in 3 (unpack).
+// 8 bytes per unit, so that unit i is a shift away and every field a plain load. On the card and in the save they are the same.
 // Room for 24 kinds: a 20th and more go into unitMove, unitPrice, unitSight, unitStats and attackTable (Rules.h),
 // the art tools (unit sheets in groups of 8), tools/mapconv.py and the Map Builder. Planes and ships move up then:
 // check the kind numbers in Airlift and in Battle.h's idle step.
@@ -44,18 +44,6 @@ struct AWUnit {
   uint8_t high : 1;       // on a mountain or a building: sees 1 farther (setHigh in Rules.h)
   uint8_t kind() const { return type; }
 };
-// a: column 5 bits, moved, fortified, seen. b: row 5 bits, high, facing 2 bits.
-static __attribute__((noinline)) void unpack(AWUnit &u, int a, int b, int type, int health) {
-  u.c = a & 31;
-  u.moved = a >> 5 & 1;
-  u.fortified = a >> 6 & 1;
-  u.seen = a >> 7;
-  u.r = b & 31;
-  u.high = b >> 5 & 1;
-  u.facing = b >> 6;
-  u.type = type;
-  u.health = health;
-}
 
 // 1 byte per building. Building i is building i of the map on the SD card.
 // Building kinds (map order): 0 HQ, 1 City, 2 Workshop, 3 Airport, 4 Shipyard, 5 Lab. The shops are 2-4.
@@ -86,17 +74,19 @@ struct AWMatch {
   uint16_t goalLine;      // the text number of the line that tells it (maps other than story missions), 0 none
 };
 
-AWMatch match;
 // The characters of a match outside the story: who leads each side (0 none), the charge of the skill (full at 6), and until that side's next turn
 // the unit that gave SIGNAL (its number + 1, the enemy sees it) and if the skill is on. In the save behind the match.
 enum : uint8_t { NoLead, Mira, Pip, Branka, Vree, Twins, Orm, Sable, Tomas };
 constexpr uint8_t SkillUsed = 128, SignalLost = 127;   // of signal: the unit is gone
 struct AWLeads { uint8_t who[2], charge[2], signal[2]; };
-AWLeads leads;
+struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWon; } kept;   // all that the save holds, as it is
+// quiet, the options: how much is taken off the volume, the music, the effects, the menus' beeps, 0 to Levels (silent). storyWon: the won missions, a bit each.
+#define match kept.match
+#define leads kept.leads
+#define quiet kept.quiet
+#define storyWon kept.storyWon
 static __attribute__((noinline)) int skillOn(int side) { return leads.signal[side] & SkillUsed ? leads.who[side] : 0; }
 constexpr uint8_t Levels = 5;
-uint8_t quiet[4] = { 0, 2, 0, 0 };   // the options: how much is taken off the volume, the music, the effects, the menus' beeps, 0 to Levels (silent). In the save too
-uint16_t storyWon;   // story mode: the won missions (up to 16), a bit each, in their own save block (progress, ArduwarsFX.ino)
 
 // A story mission's record on the card (storyMissions, tools/story.py).
 enum : uint8_t { MisMap, MisGoal, MisNeeds = 4, MisX, MisY, MisCam, MisName = 9, MisBefore = 11, MisAfter = 13, MisNeedsHigh = 15, MissionSize = 16 };

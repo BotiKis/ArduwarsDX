@@ -26,6 +26,8 @@ RAMFUNC(awRow) static void convertRow(const uint16_t *s, uint16_t *o) {
 static __attribute__((noinline)) void sendLine(int row) {
   static uint32_t line[GFX_FB_STRIDE / 4];
   const uint32_t *s = (const uint32_t *)(gfx_fb + row * GFX_FB_STRIDE);
+  static uint32_t blank[GFX_FB_STRIDE / 4];
+  if (row < shut || row >= 128 - shut) s = blank;
   if (barOn && row < BarH) { barLine(row, s, line); s = line; }
   convertRow((const uint16_t *)s, rowsOut + (row & 1) * RowOut);
 }
