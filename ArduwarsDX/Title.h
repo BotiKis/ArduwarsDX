@@ -37,7 +37,6 @@ static void drawMenu() { AWRect o = over; menuRows(o.y0, some(o) ? o.y1 : o.y0);
 // No map from here on: the whole pool is cache.
 static void menuBegin(AWScene s) {
   enter(s);
-  mapBytes = 0;
   clearCache(0);
   list.pin = 0;
 }

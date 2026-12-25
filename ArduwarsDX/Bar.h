@@ -13,6 +13,7 @@ struct AWBar {
   uint8_t charge;                       // of the skill, 255: no strip
 };
 static AWBar bar;
+static volatile uint8_t shut;   // the wipe: so many rows at the top and the bottom go out black
 static volatile bool barOn;   // the picture being sent has it
 
 // The strip in a row of the screen: 6 pixels of its end at x, all before them (right: after them) in one color.

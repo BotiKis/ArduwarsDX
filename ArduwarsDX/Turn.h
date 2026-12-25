@@ -259,27 +259,20 @@ static void turnBand() {
 }
 
 // The wipe: black bars close in from the top and the bottom, about 6 rows each per picture (12 pictures, 0.24 s).
-// Out: they meet in the middle. In: they open from black.
-static void wipe(bool in) {
-  bool map = wiping = scene == AWScene::Map;
+// Out: they meet in the middle. In: they open from black. The bars are only in what goes to the screen (shut, Bar.h): the new screen is drawn once, behind them.
+static __attribute__((noinline)) void wipe(bool in) {
+  wiping = true;
+  if (in) {   // all of the new screen, still behind black
+    if (scene == AWScene::Map) { drawAll = mapNew = true; drawMap(); } else battleRows(0, HEIGHT, 3);
+  }
   for (int step = 0; step < 12; step++) {
-    int shift = in ? 66 - 6 * step : 6 * (step + 1);   // rows covered on each side
     sent();
-    if (map) {   // closing: the bars alone. Opening: only the rows that come free
-      if (in && shift < HEIGHT / 2) { openMap(shift); nextPicture(); continue; }
-    }
-    else if (in && shift < HEIGHT / 2 && scene == AWScene::Battle) {   // the battle scene opens: only the rows that come free
-      battleRows(shift, shift + 6, 3);
-      battleRows(HEIGHT - 6 - shift, HEIGHT - shift, 3);
-      nextPicture();
-      continue;
-    }
-    if (shift > HEIGHT / 2) shift = HEIGHT / 2;
-    fillRect(0, 0, WIDTH, shift, Black);
-    fillRect(0, HEIGHT - shift, WIDTH, shift, Black);
+    shut = in ? 66 - 6 * step : 6 * step + 6;
     nextPicture();
   }
-  if (map && in) { openMap(0); over = { 0, HEIGHT, 0, HEIGHT }; }
+  sent();
+  if (!in) fillRect(0, 0, WIDTH, HEIGHT, Black);
+  shut = 0;
   wiping = false;
 }
 
@@ -455,11 +448,11 @@ static void upkeep() {
 // a count, then per unit its day, its side and the AWUnit). A taken tile or a full army: that one stays away.
 // Side 2: that day the player 2 unit holding this tile stops holding (a dead one's tile is empty or free to move).
 static void reinforce() {
-  cardSeek(mapGrid + mapW * mapH);
-  for (int n = cardByte(); n; n--) {
-    int day = cardByte(), s = cardByte();
+  const uint8_t *p = (const uint8_t *)(mapBlds + buildingCount);
+  for (int n = *p++; n; n--, p += 2 + sizeof(AWUnit)) {
+    int day = p[0], s = p[1];
     AWUnit u;
-    cardUnit(u);
+    memcpy(&u, p + 2, sizeof u);
     if (day != match.day) continue;
     if (s > 1) {
       uint8_t i = unitAt(1, u.c, u.r);
@@ -672,11 +665,14 @@ static __attribute__((noinline)) void glideAxis(int &cam, int to) {
   else if (uint16_t(d + 3) > 6) to = cam + (d >> 2);   // 4 pixels or more away
   cam = to;
 }
-static void glideTo(uint8_t c, uint8_t r) {
-  glideAxis(camX, centerX(c, r));
-  glideAxis(camY, centerY(c, r));
+static __attribute__((noinline)) bool glideTo(int x, int y) {   // false: it stands there, or at the camera's end
+  const int wasX = camX, wasY = camY;
+  glideAxis(camX, x);
+  glideAxis(camY, y);
   updateMapView();
+  return camX != wasX || camY != wasY;
 }
+static __attribute__((noinline)) void glideCam(int x, int y) { while (glideTo(x, y)) mapPicture(); }
 
 // Unit i of a side leaves the map (it blew up in the battle scene).
 // The units inside a carrier go down with it.
@@ -766,28 +762,6 @@ static int nextTarget(int from, int dir) {
     if (isTarget(from)) return from;
   }
   return from;
-}
-
-// The targets show like the move range, the camera glides to the chosen one. The D-pad steps through
-// them (right and down forward, left and up back), B attacks, A goes back to the menu (returns false).
-static bool chooseTarget() {
-  uint8_t t = nextTarget(enemyCount() - 1, 1);
-  rangeOn = cursorShown = true;
-  prepareCursor();
-  while (true) {
-    mapPicture();
-    AWUnit &e = enemy(t);
-    glideTo(e.c, e.r);
-    if (confirmed()) { fight(t); return true; }
-    if (backed()) {
-      centerOnUnit(selected());
-      updateMapView();
-      return false;
-    }
-    if (justPressed(LEFT_BUTTON | RIGHT_BUTTON | UP_BUTTON | DOWN_BUTTON)) playSound(SoundCursor);
-    if (justPressed(RIGHT_BUTTON | DOWN_BUTTON)) t = nextTarget(t, 1);
-    if (justPressed(LEFT_BUTTON | UP_BUTTON)) t = nextTarget(t, -1);
-  }
 }
 
 // Infantry on a building that is not its side's: the building loses the unit's health in capture
@@ -1043,14 +1017,12 @@ static void shop(uint8_t kind) {
 
 // ---- The save ----
 
-// The match in one block of the card (at most 507 bytes): all of AWMatch, but the units packed in 3 bytes each (unpack in Match.h).
+// The match in one block of the card: AWKept as it is.
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
 // AWSAVE.BIN has two blocks, written in turn: when the power goes in the middle of a save, the one before is still there.
 // A block: the sum of what follows (4 bytes), which save it is (1 byte, counts up), the match.
-constexpr uint8_t SaveVersion = 4;   // another one after every change of what is in it: older saves then do not count
-constexpr uint16_t SaveHead = offsetof(AWMatch, units), SaveTail = sizeof(AWMatch) - offsetof(AWMatch, cargo);
-constexpr uint16_t SaveSize = SaveHead + SaveTail + 2 * MaxUnits * 3 + 2 + sizeof(AWLeads) + sizeof quiet;   // the won missions, then the characters, then the sound levels
-static_assert(SaveSize <= 507, "the match must fit a block");
+constexpr uint8_t SaveVersion = 5;   // another one after every change of what is in it: older saves then do not count
+static_assert(sizeof kept <= 504, "the save must fit a block");
 static uint8_t saveCount;   // the last save's number
 static __attribute__((noinline)) uint32_t saveSum(const uint8_t *b) {
   uint32_t s = SaveVersion;
@@ -1062,22 +1034,10 @@ static const uint8_t *savedAt(int i) {   // 0: no good save there
   return *(const uint32_t *)b == saveSum(b) ? b + 4 : nullptr;
 }
 static void saveMatch() {
-  uint8_t *b = scratch(), *p = b + 5;
+  uint8_t *b = scratch();
   const uint8_t n = saveCount + 1;
   b[4] = n;
-  memcpy(p, &match, SaveHead);
-  memcpy(p + SaveHead, match.cargo, SaveTail);
-  p += SaveHead + SaveTail;
-  const AWUnit *u = match.units[0];
-  for (int i = 2 * MaxUnits; i; i--, u++) {
-    *p++ = u->c | u->moved << 5 | u->fortified << 6 | u->seen << 7;
-    *p++ = u->r | (u->health & 8) << 2 | u->facing << 6;
-    *p++ = u->type | u->health << 5;
-  }
-  *p++ = storyWon;
-  *p++ = storyWon >> 8;
-  memcpy(p, &leads, sizeof leads);
-  memcpy(p + sizeof leads, quiet, sizeof quiet);
+  memcpy(b + 8, &kept, sizeof kept);
   *(uint32_t *)b = saveSum(b);
   if (saveWrite(n & 1, b)) saveCount = n;   // else the next save tries the same block again
   else cardRunCount = 0;                    // and the card starts anew
@@ -1088,15 +1048,8 @@ static bool loadMatch() {
   p = savedAt(1);
   if (even >= 0 && (!p || int8_t(even - *p) > 0)) p = savedAt(0);
   if (!p) return false;
-  saveCount = *p++;
-  memcpy(&match, p, SaveHead);
-  memcpy(match.cargo, p + SaveHead, SaveTail);
-  p += SaveHead + SaveTail;
-  AWUnit *u = match.units[0];
-  for (int i = 2 * MaxUnits; i; i--, p += 3) unpack(*u++, p[0], p[1], p[2] & 31, p[2] >> 5 | (p[1] & 0x20) >> 2);
-  storyWon = p[0] | p[1] << 8;
-  memcpy(&leads, p + 2, sizeof leads);
-  memcpy(quiet, p + 2 + sizeof leads, sizeof quiet);
+  saveCount = *p;
+  memcpy(&kept, p + 4, sizeof kept);
   return true;
 }
 
@@ -1116,11 +1069,7 @@ static void startMatch(int map) {
   loadMap(map);
   match.day = 1;
   if (mission--) for (int i = 0; i < 3; i++) match.goal[i] = missionByte(mission, MisGoal + i);
-  if (saved) {   // over the start: loadMap set the start owners and views
-    loadMatch();
-    for (uint8_t side = 0; side < 2; side++)
-      for (int i = 0; i < match.unitCount[side]; i++) setHigh(unitOf(side, i));
-  }
+  if (saved) loadMatch();   // over the start: loadMap set the start owners and views
   playTheme(cardPeek(missionThemes + match.mission) + 1);   // the game theme, or a story mission's battle
   winner = 0;
   turn = AWTurn::Free;

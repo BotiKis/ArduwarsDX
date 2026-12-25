@@ -240,25 +240,28 @@ def main(names):
         mapBlocks = (len(lines) - commonPieces) // 2
         lines += tops
         blds.sort(key=lambda b: (b[0] + b[1], b[4]))
-        first = [next((j for j, b in enumerate(blds) if b[0] + b[1] >= s), len(blds)) for s in range(w + h - 1)]
         money, units, late = mapconv.startSetup(path, w, h, tiles, blds)
         start = bytearray(mapconv.startData(w, h, grid, blds, mapconv.unitStarts(path), (money, units)))
         for i in (128 + 4 + 4, 128 + 4 + 6):   # the views' y: this screen is 64 rows higher, its middle 32 lower
             start[i:i + 2] = ((int.from_bytes(start[i:i + 2], 'little') - 32) & 0xFFFF).to_bytes(2, 'little')
         at = number(text.index(line)) if line else 0
-        ram = bytes(grid) + bytes(late) + bytes(first)
-        for c, r, k, o, px, py, m in blds: ram += bytes([c, r, k + 16 * mapconv.picture(k, o, m)]) + px.to_bytes(2, 'big', signed=True) + py.to_bytes(2, 'big', signed=True)
+        def unit(u): a, b, k, hp = u; return bytes([a & 31, b & 31, k, hp, b >> 6, a >> 5 & 1, a >> 6 & 1, a >> 7 | (b >> 5 & 1) << 1])   # AWUnit (Match.h)
+        end = 142 + 2 * mapconv.MaxUnits * 4   # mapconv packs a unit in 4 bytes, and its tall tiles (the first 128) are not needed: the grid says it
+        start = bytes(start[128:142]) + b''.join(unit(start[i:i + 4]) for i in range(142, end, 4)) + bytes(start[end:])
+        late = bytes(late[:1]) + b''.join(bytes(late[i:i + 2]) + unit(late[i + 2:i + 6]) for i in range(1, len(late), 6))
+        ram = bytes(grid)
+        for c, r, k, o, px, py, m in blds:   # AWBld (MapView.h)
+            ram += bytes([c, r, k + 16 * mapconv.picture(k, o, m)]) + struct.pack('2b', px - (c - r) * 24 - (h - 1) * 24, py - (c + r) * 12)
+        ram += late
         sb = len(strip) // 512
         starts = [sb + sum(map(len, parts[:i])) // 512 for i in range(5)]
         strip += b''.join(parts)
-        firstAt = len(grid) + len(late)
         routeAt = len(routeData)
         kinds = [g & 7 for g in grid]
         for b in blds:
             if b[2] == 4: kinds[b[1] * w + b[0]] = 7   # as mapconv.main
         routeData += mapconv.routes(w, h, kinds, blds)
-        records.append(bytes([w, h, len(blds), W // 256]) + b''.join(v.to_bytes(3, 'big') for v in starts) + mapBlocks.to_bytes(3, 'big')
-                       + len(ram).to_bytes(2, 'big') + firstAt.to_bytes(2, 'big') + (firstAt + len(first)).to_bytes(2, 'big') + routeAt.to_bytes(3, 'big')
+        records.append(struct.pack('<4B7IH2x', w, h, len(blds), W // 256, *starts, mapBlocks, routeAt, len(ram))   # AWMapHeader
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
         print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, map blocks {[len(p) // 512 for p in parts]}')
     parts, _, W = layouts(C('continentIso_128x128.png'), 16, 17, [0] * 272, 'Story')   # 768x384
@@ -280,7 +283,8 @@ def main(names):
     data += bytes([len(names)])   # the list ends before the story's maps
     at = len(data) + 3 * len(records)
     for r in records: data += at.to_bytes(3, 'big'); at += len(r)
-    for r in records: data += r
+    recordAt = []
+    for r in records: recordAt.append(len(data)); data += r
     const('mapLists', len(data)); at = 0
     for run, rows in listLines: data += bytes([at, len(rows)]) + number(run).to_bytes(2, 'little'); at += len(rows)
     const('mapLines', len(data)); data += bytes(m for _, rows in listLines for m in rows)
@@ -332,9 +336,12 @@ def main(names):
     data += tables.ljust(1024, b'\0'); assert len(tables) <= 1024
     const('SoundBlock', len(data) // 512); data += effects()
     const('RouteData', len(data))
+    routeStart = len(data)
     data += routeData + bytes(-len(routeData) % 512)
     const('PieceBlock', len(data) // 512)
     const('StripBlock', len(data) // 512 + pieceBlocks)
+    for a in recordAt:   # the places on the card, now that they are known
+        v = struct.unpack_from('<7I', data, a + 4); struct.pack_into('<7I', data, a + 4, *(x + len(data) // 512 + pieceBlocks for x in v[:5]), v[5], v[6] + routeStart)
     const('NewColors', (len(data) // 512 + pieceBlocks + menuAt) * 512); const('BakeBlock', len(data) // 512 + pieceBlocks + menuAt + menu['bake'])   # the menus' colors and pictures
     const('ColorsChar', (charAt - menuAt) * 16)   # for newColors: the 8 leaders on the dark map, the picker and VS screen, the dark battle
     for name, n in chars['at'].items(): const(name, charAt - menuAt - menu['bake'] + n)   # from BakeBlock on, as the menus' pictures

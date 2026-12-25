@@ -68,7 +68,12 @@ constexpr uint8_t WindowSize = 128;
 #include "CardFile.h"
 uint8_t cardRunCount;
 constexpr uint32_t NoBlock = 0xFFFFFFFF;
-uint32_t mapPieces;                     // the blocks between piece MapPieces and the first one of the map in play
+// The start of a map's record, as tools/dxcard.py packs it: size in tiles, the building count, the width of the map picture on the card in 256 pixels, the card
+// blocks of the picture as V, H, S, U, C, the blocks between piece MapPieces and the map's first one, the address of the AI's route maps, the bytes that stay in RAM.
+struct AWMapHeader { uint8_t w, h, count, wide; uint32_t pics[5], pieces, routes; uint16_t bytes; } mapHdr;
+#define mapPics mapHdr.pics
+#define mapPieces mapHdr.pieces
+#define mapRoutes mapHdr.routes
 uint32_t scratchBlock = NoBlock;        // the card block in the scratch buffer
 uint8_t pictureReads;                   // blocks read for this picture
 
@@ -103,12 +108,6 @@ static void clearCache(int from) {
   slotCount = min((PoolSize - from) / SlotSize, MaxSlots);
   memset(slotTag, 0xFF, sizeof(slotTag));
 }
-// 648 bytes for the move range: the cache's last 3 slots, what was in them comes from the card again. The library's send
-// buffers are too small for it, they hold 1 row of the screen instead of 2 (tools/game.py), which saves 512 bytes.
-static uint8_t *workArea() {
-  for (int i = slotCount - 3; i < slotCount; i++) slotTag[i] = NoTag;
-  return slots + (slotCount - 3) * SlotSize;
-}
 static int findSlot(int tag) {
   for (int i = 0; i < slotCount; i++) if (slotTag[i] == tag) return i;
   return -1;
@@ -133,14 +132,11 @@ static __attribute__((noinline)) const uint8_t *cached(int tag) {
   return slots + s * SlotSize;
 }
 
-// Reading the data part byte by byte: cardSeek, then cardByte. The map in play lies in RAM.
-uint32_t mapAt;          // where the map in play lies in the data part
-uint16_t mapBytes;       // and how much of it lies in the front of the pool
+// Reading the data part byte by byte: cardSeek, then cardByte.
 static uint32_t cardAt;  // the next byte
 static void cardSeek(uint32_t a) { cardAt = a; }
 static __attribute__((noinline)) uint8_t cardByte() {
   uint32_t a = cardAt++;
-  if (a - mapAt < mapBytes) return pool[a - mapAt];
   return cached(DataTag | a / WindowSize)[a % WindowSize];
 }
 
@@ -249,15 +245,16 @@ static bool justPressed(uint8_t b) { return buttonsNow & ~buttonsBefore & b; }
 #ifdef CHSIM
 static void soundPicture();   // Music.h
 #endif
-#ifdef CHSIM   // the library's driver knows no top bar: it goes into the buffer until the picture is sent
+#ifdef CHSIM   // the library's driver knows no top bar and no wipe: they go into the buffer until the picture is sent
 static void barIn(bool on) {
-  static uint8_t under[BarH * GFX_FB_STRIDE];
+  static uint8_t under[HEIGHT * GFX_FB_STRIDE];
   static bool in;
   if (!on && in) memcpy(gfx_fb, under, sizeof under);
-  in = on && barOn;
+  in = on && (barOn || shut);
   if (!in) return;
   memcpy(under, gfx_fb, sizeof under);
-  for (int y = 0; y < BarH; y++) barLine(y, (uint32_t *)(under + y * GFX_FB_STRIDE), (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE));
+  for (int y = 0; y < HEIGHT; y++) if (y < shut || y >= HEIGHT - shut) memset(gfx_fb + y * GFX_FB_STRIDE, 0, GFX_FB_STRIDE);
+  if (barOn) for (int y = 0; y < BarH; y++) barLine(y, (uint32_t *)(under + y * GFX_FB_STRIDE), (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE));
 }
 #endif
 // Sends the picture and returns at the start of the next one: the game thinks while it is on the wire.

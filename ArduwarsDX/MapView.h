@@ -22,17 +22,11 @@ static __attribute__((noinline)) void sent() {
   glints(false);
 }
 
-uint32_t mapGrid;         // address: one byte per tile
-uint8_t *tallBits;        // in the pool, behind the map's record:  tiles with a tree or mountain top, bit r*32 + c
-// The start of a map's record (tools/dxcard.py).
-struct AWMapHeader { uint8_t w, h, count, wide; } mapHdr;   // size in tiles, the building count, the width of the map picture on the card in 256 pixels
+struct AWBld { uint8_t c, r, kind; int8_t dx, dy; };   // in the pool behind the tiles, back to front. kind: + 16 * its picture. dx, dy: how far the picture is off its tile's place
+static const AWBld *mapBlds;
 #define mapW mapHdr.w
 #define mapH mapHdr.h
 #define buildingCount mapHdr.count
-uint32_t mapPics[5];      // card blocks: the map picture as V, H, S, U, C (tools/dxcard.py)
-uint32_t mapRoutes;        // address: the AI's route maps, in the card's data part
-uint32_t mapFirstBuilding; // address: per diagonal c+r its first building
-uint32_t mapBuildings;     // address: 7 bytes per building, back to front
 int originX;
 int shownX, shownY;   // the camera of the picture in the screen buffer
 
@@ -95,12 +89,6 @@ uint8_t drawCount, listCount, drawLimit;
 int winX0, winY0;              // top left of the map picture area the list covers
 constexpr int ListW = WIDTH + 2 * ListMargin, ListH = HEIGHT + 2 * ListMargin;   // its size
 
-// Buildings in that area, for the tops in front of the cursor.
-struct AWNearBuilding { uint8_t c, r, top; int16_t x, y; };
-constexpr uint8_t MaxNear = 16;
-AWNearBuilding nearBuildings[MaxNear];
-uint8_t nearCount;
-
 uint8_t idleStep[2 * MaxUnits];    // the idle step each unit shows. They catch up a few per picture (idle)
 constexpr uint8_t Missed = 8;      // added to a unit's step: it is not drawn yet (drawUnit)
 AWRect cursorRect;                 // where the cursor's part of the list shows, on the map picture. Its tops stay inside
@@ -158,16 +146,12 @@ static __attribute__((noinline)) uint8_t cargoAt(uint8_t side, uint8_t c, uint8_
 static __attribute__((noinline)) bool loadOf(uint8_t side, uint8_t c, uint8_t r) { return cargoAt(side, c, r, 0) != 255; }
 
 // The map's byte of tile (c, r) on the SD card: terrain in the low 3 bits, 8 for a bridge, the top's number + 1 above.
-static __attribute__((noinline)) uint8_t gridByte(uint8_t c, uint8_t r, uint32_t base) {
-  return cardPeek(base + uint16_t(r * mapW) + c);
-}
+static __attribute__((noinline)) int gridAt(int c, int r) { return pool[r * mapW + c]; }
 // A unit on a bridge stands on its deck, 5 pixels up (user, 2026-11-29). On a hill 4 up, on a mountain 9 (user, 2026-12-01).
 static __attribute__((noinline)) uint8_t liftAt(uint8_t c, uint8_t r) {
-  uint8_t g = gridByte(c, r, mapGrid) & 15;
+  int g = gridAt(c, r) & 15;
   return g & 8 ? 5 : g == 2 ? 9 : g == 6 ? 4 : 0;
 }
-// Starts a read at building i of the map record.
-static __attribute__((noinline)) void seekBuilding(uint8_t i) { cardSeek(mapBuildings + i * 7); }
 static __attribute__((noinline)) int tileX(uint8_t c, uint8_t r) { return (c - r) * 24 + originX; }
 static int tileY(uint8_t c, uint8_t r) { return (c + r) * 12; }
 
@@ -184,10 +168,10 @@ static void centerOn(uint8_t c, uint8_t r) {
 }
 
 // Rows of a picture on the card (blocks from StripBlock + n on) into the clip rectangle's rows: 128 columns, 8 rows a block, or 64 columns, 16 rows a block.
-static __attribute__((noinline)) void screenRows(uint32_t n, uint8_t x, uint8_t w) {
-  int wide = w >> 1, rows = 512 / wide;
-  for (int y = clipY0; y < clipY1; y++) memcpy(gfx_fb + y * GFX_FB_STRIDE + (x >> 1), cardBlock(StripBlock + n + y / rows) + y % rows * wide, min(wide, uint8_t((clipX1 - x) >> 1)));
+static __attribute__((noinline)) void rowsAt(uint32_t n, int y, int h, int x, int wide) {   // blocks from n on, `wide` bytes a row. Only inside the clip's rows
+  for (int j = max(0, clipY0 - y); j < h && y + j < clipY1; j++) memcpy(gfx_fb + (y + j) * GFX_FB_STRIDE + x, cardBlock(n + j * wide / 512) + j * wide % 512, min(wide, (clipX1 >> 1) - x));
 }
+static void screenRows(uint32_t n, int x, int w) { rowsAt(StripBlock + n, 0, HEIGHT, x >> 1, w >> 1); }
 
 static void findCursor() {
   // Screen center to tile: undo the projection, relative to the top corner of tile (0, 0).
@@ -204,47 +188,25 @@ static void cardBytes(uint8_t *to, int n) {
   for (; n; n--) *to++ = cardByte();
 }
 
-static __attribute__((noinline)) void cardUnit(AWUnit &u) {
-  uint8_t b[4];
-  cardBytes(b, 4);
-  unpack(u, b[0], b[1], b[2], b[3]);
-}
-
 static void loadMap(uint8_t index) {
-  mapBytes = 0;
   clearCache(0);
   cardSeek(mapList + 1 + index * 3);
-  uint32_t at = card24();
-  cardSeek(at);
-  cardBytes((uint8_t *)&mapHdr, sizeof(mapHdr));
-  for (int i = 0; i < 5; i++) mapPics[i] = StripBlock + card24();
-  mapPieces = card24();
-  uint16_t bytes = card16(), first = card16(), blds = card16();
-  mapRoutes = RouteData + card24();
-  // Baked by tools/mapconv.py (startData), copied as they are: the tall tiles, each side's first view (on its HQ),
-  // the start owners and capture points.
-  uint32_t tall = cardAt;
-  cardAt += MaxMapSize * MaxMapSize / 8;
-  // AWMatch from money to the units: the map's money, the views, the unit counts. Then its start units.
-  cardBytes((uint8_t *)match.money, offsetof(AWMatch, units) - offsetof(AWMatch, money));
-  for (int i = 0; i < 2 * MaxUnits; i++) cardUnit(match.units[0][i]);
+  cardSeek(card24());
+  cardBytes((uint8_t *)&mapHdr, sizeof mapHdr);
+  const int bytes = mapHdr.bytes;
+  // Baked by tools/dxcard.py, copied as they are: AWMatch from money to the units (the map's money, each side's first view on its HQ, the unit counts,
+  // the start units), then the start owners and capture points.
+  cardBytes((uint8_t *)match.money, offsetof(AWMatch, cargo) - offsetof(AWMatch, money));
   cardBytes((uint8_t *)match.buildings, buildingCount);
   cardBytes(match.goal, sizeof(match.goal));
   cardBytes((uint8_t *)&match.goalLine, sizeof(match.goalLine));   // the map's win condition and its line
   // The rest is looked up all the time: it stays in RAM. The cache uses the end of the pool meanwhile.
-  mapGrid = cardAt;
-  mapFirstBuilding = mapGrid + first;
-  mapBuildings = mapGrid + blds;
-  uint16_t bits = mapH * (MaxMapSize / 8);   // the tall tiles and the fog, only the map's rows
-  tallBits = pool + bytes;
-  fogBits = tallBits + bits;
-  clearCache(bytes + 2 * bits);
-  for (int i = 0; i < bytes; i++) pool[i] = cardByte();
-  cardAt = tall;
-  cardBytes(tallBits, bits);
+  uint16_t bits = mapH * (MaxMapSize / 8);   // the fog, only the map's rows
+  fogBits = pool + bytes;
+  clearCache(bytes + bits);
+  cardBytes(pool, bytes);
   memset(fogBits, 0, bits);
-  mapAt = mapGrid;
-  mapBytes = bytes;
+  mapBlds = (const AWBld *)(pool + mapW * mapH);
   originX = (mapH - 1) * 24;
   mapChanged = true;
   drawAll = mapNew = true;
@@ -280,14 +242,14 @@ static void addTop(int key, AWPic pic, int frame, int x, int y, uint8_t c) {
 
 // The top of tall tile (c, r) into the draw list.
 static __attribute__((noinline)) void addTileTop(uint8_t c, uint8_t r) {
-  addTop((c + r) * 4, AWPic::Top, (gridByte(c, r, mapGrid) >> 4) - 1, tileX(c, r), tileY(c, r), c);
+  addTop((c + r) * 4, AWPic::Top, (gridAt(c, r) >> 4) - 1, tileX(c, r), tileY(c, r), c);
 }
 
 // A unit or the cursor stands right behind tile (c, r): draw the tile's tree or mountain top again.
 // Not in fog: a fogged top is never drawn again (no dark tops since 2026-11-28, 416 bytes), so what stands
 // behind it shows over it.
 static void addFront(uint8_t c, uint8_t r) {
-  if (c >= mapW || r >= mapH || !bitAt(tallBits, r * 32 + c) || isFog(c, r)) return;
+  if (c >= mapW || r >= mapH || !(gridAt(c, r) >> 4) || isFog(c, r)) return;
   addTileTop(c, r);
 }
 
@@ -308,7 +270,7 @@ static void prepareList() {
   winX0 = camX - ListMargin;
   winY0 = camY - ListMargin;
   int winX1 = winX0 + ListW, winY1 = winY0 + ListH;
-  drawCount = nearCount = 0;
+  drawCount = 0;
   drawLimit = MaxListItems;
   // Tiles in the area, a little generous: diagonal c+r and screen column c-r.
   int sLo = (winY0 - 48) / 12, sHi = winY1 / 12;
@@ -335,21 +297,13 @@ static void prepareList() {
       addFront(c + 1, r + 1);
     }
   // Only the buildings on the diagonals near the area. A building picture may sit up to a tile off its tile.
-  int s = (winY0 - 48 - 24) / 12;
-  int i = cardPeek(mapFirstBuilding + max(s, 0));
   int sEnd = (winY1 + 24) / 12;
-  seekBuilding(i);
-  for (; i < buildingCount; i++) {
-    uint8_t c = cardByte();
-    uint8_t r = cardByte();
+  for (int i = 0; i < buildingCount; i++) {
+    const AWBld &m = mapBlds[i];
+    const int c = m.c, r = m.r, kind = m.kind & 15, top = m.kind >> 4;   // its picture: the kinds, player 2's HQ, the mirrored shipyard (tools/mapconv.py)
     if (c + r > sEnd) break;
-    uint8_t kb = cardByte(), kind = kb & 15;
-    int top = kb >> 4;   // its picture: the kinds, player 2's HQ, the mirrored shipyard (tools/mapconv.py)
-    int x = card16();
-    int y = card16();
+    const int x = tileX(c, r) + m.dx, y = tileY(c, r) + m.dy;
     if (!inList(x, y)) continue;
-    // ponytail: past 16 buildings in the area, the cursor gets no building tops.
-    if (nearCount < MaxNear) nearBuildings[nearCount++] = { c, r, uint8_t(top), int16_t(x), int16_t(y) };
     AWBuilding &b = match.buildings[i];
     bool fog = isFog(c, r);
     if (b.owner && !fog) addDrawItem((c + r) * 4 + 1, AWPic::Mark, b.owner - 1, x + 33, y + 7);   // at the building's top right
@@ -361,7 +315,7 @@ static void prepareList() {
   for (int s = max(sLo, 0); s <= min(sHi, int8_t(mapW + mapH - 2)); s++)
     for (int d = dLo + ((dLo ^ s) & 1); d <= dHi; d += 2) {
       int c = (s + d) >> 1, r = (s - d) >> 1;
-      if (uint8_t(c) >= mapW || uint8_t(r) >= mapH || !bitAt(tallBits, r * 32 + c)) continue;
+      if (uint8_t(c) >= mapW || uint8_t(r) >= mapH || !(gridAt(c, r) >> 4)) continue;
       if (isFog(c, r) || !behindIs(c, r, true)) continue;
       addTileTop(c, r);
     }
@@ -373,12 +327,12 @@ static void addFronts(uint8_t c, uint8_t r) {
   addFront(c + 1, r);
   addFront(c, r + 1);
   addFront(c + 1, r + 1);
-  for (int i = 0; i < nearCount; i++) {
-    AWNearBuilding &b = nearBuildings[i];
+  for (int i = 0; i < buildingCount; i++) {
+    const AWBld &b = mapBlds[i];
     unsigned dc = b.c - c, dr = b.r - r;   // (1, 0), (0, 1) or (1, 1), or (0, 0): its own tile
     uint8_t own = !(dc | dr);   // on its own tile: its cover (frame + 16), after the cursor, hides the cursor's back half
     if (dc < 2 && dr < 2 && !isFog(b.c, b.r))
-      addTop((b.c + b.r) * 4 + 2 * own, AWPic::Top, b.top | own << 4, b.x, b.y, b.c);
+      addTop((b.c + b.r) * 4 + 2 * own, AWPic::Top, b.kind >> 4 | own << 4, tileX(b.c, b.r) + b.dx, tileY(b.c, b.r) + b.dy, b.c);
   }
 }
 
@@ -584,10 +538,9 @@ static void drawUnit(const AWDrawItem &d, int x, int y) {
 
 // Everything in a screen rectangle again. From: the map picture (read from the card), the ground (the map picture is fresh
 // there), or only what lies on it (nothing gets uncovered).
-uint8_t viewTop = 0, viewBottom = HEIGHT;   // the rows of the map on screen. The wipe opens them
 static __attribute__((noinline)) void darken(int y0, int y1) { for (; y0 < y1; y0++) span(y0, 0, WIDTH, 0x77777777u, 0); }   // the colors of the fog
 static void redraw(int x0, int y0, int x1, int y1, uint8_t from = FromMap) {
-  setClip(x0, max(y0, viewTop), x1, min(y1, viewBottom));
+  setClip(x0, y0, x1, y1);
   if (clipX0 >= clipX1 || clipY0 >= clipY1) return;
   if (from == FromMap) fillMap(clipX0, clipY0, clipX1, clipY1);
   if (from != FromThings) drawTiles(0, true, true);   // the fog
@@ -871,25 +824,6 @@ static void drawMap() {
 #endif
   drawAll = listMade = false;
   over = { 0, HEIGHT, 0, HEIGHT };
-}
-
-// The wipe opens the map: `shift` rows at the top and the bottom are still black. Draws the rows that came free.
-static void openMap(uint8_t shift) {
-  sent();
-  static uint8_t shown = HEIGHT / 2;
-  if (shown == HEIGHT / 2) none(later);
-  shownX = camX;
-  shownY = camY;
-  limited = true;
-  redraw(0, shift, WIDTH, shown);
-  redraw(0, HEIGHT - shown, WIDTH, HEIGHT - shift);
-  limited = false;
-  noClip();
-  if (!shift) {   // open
-    mapNew = drawAll = listMade = false;
-    none(dirty); none(dirtyNext); none(boxed);   // later: the tops that did not make it
-  }
-  shown = shift ? shift : HEIGHT / 2;
 }
 
 // Once per picture: the D-pad pans the camera freely, the cursor is the tile under the screen center.

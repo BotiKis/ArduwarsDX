@@ -33,10 +33,10 @@ const uint8_t unitSight[KindCount] = { 2, 1, 3,  4, 2, 2, 2, 2, 3, 3,  4, 5, 4, 
 // Building i on the SD card: its tile and kind.
 uint8_t bldC, bldR, bldKind;
 static void readBuilding(uint8_t i) {
-  seekBuilding(i);
-  bldC = cardByte();
-  bldR = cardByte();
-  bldKind = cardByte() & 15;
+  const AWBld &b = mapBlds[i];
+  bldC = b.c;
+  bldR = b.r;
+  bldKind = b.kind & 15;
 }
 
 // The HQ of the other side than `side`: its index, its tile in bldC, bldR. A story map may have none: buildingCount.
@@ -48,14 +48,9 @@ static __attribute__((noinline)) uint8_t enemyHQ(uint8_t side) {
 
 // The building on tile (c, r): its index, 255 for none. bldKind gets its kind.
 static uint8_t buildingAt(uint8_t c, uint8_t r) {
-  int sum = c + r, i = cardPeek(mapFirstBuilding + sum);
-  seekBuilding(i);
-  for (; i < buildingCount; i++) {
-    uint8_t bc = cardByte(), br = cardByte(), kind = cardByte() & 15;
-    card16();
-    card16();
-    if (uint8_t(bc + br) > sum) break;
-    if (bc == c && br == r) { bldKind = kind; return i; }
+  for (int i = 0; i < buildingCount; i++) {
+    const AWBld &b = mapBlds[i];
+    if (b.c == c && b.r == r) { bldKind = b.kind & 15; return i; }
   }
   return 255;
 }
@@ -97,7 +92,7 @@ constexpr uint8_t FortifyBonus = 2;   // extra defense behind sandbags, the same
 
 // The terrain kind of tile (c, r).
 static uint8_t terrainAt(uint8_t c, uint8_t r) {
-  return gridByte(c, r, mapGrid) & 7;   // 8: a bridge (liftAt)
+  return gridAt(c, r) & 7;   // 8: a bridge (liftAt)
 }
 
 // Cover on tile (c, r) for ground units and ships: HQ 3, other buildings 2, mountain 3, hill 2, forest 1.
@@ -157,11 +152,9 @@ static uint8_t leftAfter(uint8_t terrain, uint8_t left) {
 }
 
 // The range lives in a window around the unit, big enough for the longest move (7, plus 1 on a road).
-// Per tile: one bit "reached" and 2 bits "came from" (grid direction of the step into it).
 constexpr uint8_t RangeSize = 17, RangeHalf = 8;
 constexpr uint16_t RangeTiles = RangeSize * RangeSize;
-uint8_t rangeBits[(RangeTiles + 7) / 8];
-uint8_t rangeFrom[(RangeTiles + 3) / 4];
+uint8_t way[RangeTiles];         // per tile of the window: the ground in the low 4 bits (15: no way), the moves left + 1 in the high ones, 0 not reached
 int8_t rangeC, rangeR;        // grid tile of window tile (0, 0)
 uint8_t selUnit;              // the selected unit (its side: selSide, Match.h)
 uint8_t startC, startR;       // where it stood
@@ -175,12 +168,8 @@ const int8_t dirCR[4][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
 constexpr uint8_t MaxPath = 9;
 uint8_t pathDir[MaxPath], pathLength;
 
-static bool inRange(uint8_t c, uint8_t r) {
-  unsigned wc = c - rangeC, wr = r - rangeR;
-  if (wc >= RangeSize || wr >= RangeSize) return false;
-  int i = wr * RangeSize + wc;
-  return bitAt(rangeBits, i);
-}
+static int wayAt(int c, int r) { return unsigned(c - rangeC) < RangeSize && unsigned(r - rangeR) < RangeSize ? (r - rangeR) * RangeSize + c - rangeC : -1; }
+static __attribute__((noinline)) bool inRange(uint8_t c, uint8_t r) { int i = wayAt(c, r); return i >= 0 && way[i] >> 4; }
 
 // The unit of a side on a grid tile: its index, 255 for none.
 static __attribute__((noinline)) uint8_t unitAt(uint8_t side, uint8_t c, uint8_t r) { return findUnit(side, c, r, 0); }
@@ -204,20 +193,6 @@ static __attribute__((noinline)) bool hidden(uint8_t i) {
   return inside(selSide ^ 1, i) || (aiTurn ? !e.seen : isFog(e.c, e.r));
 }
 
-// Flood scratch in the 1 KB scratch buffer (Device.h), for the window around rangeC, rangeR. Rows of 18 bytes: a pad tile
-// "off the map" after each row, and a pad row above and below the terrain, so a step out of the window
-// always lands on a pad. ground: terrain kind, 15 off the map. left: moves left, 0 not reached.
-// A tile with an enemy unit the mover knows about has left 255: nothing reaches it. 648 bytes.
-constexpr uint8_t Stride = RangeSize + 1;
-constexpr uint16_t WinBytes = RangeSize * Stride, ScratchBytes = 2 * WinBytes + 2 * Stride;
-constexpr uint16_t Center = RangeHalf * Stride + RangeHalf;
-static uint8_t *groundAt() { return workArea() + Stride; }
-static uint8_t *leftAt() { return workArea() + WinBytes + 2 * Stride; }
-const int8_t step18[4] = { 1, Stride, -1, -Stride };
-const int8_t step17[4] = { 1, RangeSize, -1, -RangeSize };
-
-static_assert(ScratchBytes <= 3 * SlotSize, "the move window must fit the scratch buffer");
-
 // The selected unit may board own unit i: a foot unit into an empty ASSIST or AIRLIFT, a land unit into a
 // LANDER with room (it takes 2). A loaded ASSIST boards nothing.
 static bool canBoard(uint8_t i) {
@@ -233,65 +208,37 @@ static bool canBoard(uint8_t i) {
 
 // Terrain, units and buildings of the window, as the selected unit's side knows them.
 static __attribute__((noinline)) void fillWindow() {
-  uint8_t *ground = groundAt(), *left = leftAt();
-  memset(workArea(), 15, WinBytes + 2 * Stride);
-  memset(left, 0, WinBytes);
-  for (int r = 0; r < RangeSize; r++)
-    for (int c = 0; c < RangeSize; c++)
-      if (unsigned(c + rangeC) < mapW && unsigned(r + rangeR) < mapH) ground[r * Stride + c] = terrainAt(c + rangeC, r + rangeR);
-  // units: enemies hidden in the fog do not block, running into one is an ambush
-  for (int i = 0; i < buildingCount; i++) {
-    readBuilding(i);
-    unsigned wc = bldC - rangeC, wr = bldR - rangeR;
-    if (bldKind == 4 && wc < RangeSize && wr < RangeSize) ground[wr * Stride + wc] = Shipyard;
+  const AWUnit &u = selected();
+  for (int i = 0; i < RangeTiles; i++) {
+    const int c = rangeC + i % RangeSize, r = rangeR + i / RangeSize;
+    int g = unsigned(c) < mapW && unsigned(r) < mapH ? terrainAt(c, r) : 15;
+    if (g < 8 && buildingAt(c, r) != 255 && bldKind == 4) g = Shipyard;
+    if (g < 8) g = terrainBits(u.kind()) >> g & 1 ? isPlane(u.kind()) ? 0 : g : 15;
+    way[i] = g;
   }
-  for (uint8_t side = 0; side < 2; side++)
+  for (uint8_t side = 0; side < 2; side++)   // enemies hidden in the fog do not block, running into one is an ambush
     for (int i = 0; i < match.unitCount[side]; i++) {
       AWUnit &o = unitOf(side, i);
-      unsigned wc = o.c - rangeC, wr = o.r - rangeR;
-      if (wc >= RangeSize || wr >= RangeSize) continue;
-      int t = wr * Stride + wc;
-      if (side == selSide) {
-        if (canBoard(i)) ground[t] = Dock;
-      } else if (!hidden(i)) left[t] = 255;
+      const int t = wayAt(o.c, o.r);
+      if (t >= 0 && (side == selSide ? canBoard(i) : !hidden(i))) way[t] = side == selSide ? Dock : 15;
     }
 }
 
-// Floods `moves` from the window's center (fillWindow first) with the rules of a unit of `kind`.
-// Tiles are taken in order of most moves left, so each tile spreads once. A tile with m moves left is at most
-// moves - m steps away: only that box is searched. Own units can be passed, the other side's units block.
-// Keeps the reached tiles in rangeBits and the step into each in rangeFrom.
-static void flood(int moves, int kind) {
-  uint8_t *ground = groundAt(), *left = leftAt();
-  memset(rangeBits, 0, sizeof(rangeBits));
-  setBit(rangeBits, RangeTiles / 2);   // the center
-  left[Center] = moves;
-  uint8_t allowed = terrainBits(kind), flies = isPlane(kind);
-  for (int m = moves; m > 0; m--) {
-    int k = moves - m;
-    if (k > RangeHalf) k = RangeHalf;
-    int lo = RangeHalf - k, hi = RangeHalf + k;
-    for (int wr = lo; wr <= hi; wr++)
-      for (int wc = lo; wc <= hi; wc++) {
-        int i = wr * Stride + wc;
-        if (left[i] != m) continue;
-        uint8_t l = leftAfter(flies ? 0 : ground[i], m);
-        if (!l) continue;
-        for (int d = 0; d < 4; d++) {
-          int n = i + step18[d];
-          uint8_t g = ground[n];
-          if (g > Dock || (g != Dock && !(allowed >> g & 1)) || l <= left[n]) continue;
-          left[n] = l;
-          int t = wr * RangeSize + wc + step17[d];
-          uint8_t shift = (t & 3) * 2;
-          rangeFrom[t / 4] = (rangeFrom[t / 4] & ~(3 << shift)) | d << shift;
-          setBit(rangeBits, t);
-        }
+// Floods `moves` from the window's center (fillWindow first). Tiles are taken in order of most moves left, so each tile spreads once.
+static void flood(int moves) {
+  way[RangeTiles / 2] = (way[RangeTiles / 2] & 15) | moves << 4;
+  for (int m = moves; m > 0; m--)
+    for (int i = 0; i < RangeTiles; i++) {
+      if (way[i] >> 4 != m) continue;
+      const int l = leftAfter(way[i] & 15, m);
+      for (int d = 0; d < 4; d++) {
+        const int n = wayAt(rangeC + i % RangeSize + dirCR[d][0], rangeR + i / RangeSize + dirCR[d][1]);
+        if (n >= 0 && (way[n] & 15) <= Dock && l > way[n] >> 4) way[n] = (way[n] & 15) | l << 4;
       }
-  }
+    }
 }
 
-// The move range of the selected unit: rangeBits (reached) and rangeFrom.
+// The move range of the selected unit, into way.
 static void floodRange() {
   AWUnit &u = selected();
   startC = u.c;
@@ -301,10 +248,10 @@ static void floodRange() {
   fillWindow();
   int moves = unitMove[u.kind()] + 1;
   if (skillOn(match.side ^ 1) == Pip) moves = moves / 2 + 1;   // JAMMED: half as far, rounded up
-  if (groundAt()[Center] == 5 && !isPlane(u.kind())) moves++;   // starting on a road gives one more, not to a plane
-  if (unloading) { moves = 2; groundAt()[Center] = 0; }   // out of a carrier: one step onto any tile it can stand on
+  if (way[RangeTiles / 2] == 5) moves++;   // starting on a road gives one more, not to a plane
+  if (unloading) { moves = 2; way[RangeTiles / 2] = 0; }   // out of a carrier: one step onto any tile it can stand on
   // Own units inside the range stay inside the outline, but the unit can not stop on them (canStop).
-  flood(moves, u.kind());
+  flood(moves);
   rangeOn = true;
 }
 
@@ -348,34 +295,34 @@ static uint8_t markTargets() {
   AWUnit &u = selected();
   rangeC = int8_t(u.c) - RangeHalf;
   rangeR = int8_t(u.r) - RangeHalf;
-  memset(rangeBits, 0, sizeof(rangeBits));
+  memset(way, 0, sizeof way);
   uint8_t c = u.c, r = u.r;
   if (unitReach(u.kind()) > 1 && (c != startC || r != startR)) return 0;
   uint8_t n = 0;
   for (uint8_t i = 0; i < enemyCount(); i++) {
     if (!isTarget(i)) continue;
     AWUnit &e = enemy(i);
-    uint16_t t = uint8_t(e.r - rangeR) * RangeSize + uint8_t(e.c - rangeC);
-    setBit(rangeBits, t);
+    way[wayAt(e.c, e.r)] = 16;
     n++;
   }
   return n;
 }
 
-// The path to a reached tile (c, r), walked back along "came from".
+// The path to a reached tile (c, r), walked back.
 static void tracePath(uint8_t c, uint8_t r) {
   int n = MaxPath;
-  while (c != startC || r != startR) {
-    uint16_t i = uint8_t(r - rangeR) * RangeSize + uint8_t(c - rangeC);
-    uint8_t d = rangeFrom[i / 4];
-    for (int s = i & 3; s; s--) d >>= 2;
-    d &= 3;
-    pathDir[--n] = d;
-    c -= dirCR[d][0];
-    r -= dirCR[d][1];
+  while (c != startC || r != startR) {   // back to the tile this one was reached from first: the most moves left, then the first in the window
+    int best = 0, dir = 0;
+    for (int k = 0; k < 4; k++) {
+      const int d = k < 2 ? 1 - k : k, from = wayAt(c - dirCR[d][0], r - dirCR[d][1]), m = from < 0 ? 0 : way[from] >> 4;
+      if (m > best && leftAfter(way[from] & 15, m) == way[wayAt(c, r)] >> 4) { best = m; dir = d; }
+    }
+    pathDir[--n] = dir;
+    c -= dirCR[dir][0];
+    r -= dirCR[dir][1];
   }
   pathLength = MaxPath - n;
-  memmove(pathDir, pathDir + n, pathLength);
+  for (int i = 0; n < MaxPath;) pathDir[i++] = pathDir[n++];
 }
 
 // The arrow to tile (c, r). None when the unit can not stop there.
@@ -394,9 +341,6 @@ static void buildPath(uint8_t c, uint8_t r) {
 // The fog: every fogged tile on the map gets the fog's checker (Fog.h), no outline.
 // The range takes the pixels between the fog's, so it still shows on fogged ground. The checkers stick to the map.
 static bool inTiles(int8_t c, int8_t r, bool fog) { return fog ? uint8_t(c) < mapW && uint8_t(r) < mapH && isFog(c, r) : inRange(c, r); }
-static void dot(int x, int y, uint8_t color) {   // a pixel of the outline
-  if (x >= clipX0 && x < clipX1) span(y, x, x + 1, 0, color * 0x11111111u);
-}
 // Ground first, then the outline over all of it: `ground` picks which.
 static void drawTiles(uint8_t phase, bool fog, bool ground) {
   int sLo = max((camY + clipY0 - 40) / 12, 0), sHi = min((camY + clipY1 - 16) / 12, mapW + mapH - 2);
@@ -407,6 +351,8 @@ static void drawTiles(uint8_t phase, bool fog, bool ground) {
     if (odd) { uint32_t s = a; a = b; b = s; }
     keep[i] = (a & 0x0F0F0F0Fu) | (b & 0xF0F0F0F0u);
   }
+  const int s4 = ((camX + phase) & 7) * 4;
+  const uint32_t march = 0x99990000u >> s4 | 0x99990000u << (-s4 & 31);   // the outline: 4 pixels of each color
   for (int s = sLo; s <= sHi; s++) {
     int middle = s * 12 + 28 - camY;
     for (int8_t c = max(s - mapH + 1, 0); c <= min(s, mapW - 1); c++) {
@@ -421,14 +367,11 @@ static void drawTiles(uint8_t phase, bool fog, bool ground) {
       }
       if (ground) continue;
       // The outline: 2 rows along each side whose neighbor is not in the range.
-      bool side[4] = { !inTiles(c - 1, r, false), !inTiles(c, r - 1, false), !inTiles(c, r + 1, false), !inTiles(c + 1, r, false) };   // up left, up right, down left, down right
-      if (!(side[0] | side[1] | side[2] | side[3])) continue;
-      for (int k = max(0, clipX0 - x), end = min(48, clipX1 - x); k < end; k++) {
-        uint8_t color = uint8_t(x + k + camX + phase) & 4 ? White : Black;   // 2 colors: marching never uncovers the map
-        bool right = k >= 24;
-        uint8_t half = right ? (48 - k) >> 1 : (k + 1) >> 1;
-        if (side[right]) { dot(x + k, middle - half, color); dot(x + k, middle - half + 1, color); }
-        if (side[2 + right]) { dot(x + k, middle + half, color); dot(x + k, middle + half - 1, color); }
+      static const int8_t near[4][2] = { { -1, 0 }, { 0, -1 }, { 0, 1 }, { 1, 0 } };   // up left, up right, down left, down right
+      for (int d = 0; d < 4; d++) {
+        if (inTiles(c + near[d][0], r + near[d][1], false)) continue;
+        for (int h = -1; h <= 12; h++)
+          span(d & 2 ? middle + h : middle - h, x + (d & 1 ? max(45 - 2 * h, 24) : max(2 * h - 1, 0)), x + (d & 1 ? min(49 - 2 * h, 48) : min(2 * h + 3, 24)), 0, march);
       }
     }
   }

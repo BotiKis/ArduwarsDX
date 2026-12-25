@@ -17,6 +17,9 @@
 #include "Title.h"
 #include "SimTest.h"
 
+#ifndef CHSIM
+extern "C" void __libc_init_array() {}   // no global object of the game has a constructor. One that gets one: take this line out, else it does not run
+#endif
 void setup() {
 #ifdef CHSIM
   chgame.boot();
@@ -34,6 +37,7 @@ void setup() {
 #endif
   soundBegin();
   cursorShown = true;
+  quiet[1] = 2;   // without a save: the music at 3
 }
 
 
