@@ -326,7 +326,8 @@ def main(names):
     tables = b''.join(struct.pack('<H5bx', a, n, *box(lines[a:a + n])) for a, n in table[32:])   # Tables.h: AWTables, in its order
     tables += b''.join(v.to_bytes(2, 'little') for t in chars['tints'] for v in t) + numberTable('fogSpots', 'h')
     tables += b''.join(struct.pack('4b', *box(lines[a:a + n])) for a, n in table[:32])
-    for name in 'instruments attackTable unitStats effects unitMove unitPrice unitSight shotOf shopOrder'.split(): tables += numberTable(name)
+    for name in 'instruments attackTable unitStats effects unitMove unitPrice unitSight shopOrder'.split(): tables += numberTable(name)
+    tables += bytes(len(tables) % 2)   # the struct ends on an even place
     const('TablesBlock', len(data) // 512); const('TablesSize', len(tables))
     data += tables.ljust(1024, b'\0'); assert len(tables) <= 1024
     const('RouteData', len(data))

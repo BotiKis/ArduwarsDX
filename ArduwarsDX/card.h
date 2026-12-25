@@ -167,7 +167,7 @@ constexpr uint32_t storyMissions = 47409;
 constexpr uint32_t musicThemes = 47651;
 constexpr uint32_t missionThemes = 47711;
 constexpr uint32_t TablesBlock = 94;
-constexpr uint32_t TablesSize = 740;
+constexpr uint32_t TablesSize = 722;
 constexpr uint32_t RouteData = 49152;
 constexpr uint32_t PieceBlock = 1891;
 constexpr uint32_t StripBlock = 60361;
@@ -182,15 +182,11 @@ constexpr uint32_t VsFilm = 122767;
 constexpr uint32_t LeadFilm = 133519;
 constexpr uint32_t ReadyFilm = 160879;
 constexpr uint32_t ReadyName = 167215;
-constexpr uint32_t ShotHint = 167231;
-constexpr uint32_t ShotLeft = 168383;
-constexpr uint32_t ChargeBar = 168391;
-constexpr uint32_t ArcStamp = 168447;
-constexpr uint32_t AimStamp = 168757;
-constexpr uint32_t SkillLabel = 168763;
+constexpr uint32_t ChargeBar = 167231;
+constexpr uint32_t SkillLabel = 167287;
 constexpr uint32_t LeadStrip = 224986;
 const uint16_t charTints[8][2] = { { 43402, 64597 }, { 17201, 44669 }, { 47778, 64840 }, { 24979, 48221 }, { 39844, 61032 }, { 34948, 59782 }, { 9004, 22135 }, { 8588, 21435 } };   // each character's dark and light color
-constexpr uint32_t MusicBlock = 333779;
+constexpr uint32_t MusicBlock = 332303;
 struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them
 // Of the 32 tops only the box is needed.
 struct AWBox { int8_t x0, y0, x1, y1; };

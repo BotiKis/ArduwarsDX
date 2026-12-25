@@ -66,7 +66,7 @@ static void battleRows(int y0, int y1, uint8_t halves) {
   fillRect(63, 0, 2, HEIGHT, Black);   // the line between the halves
   noClip();
 }
-#include "Shots.h"
+#include "Charge.h"
 static void drawBattle() {
   uint8_t halves = 0;
   for (uint8_t i = 0; i < 2 && !halves; i++) {   // only a half that looks different from the last picture, one per picture, in turn
@@ -79,7 +79,7 @@ static void drawBattle() {
   if (halves) battleRows(FightTop, FightBottom, halves);
   if (arena.shotX != NoFx) battleRows(ShotY, ShotY + 32, 3);   // the shot in flight
 #ifdef CHSIM
-  if (!halves && !shotUi.on) checkScreen(116, [] { battleRows(0, HEIGHT, 3); });   // else the other half may still wait
+  if (!halves && !chargeUi.on) checkScreen(116, [] { battleRows(0, HEIGHT, 3); });   // else the other half may still wait
 #endif
 }
 
@@ -91,7 +91,7 @@ static void battlePictures(int n) {
     if (skip) skip--;
     else {
       drawBattle();
-      shotOver();
+      chargeOver();
       nextPicture();
       if (buttonsNow & A_BUTTON) skip = 2;
     }
@@ -100,11 +100,11 @@ static void battlePictures(int n) {
 }
 
 // Half h fires at the other half, whose health counts down to `left`.
-static void battleShot(uint8_t h, uint8_t left, bool fired = false) {   // fired: the shot was the charge's, only the hit is left
+static void battleShot(uint8_t h, uint8_t left) {
   AWFighter &s = arena.fighters[h], &t = arena.fighters[h ^ 1];
-  if (!fired) playSound(SoundThump);
+  playSound(SoundThump);
   arena.fxHalf = h;
-  for (int i = 0; i < 16 && !fired; i++) {   // muzzle flash, recoil, then the shot flies across the middle
+  for (int i = 0; i < 16; i++) {   // muzzle flash, recoil, then the shot flies across the middle
     if (i < 8) { arena.fxFrame = i / 4; s.dx = i < 4 ? -2 : -1; }
     else { arena.fxFrame = NoFx; s.dx = 0; arena.shotX = 32 + 4 * (i - 8); }
     battlePictures(1);
@@ -143,25 +143,24 @@ static void battle(uint8_t left0, uint8_t left1) {
   enter(AWScene::Battle);
   wipe(true);
   const int side = match.side;
-  shotUi.on = leads.who[side] && !aiTurn;
-  shotUi.time = shotUi.change = 0;
-  int got = NoCharge;
+  chargeUi = { leads.who[side] && !aiTurn };
+  bool full = false;   // the attack filled the charge
   if (leads.who[side] && !leads.tried && leads.charge[side] < FullCharge) {   // the first attack of the turn charges the skill
     leads.tried = 1;
-    if (aiTurn) addCharge((dice(8) + 2) / 3 - 1);   // the computer: 2, 1, 0 or -1, mostly 1 or 0, as an average player
-    else got = shoot();
+    addCharge(((nextRandom() >> 5) + 2) / 3 - 1);   // 2, 1, 0 or -1, mostly 1 or 0
+    full = leads.charge[side] == FullCharge;
   }
-  if (got == NoCharge) battlePictures(PicturesPerSecond);   // 1 s to see who fights where
-  battleShot(0, left1, got != NoCharge);
+  battlePictures(PicturesPerSecond);   // 1 s to see who fights where
+  battleShot(0, left1);
   if (left0 < arena.fighters[0].health) battleShot(1, left0);
-  if (shotUi.on && got > 0 && got != NoCharge && leads.charge[side] == FullCharge) readyBand();
+  if (chargeUi.on && full) readyBand();
   else do {   // A or B goes back to the map, PRESS B blinks
     drawBattle();
-    shotOver();
+    chargeOver();
     if (!(pictureCount & 31)) battleRows(PressY - 1, HEIGHT, 3);   // it comes or goes
     pressB(PressY);   // every time: a figure drawn again covers its upper rows
     nextPicture();
   } while (!(confirmed() || backed()));
-  shotUi.on = false;
+  chargeUi.on = false;
   enter(AWScene::Map);
 }

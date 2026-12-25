@@ -11,7 +11,7 @@ struct AWTables {   // in the order of dxcard.py, the ones with 16 bits first
   int16_t fogSpots[12];
   AWBox topBoxes[32];
   AWInstrument instruments[19];
-  uint8_t attackTable[Kinds][4], unitStats[Kinds][3], effects[38], unitMove[Kinds], unitPrice[Kinds], unitSight[Kinds], shotOf[Kinds], shopOrder[Kinds];
+  uint8_t attackTable[Kinds][4], unitStats[Kinds][3], effects[38], unitMove[Kinds], unitPrice[Kinds], unitSight[Kinds], shopOrder[Kinds];
 };
 static_assert(sizeof(AWTables) == TablesSize, "a table changed: run tools/dxcard.py");
 AW_LAST static AWTables tables;

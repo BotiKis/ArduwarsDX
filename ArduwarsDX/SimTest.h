@@ -211,7 +211,6 @@ static void measure() {
 #undef unitMove
 #undef unitPrice
 #undef unitSight
-#undef shotOf
 #undef shopOrder
 static void checkTables() {
   bool same = true;
@@ -226,7 +225,6 @@ static void checkTables() {
   same &= sizeof tables.unitMove == sizeof unitMove && !memcmp(tables.unitMove, unitMove, sizeof unitMove);
   same &= sizeof tables.unitPrice == sizeof unitPrice && !memcmp(tables.unitPrice, unitPrice, sizeof unitPrice);
   same &= sizeof tables.unitSight == sizeof unitSight && !memcmp(tables.unitSight, unitSight, sizeof unitSight);
-  same &= sizeof tables.shotOf == sizeof shotOf && !memcmp(tables.shotOf, shotOf, sizeof shotOf);
   same &= sizeof tables.shopOrder == sizeof shopOrder && !memcmp(tables.shopOrder, shopOrder, sizeof shopOrder);
   if (!same) { fprintf(stderr, "the tables on the card are old: run tools/dxcard.py\n"); exit(1); }
 }
