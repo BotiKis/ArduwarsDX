@@ -16,6 +16,7 @@ static void setFighter(uint8_t h, uint8_t side, const AWUnit &u) {
   f.kind = u.kind();
   f.health = u.health;
   f.dx = 0;
+  f.shown = 0;   // else the last fight's, which may look the same
   uint8_t b = buildingAt(u.c, u.r);
   unsigned sort = f.kind - FirstPlane;   // 0-3 a plane, 4-7 a ship
   bool plane = sort < 4;
@@ -102,10 +103,12 @@ static void battleShot(uint8_t h, uint8_t left) {
   AWFighter &s = arena.fighters[h], &t = arena.fighters[h ^ 1];
   const int weapon = unitSounds[s.kind] & 15;
   const bool bomb = weapon == SoundDrop - SoundGun;   // its explosion is long: no hit cuts into it
-  playSound(SoundGun + weapon);
+  const bool ram = s.kind == Ram;   // no gun: it drives into the other half, and back while the sparks fly
+  if (!ram) playSound(SoundGun + weapon);
   arena.fxHalf = h;
   for (int i = 0; i < 16; i++) {   // muzzle flash, recoil, then the shot flies across the middle
-    if (i < 8) { arena.fxFrame = i / 4; s.dx = i < 4 ? -2 : -1; }
+    if (i < 8) { arena.fxFrame = ram ? NoFx : i / 4; s.dx = i < 4 ? -2 : -1; }
+    else if (ram) s.dx = (i - 7) * 5;
     else { arena.fxFrame = NoFx; s.dx = 0; arena.shotX = 32 + 4 * (i - 8); }
     battlePictures(1);
   }
@@ -115,6 +118,7 @@ static void battleShot(uint8_t h, uint8_t left) {
   arena.fxHalf = h ^ 1;
   for (int i = 0, k = 0, sp = 0; i < 24 || t.health > left; i++) {   // sparks, shake, health counts down
     arena.fxFrame = SparkFrame + sp;
+    if (s.dx > 0) s.dx -= 5;
     t.dx = i & 2 ? -1 : 1;
     if (k == 2 && t.health > left) {
       uint8_t before = figures(t.health);

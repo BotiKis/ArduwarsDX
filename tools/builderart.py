@@ -5,7 +5,7 @@
 # columns front-right, back-right, front-left, back-left) and art.js (the colors, and which custom pictures there are).
 import json, os, shutil
 from PIL import Image, ImageOps
-import dxcard, unitsheet
+import dxcard
 import standin_colors as color
 OUT = os.path.join(dxcard.ROOT, 'MapBuilder')
 
@@ -14,8 +14,8 @@ def main():
     shutil.rmtree(os.path.join(OUT, 'custom'), ignore_errors=True)
     shutil.copytree(os.path.join(color.ColorArt, 'custom'), os.path.join(OUT, 'custom'), ignore=lambda d, names: [n for n in names if not n.endswith('.png')])
     for side, name in enumerate(('units.png', 'unitsEnemy.png')):
-        sheet = Image.new('RGBA', (26 * 4, 26 * unitsheet.Kinds))
-        for kind in range(unitsheet.Kinds):
+        sheet = Image.new('RGBA', (26 * 4, 26 * dxcard.Kinds))
+        for kind in range(dxcard.Kinds):
             for i, step in enumerate((0, 8)):   # front-right, back-right: the left facings are their mirrors
                 im = Image.new('RGBA', (26, 26))
                 im.putdata([(0, 0, 0, 0) if v is None else color.RGB[v] + (255,) for r in dxcard.unitRows(side, kind, step) for v in r])

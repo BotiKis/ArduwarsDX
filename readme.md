@@ -12,7 +12,7 @@
 
 * A story campaign of 15 missions on a world map, with characters, scenes and different goals
 * Play against the computer (VS AI) or against a friend on one Arduboy (VS PLAYER), on 20 maps in four categories
-* 19 units on land, in the air and at sea
+* 20 units on land, in the air and at sea
 * A computer player that buys the units that hurt your army most (with some surprises), uses Bulwarks to capture and dig in, ferries soldiers with Airlifts and Landers, and finishes a capture before it fights
 * Isometric maps with hills, mountains, rivers and fog of war
 * Four shades of gray on a black and white screen, with music

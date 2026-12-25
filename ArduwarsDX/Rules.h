@@ -5,11 +5,11 @@
 // Unit kinds: see Match.h. Move distance per kind, from the old game.
 // Planes fly: 1 more than the old game, and the ground under them costs nothing (flood). The AIRLIFT stays at 8, the move window's limit.
 static_assert(KindCount == Kinds, "Tables.h");
-const uint8_t unitMove[KindCount] = { 3, 2, 5,  6, 7, 4, 4, 3, 3, 4,  6, 8, 5, 8,  5, 6, 6, 6, 3 };
+const uint8_t unitMove[KindCount] = { 3, 2, 5,  6, 7, 4, 4, 3, 3, 4,  6, 8, 5, 8,  5, 6, 6, 6, 3, 5 };
 #define unitMove tables.unitMove
 // The sounds of a kind (Music.h): how it moves, from SoundFoot on (foot, wheels and tracks, helicopter, plane, ship), * 16 + its weapon, from SoundGun on
 // (machine gun, cannon, big gun, rocket, bomb).
-const uint8_t unitSounds[KindCount] = { 0x00, 0x03, 0x00,  0x10, 0x10, 0x11, 0x11, 0x12, 0x13, 0x13,  0x20, 0x30, 0x34, 0x20,  0x42, 0x42, 0x40, 0x40, 0x02 };
+const uint8_t unitSounds[KindCount] = { 0x00, 0x03, 0x00,  0x10, 0x10, 0x11, 0x11, 0x12, 0x13, 0x13,  0x20, 0x30, 0x34, 0x20,  0x42, 0x42, 0x40, 0x40, 0x02, 0x14 };
 #define unitSounds tables.unitSounds
 
 // Terrain kinds (tools/mapconv.py): 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill.
@@ -17,17 +17,17 @@ const uint8_t unitSounds[KindCount] = { 0x00, 0x03, 0x00,  0x10, 0x10, 0x11, 0x1
 // Where each class of unit may go, one bit per terrain kind.
 // ponytail: other buildings are not checked. A ship may enter a building that stands on water.
 constexpr uint8_t Shipyard = 7;
-// Move classes: 0 foot (and the BULWARK), 1 wheels, 2 air, 3 ship.
-static __attribute__((noinline)) uint8_t moveClass(uint8_t kind) { return kind < 3 || kind == Bulwark ? 0 : kind < FirstPlane ? 1 : kind < FirstShip ? 2 : 3; }
+// Move classes: 0 foot (and the BULWARK), 1 wheels (and the RAM), 2 air, 3 ship.
+static __attribute__((noinline)) uint8_t moveClass(uint8_t kind) { return kind < 3 || kind == Bulwark ? 0 : kind < FirstPlane || kind == Ram ? 1 : kind < FirstShip ? 2 : 3; }
 // A foot unit: SOLDIER, MECH, SPECOPS and the BULWARK. They capture and ride in an ASSIST or AIRLIFT.
 static bool isFoot(uint8_t kind) { return !moveClass(kind); }
 const uint8_t classTerrain[4] = { 0b11100111, 0b11100011, 0b11111111, 0b10011000 };
 static uint8_t terrainBits(uint8_t kind) { return classTerrain[moveClass(kind)]; }
 
 // Price per kind in hundreds, and sight in tiles, from Arduwars 1.1.
-const uint8_t unitPrice[KindCount] = { 10, 30, 60,  40, 50, 60, 120, 60, 60, 150,  90, 150, 220, 80,  120, 180, 100, 90, 30 };
+const uint8_t unitPrice[KindCount] = { 10, 30, 60,  40, 50, 60, 120, 60, 60, 150,  90, 150, 220, 80,  120, 180, 100, 90, 30, 50 };
 #define unitPrice tables.unitPrice
-const uint8_t unitSight[KindCount] = { 2, 1, 3,  4, 2, 2, 2, 2, 3, 3,  4, 5, 4, 3,  4, 5, 2, 3, 2 };
+const uint8_t unitSight[KindCount] = { 2, 1, 3,  4, 2, 2, 2, 2, 3, 3,  4, 5, 4, 4,  4, 5, 2, 3, 2, 2 };
 #define unitSight tables.unitSight
 
 // Building i on the SD card: its tile and kind.
@@ -57,37 +57,49 @@ static uint8_t buildingAt(uint8_t c, uint8_t r) {
 
 // ---- Combat, numbers from the old game ----
 
-// Per kind: attack (damage to a full health Soldier on plains), reach (attack range in grid steps),
+// Per kind: attack (its damage before attackTable and defense), reach (attack range in grid steps),
 // defense (each point takes 10% off a hit).
 const uint8_t unitStats[KindCount][3] = {
-  {2,1,1}, {5,1,1}, {6,1,1},
-  {5,1,2}, {2,1,2}, {7,1,3}, {11,1,4}, {6,3,2}, {6,4,2}, {8,4,2},
-  {6,1,0}, {9,1,1}, {11,1,1}, {0,0,2},
-  {8,1,2}, {9,3,3}, {0,0,2}, {6,1,1}, {2,1,6},
+  {2,1,1}, {4,1,1}, {6,1,1},
+  {4,1,2}, {1,1,2}, {7,1,3}, {11,1,4}, {6,3,2}, {6,4,2}, {8,4,2},
+  {4,1,0}, {6,1,1}, {10,1,1}, {0,0,2},
+  {8,1,2}, {10,3,3}, {0,0,4}, {4,1,1}, {2,1,4}, {4,1,3},
 };
 #define unitStats tables.unitStats
 static __attribute__((noinline)) uint8_t unitStat(uint8_t kind, uint8_t i) { return unitStats[kind][i]; }
 static uint8_t unitReach(uint8_t kind) { return unitStat(kind, 1); }
 
-// Who can hit whom: per attacker 24 bits (room for 24 kinds), one per defender, kind 0 first. HITS adds a 4th byte,
-// the classes those bits reach, for the computer's buying (AI.h).
-// The AIRLIFT hits nothing and is hit like a Heli, the LANDER hits nothing and is hit like a Cruiser. The GUNBOAT hits ships only
-// and is hit like a Cruiser, the BULWARK hits like an ASSIST and is hit like a vehicle.
-constexpr uint32_t kindRange(uint8_t from, uint8_t end) { return (0xFFFFFFUL >> from) & ~(0xFFFFFFUL >> end); }
-constexpr uint8_t HitsLand = 1, HitsPlane = 2, HitsShip = 4, HitsSoldiers = 8;   // land: the vehicles from the ROCKET on
-#define HITS(m) { uint8_t((m) >> 16), uint8_t((m) >> 8), uint8_t(m), uint8_t(((m) & kindRange(8, FirstPlane) ? HitsLand : 0) \
-  | ((m) & kindRange(FirstPlane, FirstShip) ? HitsPlane : 0) | ((m) & kindRange(FirstShip, KindCount) ? HitsShip : 0) \
-  | ((m) & kindRange(0, 8) ? HitsSoldiers : 0)) }
-const uint8_t attackTable[KindCount][4] = {
-  HITS(0b111111111110011111100000UL), HITS(0b111111111110011111100000UL), HITS(0b111111111100001111100000UL),
-  HITS(0b111111111100001111100000UL), HITS(0b111111111100001111100000UL), HITS(0b111111111100001111100000UL), HITS(0b111111111100001111100000UL), HITS(0b111111111100001111100000UL), HITS(0b000000000011111111000000UL), HITS(0b111111111111111111100000UL),
-  HITS(0b111111111111111111100000UL), HITS(0b000000000011110000000000UL), HITS(0b111111111111111111100000UL), HITS(0UL),
-  HITS(0b000000000011111111000000UL), HITS(0b111111111111111111100000UL),
-  HITS(0UL), HITS(0b000000000000001111000000UL), HITS(0b111111111100001111100000UL),
+// How hard each kind hits each other kind, in halves of its own attack: 2 as its attack says, 3 is 1.5 times, 0 can not attack it.
+// A row per attacker, a column per defender, both in the order of the kinds. ROW packs two numbers into a byte (15 at most).
+// Planned in groups (user, 2026-12-25), then changed per unit. Change it with the workspace's tools/balance/web.py.
+#define ROW(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t) { a << 4 | b, c << 4 | d, e << 4 | f, g << 4 | h, i << 4 | j, k << 4 | l, m << 4 | n, o << 4 | p, q << 4 | r, s << 4 | t }
+const uint8_t attackTable[KindCount][10] = {
+  ROW(2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 1, 1, 1, 2, 2, 2),   // SOLDIER
+  ROW(2, 2, 2, 3, 3, 4, 4, 3, 3, 3, 2, 0, 0, 2, 1, 1, 1, 2, 6, 3),   // MECH
+  ROW(2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 1, 1, 1, 2, 2, 2),   // SPECOPS
+  ROW(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2),   // SCOUT
+  ROW(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2),   // ASSIST
+  ROW(3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 2, 2, 2, 2, 3, 2),   // TANK
+  ROW(3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 2, 2, 2, 2, 3, 2),   // BIGTANK
+  ROW(4, 4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2, 2, 3, 2),   // ARTILLERY
+  ROW(4, 4, 3, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 2, 3, 2),   // ROCKET
+  ROW(4, 4, 3, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 2, 3, 2),   // MISSILES
+  ROW(2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2),   // HELI
+  ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 3, 2, 0, 0, 0, 0, 0, 0),   // FIGHTER
+  ROW(4, 4, 3, 3, 3, 2, 2, 5, 5, 5, 2, 2, 2, 2, 3, 3, 3, 2, 3, 3),   // BOMBER
+  ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),   // AIRLIFT
+  ROW(3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 0, 0, 2, 2, 2, 2, 2, 3, 3),   // CRUISER
+  ROW(4, 4, 3, 3, 3, 3, 3, 4, 4, 4, 2, 2, 3, 2, 2, 2, 2, 2, 3, 3),   // BATTLESHIP
+  ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),   // LANDER
+  ROW(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2),   // GUNBOAT
+  ROW(2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 1, 1, 1, 2, 2, 2),   // BULWARK
+  ROW(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2),   // RAM
 };
 #define attackTable tables.attackTable
 
 constexpr uint8_t FullHealth = 10;
+// How much of its attack a unit keeps at 0 to 10 health, in %. Soft at both ends (user, 2026-12-25).
+const uint8_t healthPart[FullHealth + 1] = { 0, 20, 25, 33, 43, 54, 66, 77, 87, 95, 100 };
 constexpr uint8_t FortifyBonus = 2;   // extra defense behind sandbags, the same as a hill
 
 // The terrain kind of tile (c, r).
@@ -102,16 +114,17 @@ static uint8_t coverAt(uint8_t c, uint8_t r) {
   return terrain == 1 ? 1 : terrain == 6 ? 2 : terrain == 2 ? 3 : 0;
 }
 
-// The planned damage of `a` on `d`: attack scaled by health (rounded up), less 10% per point of defense,
+// The planned damage of `a` on `d`: attack times attackTable (rounded down), scaled by healthPart (rounded up), less 10% per point of defense,
 // cover and Fortify (to the nearest), at least 1. 0 when `a` can not hit `d`. Planes get no cover.
 // The skill of the side whose turn it is counts for its attacks, not for the hit back (back): Mira hits as if at full health, Orm leaves
 // 1 of the cover and hits 1 harder, Branka hits 2 harder on 8 or more health.
 static uint8_t damage(const AWUnit &a, const AWUnit &d, bool back = false) {
   int ak = a.kind(), dk = d.kind();
-  if (!(attackTable[ak][dk >> 3] >> (~dk & 7) & 1)) return 0;
+  const int part = attackTable[ak][dk >> 1] >> (dk & 1 ? 0 : 4) & 15;
+  if (!part) return 0;
   const int skill = back ? 0 : skillOn(match.side);
-  int num = unitStat(ak, 0) * (skill == Mira ? FullHealth : a.health) + (FullHealth - 1), hit = num / FullHealth;
-  int cover = d.fortified ? FortifyBonus : 0;
+  int num = (unitStat(ak, 0) * part >> 1) * healthPart[skill == Mira ? FullHealth : a.health] + 99, hit = num / 100;
+  int cover = d.fortified && (back || ak != Ram) ? FortifyBonus : 0;   // the RAM breaks the sandbags first (fight)
   if (dk < FirstPlane || dk >= FirstShip) cover += coverAt(d.c, d.r);
   if (skill == Orm && cover > 1) cover = 1;
   hit = max(hit - (hit * (unitStat(dk, 2) + cover) + 5) / 10, 1);
@@ -198,6 +211,7 @@ static bool canBoard(uint8_t i) {
   AWUnit &u = selected(), &o = unitOf(selSide, i);
   uint8_t k = o.kind(), uk = u.kind();
   if (uk == Bulwark) uk = 0;   // it rides like a SOLDIER
+  if (uk == Ram) uk = FirstPlane - 1;   // and it like a gun
   if (!capacity(k) || i == selUnit || inside(selSide, i)) return false;
   uint8_t limit = k == Lander ? FirstPlane : 3;   // of the carriers only the ASSIST is under it
   if (uk >= limit || (uk == Assist && loadOf(selSide, u.c, u.r))) return false;

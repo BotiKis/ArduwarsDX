@@ -8,7 +8,7 @@
 # - pieces (block PieceBlock on): every sprite, 2 pieces of up to 224 bytes in a block, so one read brings a whole unit
 #   picture. A piece: cells of 8 pixels per row, rows, x, y (int8), its 7 colors out of the 16 (4 bits each, the first
 #   nibble unused), then 3 bits a pixel (0 see-through), 3 bytes a cell. A bigger picture is cut into pieces.
-#   Units first, 2 places each (one block): picture = ((side * 19 + kind) * 2 + back) * 8 + step. The left facings are mirrored by the game.
+#   Units first, 2 places each (one block): picture = ((side * 20 + kind) * 2 + back) * 8 + step. The left facings are mirrored by the game.
 #   Color sheets: Assets/GamespritesColor/map/unitsAldren_24x24.png and unitsEnemy_24x24.png, drawn without an outline: it is added here, white,
 #   1 pixel outside. A side without a color sheet gets the gray one of Gamesprites/units, painted, with the outline it has.
 # - the map picture, 4 bits a pixel, five times, so whatever is needed again takes few reads:
@@ -26,6 +26,7 @@ import story, songs, screens, boxfont, continentwater, menupics, charpics, promp
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
 GAME = os.path.join(ROOT, 'ArduwarsDX')
+Kinds = 20   # rows of a color unit sheet, as KindCount (Match.h). The gray sheets of unitsheet.py stay at 19: they have no Ram
 MaxPiece, Left, Top = 224, 48, 24   # Left, Top: the map picture starts this far left of and above tile (0, 0)'s picture
 
 def indexes(im, s='Map'):   # rows of palette numbers in the colors of screen s (standin_colors.Sets), None where see-through
@@ -58,7 +59,7 @@ def unitRows(side, kind, col):   # a unit picture with its white outline: rows o
         return [[None] * 26] + [[None] + r + [None] for r in indexes(color.paint(im, color.Army[side]))] + [[None] * 26]
     where = f'{name}, row {kind + 1}, column {col + 1}'
     im = Image.open(path).convert('RGBA')
-    if im.size != (384, 24 * unitsheet.Kinds): sys.exit(f'{name} is {im.size[0]}x{im.size[1]}, it must be 384x{24 * unitsheet.Kinds}: a row per unit')
+    if im.size != (384, 24 * Kinds): sys.exit(f'{name} is {im.size[0]}x{im.size[1]}, it must be 384x{24 * Kinds}: a row per unit')
     im = im.crop((col * 24, kind * 24, col * 24 + 24, kind * 24 + 24))
     odd = {p[:3] for p in im.getdata() if p[3] >= 128} - set(color.Index['Picker'])
     if odd: sys.exit(f'{where}: not colors of the map: ' + ', '.join('#%02X%02X%02X' % c for c in odd))
@@ -217,7 +218,7 @@ def main(names):
     # ---- the pieces ----
     lines, table = [], []
     for side in range(2):
-        for kind in range(unitsheet.Kinds):
+        for kind in range(Kinds):
             for col in range(16):   # front-right steps 0-7, back-right steps 0-7
                 rows = unitRows(side, kind, col)
                 p = twoPieces(rows, -1, -1)
@@ -433,7 +434,7 @@ def effects():   # Assets/Music/effects.txt in places of 72 bytes, 7 a block, fo
     places = [bytes(p + b'\xff').ljust(72, b'\0') for p in places]
     return b''.join(b''.join(places[i:i + 7]).ljust(512, b'\0') for i in range(0, len(places), 7))
 
-def numberTable(name, code='B'):   # the table `name` of the game's headers as bytes. In its braces: numbers, names of enums and constants, HITS (Rules.h)
+def numberTable(name, code='B'):   # the table `name` of the game's headers as bytes. In its braces: numbers, names of enums and constants, ROW (Rules.h)
     src = re.sub(r'//.*', '', ''.join(open(os.path.join(GAME, f)).read() for f in sorted(os.listdir(GAME)) if f.endswith('.h') and f != 'card.h'))
     names = {}
     for body in re.findall(r'enum : uint8_t \{(.*?)\}', src, re.S):
@@ -441,8 +442,7 @@ def numberTable(name, code='B'):   # the table `name` of the game's headers as b
         for item in filter(None, map(str.strip, body.split(','))):
             key, _, value = item.partition('='); n = int(value, 0) if value else n + 1; names[key.strip()] = n
     names.update((k, int(v)) for k, v in re.findall(r'\b(\w+) = (\d+)[,;]', ' '.join(re.findall(r'constexpr uint8_t [^;{]*;', src))))
-    reach = lambda a, b: 0xFFFFFF >> a & ~(0xFFFFFF >> b)
-    names['HITS'] = lambda m: [m >> 16, m >> 8 & 255, m & 255, sum(bit for bit, a, b in ((1, 8, names['FirstPlane']), (2, names['FirstPlane'], names['FirstShip']), (4, names['FirstShip'], names['KindCount']), (8, 0, 8)) if m & reach(a, b))]
+    names['ROW'] = lambda *v: [a << 4 | b for a, b in zip(v[::2], (*v[1::2], 0))]   # attackTable: two numbers in a byte
     body = re.search(rf'const \w+ {name}\[[^=]*= (\{{.*?\}});', src, re.S)[1]
     flat = lambda v: [x for y in v for x in flat(y)] if isinstance(v, list) else [v]
     values = flat(eval(re.sub(r'(?<=\d)UL\b', '', body).replace('{', '[').replace('}', ']'), names))

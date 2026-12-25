@@ -24,16 +24,16 @@ constexpr uint8_t StoryMission = 64;  // titleScreens: StoryMission + mission in
 
 enum class AWOwner : uint8_t { Neutral, Player1, Player2 };
 
-// Unit kinds, game order: 0-2 infantry, 3-9 vehicles, 10-13 planes, 14-17 ships, then the BULWARK. AIRLIFT, LANDER, GUNBOAT
+// Unit kinds, game order: 0-2 infantry, 3-9 vehicles, 10-13 planes, 14-17 ships, then the BULWARK and the RAM (a vehicle). AIRLIFT, LANDER, GUNBOAT
 // and BULWARK new in Arduwars FX. The BULWARK walks like infantry but is not one (moveClass, canBoard, the workshop's shop).
-constexpr uint8_t FirstPlane = 10, FirstShip = 14, KindCount = 19;
-constexpr uint8_t Assist = 4, Airlift = 13, Lander = 16, Bulwark = 18;
-static_assert(KindCount <= 24, "the attack table has 24 bits, the draw list 5 kind bits");
+constexpr uint8_t FirstPlane = 10, FirstShip = 14, KindCount = 20;
+constexpr uint8_t Assist = 4, Airlift = 13, Lander = 16, Bulwark = 18, Ram = 19;
+static_assert(KindCount <= 24, "the draw list has 5 kind bits");
 
 // 8 bytes per unit, so that unit i is a shift away and every field a plain load. On the card and in the save they are the same.
 // Room for 24 kinds: a 20th and more go into unitMove, unitPrice, unitSight, unitStats and attackTable (Rules.h),
-// the art tools (unit sheets in groups of 8), tools/mapconv.py and the Map Builder. Planes and ships move up then:
-// check the kind numbers in Airlift and in Battle.h's idle step.
+// their name into LOCA_kinds, their pictures into tools/dxcard.py. A new kind goes last, so saves and maps keep their numbers: ask moveClass
+// (Rules.h) what it is, its number does not say it. The Map Builder and tools/mapconv.py know the kinds too.
 struct AWUnit {
   uint8_t c, r;           // grid column and row
   uint8_t type;           // the unit kind

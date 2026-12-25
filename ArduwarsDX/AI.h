@@ -40,6 +40,7 @@ static uint8_t aiValue(AWUnit &e) {
   uint8_t v = damage(selected(), e);
   if (!v) return 0;
   if (isEscort(e)) v += 60;
+  if (selected().kind() == Ram && e.fortified) v += 6;   // it breaks the sandbags
   uint8_t b = buildingAt(e.c, e.r);
   if (b != 255 && mine(b)) v += bldKind ? 20 : 40;
   return v;
@@ -93,7 +94,7 @@ static __attribute__((noinline)) void aiGoal() {
       if (role == 2) {   // loaded: a building to take. Empty: a LANDER goes home to a shipyard
         if (loaded ? mine(b) || on != 255 || (e != 255 && !hidden(e)) : !mine(b) || bldKind != 4) continue;
       } else
-      if (mine(b) || (bldKind && !foot && (bldKind != 4 || u.kind() < FirstShip))) continue;
+      if (mine(b) || (bldKind && !foot && (bldKind != 4 || moveClass(u.kind()) < 3))) continue;
       if (foot && on != 255 && on != selUnit) continue;   // another unit of its own is already taking it
       closeness = routeAt(u.c, u.r, u.kind(), b);
       if (closeness) {
@@ -287,7 +288,7 @@ static void aiMove() {
     signalNow();
     return;
   }
-  if (!pathLength && (u.kind() < FirstPlane || u.kind() == Bulwark)) u.fortified = 1;
+  if (!pathLength && moveClass(u.kind()) < 2) u.fortified = 1;
   if (!pathLength) refreshMap();
 }
 
@@ -352,8 +353,9 @@ static __attribute__((noinline)) void aiPlay() {
     int k = own->kind();
     infantry += isFoot(k);
     ferries += isFerry(k);
-    if (k >= FirstShip) ships++;
-    else if (k >= FirstPlane) planes++;
+    int cls = moveClass(k);
+    if (cls == 3) ships++;
+    else if (cls == 2) planes++;
   }
   uint8_t hq = enemyHQ(selSide);
   for (int top = 4; top > 1; top--) if (top == 2 || (top == 4 ? ships : planes) < 5)   // the building kind of this round: shipyards, airports, workshops

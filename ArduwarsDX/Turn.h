@@ -447,7 +447,7 @@ static void upkeep() {
     AWUnit &on = unitOf(side, u);
     uint8_t kind = on.kind();
     uint8_t port = kind < FirstShip ? 3 : 4;   // planes heal at airports, ships at shipyards
-    if (kind < FirstPlane || kind == Bulwark ? bldKind != 3 && bldKind != 4 : bldKind == port) heal(on, 2);
+    if (moveClass(kind) < 2 ? bldKind != 3 && bldKind != 4 : bldKind == port) heal(on, 2);
   }
   if (skillOn(side ^ 1) == Twins) {   // FUNNEL FUNDS: half of it, 4000 at most
     const int part = min(pay / 2, 40);
@@ -762,6 +762,7 @@ static void fight(uint8_t t) {
   face(a, d.c, d.r);
   d.facing = a.facing ^ 2;   // the other way
   a.moved = 1;
+  if (a.kind() == Ram) d.fortified = 0;   // it breaks the sandbags
   rangeOn = cursorShown = false;
   setFighter(0, selSide, a);
   setFighter(1, enemy, d);
@@ -870,7 +871,7 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
   int carrier = match.unitCount[selSide];   // the own carrier the unit walked onto, -1 none
   while (carrier-- && (carrier == selUnit || inside(selSide, carrier) || distance(u, unitOf(selSide, carrier))));
   bool boarding = carrier >= 0;
-  bool canFortify = !boarding && !unloading && !dist(u.c, u.r, startC, startR) && (u.kind() < FirstPlane || u.kind() == Bulwark) && !u.fortified;
+  bool canFortify = !boarding && !unloading && !dist(u.c, u.r, startC, startR) && moveClass(u.kind()) < 2 && !u.fortified;
   int b = toTake(u);
   bool canCapture = !boarding && !unloading && !ambushed && b != 255;
   bool canCancel = !ambushed && !unloading && !uncovered();
@@ -938,8 +939,8 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
 // The shop of an own workshop, airport or shipyard with nobody on it: a dial with the units it sells on the left, as in the map picker, the chosen
 // one in the middle with its price and specs on a card. B asks BUY? on the same card and buys (the unit waits until the next turn), A closes.
 // Per shop (workshop, airport, shipyard): where its list starts in shopOrder (and the end). shopOrder: the unit kinds in the order the shops list them.
-const uint8_t shopFirstOf[4] = { 0, 11, 15, 19 };
-const uint8_t shopOrder[KindCount] = { 0, 1, Bulwark, 2, 3, 4, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
+const uint8_t shopFirstOf[4] = { 0, 12, 16, 20 };
+const uint8_t shopOrder[KindCount] = { 0, 1, Bulwark, 2, 3, 4, Ram, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
 #define shopOrder tables.shopOrder
 static uint8_t shopFirst(int kind) { return shopFirstOf[kind - 2]; }
 static __attribute__((noinline)) int shopCount(int kind) { return shopFirstOf[kind - 1] - shopFirst(kind); }
