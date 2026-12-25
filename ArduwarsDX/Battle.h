@@ -155,7 +155,7 @@ static bool battle(uint8_t left0, uint8_t left1) {
     drawBattle();
     hint(PromptStamp, PromptNext);   // every time: its lines move
     nextPicture();
-  } while (!(confirmed() || backed() || hurry()));   // A still held in the enemy's turn: at once
+  } while (!(closed() || hurry()));   // A still held in the enemy's turn: at once
   enter(AWScene::Map);
   return true;
 }

@@ -179,6 +179,7 @@ constexpr uint32_t storyScenes = 36820;
 constexpr uint32_t storyLost = 37391;
 constexpr uint32_t storyCredits = 47331;
 constexpr uint32_t storyMissions = 47953;
+constexpr uint32_t MissionCount = 15;
 constexpr uint32_t musicThemes = 48195;
 constexpr uint32_t missionThemes = 48255;
 constexpr uint32_t TablesBlock = 95;

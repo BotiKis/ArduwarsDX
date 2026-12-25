@@ -7,8 +7,8 @@ constexpr uint8_t FogMission = 10, SnapDistance = 32;
 constexpr uint8_t DPad = UP_BUTTON | DOWN_BUTTON | LEFT_BUTTON | RIGHT_BUTTON;
 
 // A picture of up to 16 pieces from piece `first` on: how many follow stands in the piece (tools/dxcard.py).
-static __attribute__((noinline)) void drawCells(int x, int y, uint8_t w, uint8_t h, uint16_t first, uint8_t how) {
-  if (x >= clipX1 || x + w <= clipX0 || y >= clipY1 || y + h <= clipY0) return;
+static __attribute__((noinline)) void drawCells(int x, int y, int w, int h, int first, int how) {
+  if (!inClip(x, y, x + w, y + h)) return;
   for (uint8_t more = 1; more; first++) {
     const uint8_t *p = cached(first);
     more = p[4] & 15;
@@ -77,10 +77,10 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
     if (!isWon(FogMission)) {
       for (uint8_t i = 0; i < 6; i++) drawCells(fogSpots[i * 2] + fogDrift(i) - camX, fogSpots[i * 2 + 1] - camY, 72, 72, FogPieces + i % 3 * FogRoom, 0);
     }
-    for (uint8_t m = 0, n = cardPeek(storyMissions); m < n; m++) {
+    for (uint8_t m = 0, n = MissionCount; m < n; m++) {
       if (!isShown(m)) continue;
       int x = spotX(m), y = spotY(m);
-      if (x + 25 > clipX0 && x - 24 < clipX1 && y + 12 > clipY0 && y - 25 < clipY1) drawMark(m);
+      if (inClip(x - 24, y - 25, x + 25, y + 12)) drawMark(m);
     }
   }
   if (story.speaker < 3) {
@@ -108,7 +108,7 @@ static __attribute__((noinline)) void redrawMark(uint8_t m) { int x = spotX(m), 
 
 // The marks that change in this picture: of a flag only the cloth, of an open mission the blinking ring.
 static void stepMarks() {
-  for (uint8_t m = 0, n = cardPeek(storyMissions); m < n; m++) {
+  for (uint8_t m = 0, n = MissionCount; m < n; m++) {
     if (!isShown(m) || markBeat(m) % (isWon(m) ? FlagStep : 16)) continue;
     int x = spotX(m), y = spotY(m);
     if (isWon(m)) storyRedraw(x - 2, y - 20, x + 21, y - 6); else storyRedraw(x - 5, y - 5, x + 5, y + 5);
@@ -185,7 +185,7 @@ static void storyBegin() {   // no map from here on: all of the pool is cache
 static void storyCamera(uint8_t m, bool now) {
   for (uint8_t i = 0; i < 2; i++) {
     int16_t &cam = (&story.camX)[i];
-    int to = i ? min(max(missionByte(m, MisY) * 3 / 2 - 60, 0), 256) & ~1 : min(max(missionByte(m, MisX) * 3 - 64, 0), 640) / 2;
+    int to = i ? within(missionByte(m, MisY) * 3 / 2 - 60, 0, 256) & ~1 : within(missionByte(m, MisX) * 3 - 64, 0, 640) / 2;
     cam = now ? to : cam + ((to - cam) >> 2);
   }
 }
@@ -233,7 +233,7 @@ skip:
 static int storyMap() {
   storyBegin();
   story.speaker = 255;
-  uint8_t count = cardPeek(storyMissions);
+  const int count = MissionCount;
   story.open = story.wave = story.box = 0;
   story.chosen = 255;
   for (uint8_t m = 0; m < count; m++) {
@@ -273,7 +273,7 @@ static int storyMap() {
       drawAll = true;
       int c = showBox(0, options, noOne ? 6 : 7);
       drawAll = true;
-      if (c == 1) c = showBox(TX(LOCA_quitMenuAsk), noYes, 3) == 1 ? 3 : -1;
+      if (c == 1) c = isYes(TX(LOCA_quitMenuAsk)) ? 3 : -1;
       story.box = 0;
       drawAll = true;
       if (c == 0) return story.chosen;

@@ -24,20 +24,24 @@ RAMFUNC(awRow) static void convertRow(const uint16_t *s, uint16_t *o) {
 }
 // Row `row` of the screen buffer on its way out. The top bar comes over it here (Bar.h).
 static __attribute__((noinline)) void sendLine(int row) {
-  static uint32_t line[GFX_FB_STRIDE / 4];
+  uint16_t *out = rowsOut + (row & 1) * RowOut;
+  uint32_t *line = (uint32_t *)(out + 64);   // the row with the top bar, at the end of its own place: the colors overtake it only at the last value
   const uint32_t *s = (const uint32_t *)(gfx_fb + row * GFX_FB_STRIDE);
-  static uint32_t blank[GFX_FB_STRIDE / 4];
-  if (row < shut || row >= 128 - shut) s = blank;
+  if (row < shut || row >= 128 - shut) {
+    const uint32_t c = sendColors[0];
+    for (uint16_t *o = out, *end = out + RowOut; o != end; o += 3) { o[0] = c << 4 | c >> 8; o[1] = c << 8 | c >> 4; o[2] = c << 12 | c; }
+    return;
+  }
   if (barOn && row < BarH) { barLine(row, s, line); s = line; }
   uint32_t *w = (uint32_t *)s;
   const uint32_t left = w[0], right = w[15];
-  const bool lines = lineRow(row) && s != blank;
+  const bool lines = lineRow(row);
   if (lines) sideLines(row, w);
-  convertRow((const uint16_t *)s, rowsOut + (row & 1) * RowOut);
+  convertRow((const uint16_t *)s, out);
   if (lines) { w[0] = left; w[15] = right; }   // nobody else saw it: the game draws when all is sent, and this is an interrupt
 }
 static void spiIdle() { while (!(SPI1->STATR & 2)) {} while (SPI1->STATR & 0x80) {} }
-static void spiPut(int v) { spiIdle(); SPI1->DATAR = v; }
+static __attribute__((noinline)) void spiPut(int v) { spiIdle(); SPI1->DATAR = v; }
 static __attribute__((noinline)) void screenBytes(const uint8_t *p) {   // command, count of values | 0x80: a wait follows, values, (wait in 5 ms), 0 ends
   GPIOA->BCR = 1 << 4;
   while (int c = *p++) {

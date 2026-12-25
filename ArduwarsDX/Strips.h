@@ -4,7 +4,6 @@
 constexpr int PickH = 23, RestH = 13, StampWide = 48, BandH = 50;
 static int tick() { return pictureCount & 63; }
 static bool army() { return scene < AWScene::Story && match.side; }   // red strips: army 2 on the map
-static uint8_t accent() { return 14 + match.side; }
 // A picture 96 wide on the card, 10 rows a block. Color 13 is see-through, x is even. Inside the clip's rows.
 static __attribute__((noinline)) void stamp(int n, int x, int y, int h) {
   x >>= 1;

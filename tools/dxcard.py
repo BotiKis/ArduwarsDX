@@ -384,7 +384,7 @@ def main(names):
     lines2 = {t: number(i) for i, t in enumerate(text)}   # a map's own goal
     for name, n in menu['texts'].items(): i = menuAt + len(menuData) // 512; at = i * 512 + (place[name] if name in place else lines2[name]) * 2; strip[at:at + 2] = n.to_bytes(2, 'little')
     data += blob
-    const('storyMissions', len(data)); data += rec
+    const('storyMissions', len(data)); const('MissionCount', rec[0]); data += rec
     # the songs: first piece of 32 bytes, pieces, tempo. Then the scene theme of each mission
     tracks, scenes = songs.build()
     const('musicThemes', len(data)); notes = b''

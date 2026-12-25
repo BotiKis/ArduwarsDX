@@ -55,7 +55,7 @@ static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in
     if (!sd::read(base, b) || !isVolume()) return 0;
   }
   volume.spc = b[13];
-  uint32_t left = (b[17] | b[18] << 8) >> 4, c = 0, size = half(b + 22);   // FAT16: the root folder has its own blocks
+  uint32_t left = *(const uint32_t *)(b + 16) >> 12 & 0xFFF, c = 0, size = half(b + 22);   // FAT16: the root folder has its own blocks
   volume.wide = !left;
   if (!left) { size = *(uint32_t *)(b + 36); c = *(uint32_t *)(b + 44); }
   volume.fat = base + half(b + 14);

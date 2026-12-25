@@ -23,15 +23,13 @@ static __attribute__((noinline)) void printChar(char c) {
   for (int j = LetterH; j; j--, row++) {   // 8 pixels at once: a bit becomes 4
     uint32_t m = *g++, s = (left & 7) * 4;
     if (row < clipY0 || row >= clipY1) continue;
-    m = (m | m << 12) & 0x000F000F;
-    m = (m | m << 6) & 0x03030303;
-    m = ((m | m << 3) & 0x11111111) * 15 & inside;
+    m = spread(m) & inside;
     uint32_t *w = (uint32_t *)(gfx_fb + row * GFX_FB_STRIDE) + (left >> 3), part = m << s, v = gray * 0x11111111u;
     if (part) *w = (*w & ~part) | (v & part);
     if (s && (part = m >> (32 - s))) w[1] = (w[1] & ~part) | (v & part);
   }
 }
-static void printCharAt(int x, int y, int c) { printX = x; printY = y; printChar(c); }
+static __attribute__((noinline)) void printCharAt(int x, int y, int c) { printX = x; printY = y; printChar(c); }
 // A box with round corners: how much the first rows are cut on each side, 4 bits each.
 static __attribute__((noinline)) void cardRect(int x, int y, int w, int h, uint32_t cuts, uint8_t gray) {
   for (int j = 0; j < h; j++) {
@@ -48,7 +46,6 @@ static __attribute__((noinline)) void drawCard(int x, int y, int w, int h, int t
   cardRect(x, y, w, h, 0x1124, White);
   if (tip) cardRect(tip - 4, point - 4, 9, 9, 0x1234, White);
 }
-static __attribute__((noinline)) void drawCardOf(const AWCard &c) { drawCard(c.x, c.y, c.w, c.h, c.tip, c.point); }
 // A disc, row by row.
 static void drawDisc(int cx, int cy, int r, uint8_t gray) {
   int x = 0;

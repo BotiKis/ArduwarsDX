@@ -25,7 +25,6 @@ static __attribute__((noinline)) void leadColors(int set, int who, int other) {
 }
 // The band of a turn, with a character. say: 0 PLAYER 1, 1 YOUR TURN, 2 PLAYER 2, 3 ENEMY TURN, 4 the skill's name, 5 that it is over.
 static __attribute__((noinline)) void leadBand(int who, int say) {
-  gfx_wait();
   newColors(ColorsChar + who - 1);
   armyColors(false, who);
   band({ 1, 30, WIDTH - 2, 66, 0, 0 }, LeadFilm + ((who - 1) * 6 + say) * 76 * 9, 12, 2, -1);

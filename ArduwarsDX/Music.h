@@ -157,9 +157,8 @@ static void playTheme(int theme) {
   inOrder();
   music.theme = theme + 1;
   cardSeek(musicThemes + theme * 5);   // first piece, pieces, tempo
-  music.first = cardByte(); music.first |= cardByte() << 8;
-  music.pieces = cardByte();
-  music.tempo = cardByte(); music.tempo |= cardByte() << 8;
+  cardBytes((uint8_t *)&music.first, 3);   // pieces follows it
+  cardBytes((uint8_t *)&music.tempo, 2);
   memset(music.voices, 0, sizeof music.voices);
   music.loaded = music.read = music.next = 0;
   music.wait = 0;

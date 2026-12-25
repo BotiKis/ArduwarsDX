@@ -32,7 +32,7 @@ const uint8_t unitSight[KindCount] = { 2, 1, 3,  4, 2, 2, 2, 2, 3, 3,  4, 5, 4, 
 
 // Building i on the SD card: its tile and kind.
 uint8_t bldC, bldR, bldKind;
-static void readBuilding(uint8_t i) {
+static void readBuilding(int i) {
   const AWBld &b = mapBlds[i];
   bldC = b.c;
   bldR = b.r;
@@ -103,15 +103,14 @@ const uint8_t healthPart[FullHealth + 1] = { 0, 20, 25, 33, 43, 54, 66, 77, 87, 
 constexpr uint8_t FortifyBonus = 2;   // extra defense behind sandbags, the same as a hill
 
 // The terrain kind of tile (c, r).
-static uint8_t terrainAt(uint8_t c, uint8_t r) {
+static uint8_t terrainAt(int c, int r) {
   return gridAt(c, r) & 7;   // 8: a bridge (liftAt)
 }
 
 // Cover on tile (c, r) for ground units and ships: HQ 3, other buildings 2, mountain 3, hill 2, forest 1.
 static uint8_t coverAt(uint8_t c, uint8_t r) {
   if (buildingAt(c, r) != 255) return bldKind ? 2 : 3;
-  uint8_t terrain = terrainAt(c, r);
-  return terrain == 1 ? 1 : terrain == 6 ? 2 : terrain == 2 ? 3 : 0;
+  return 0x2000310 >> terrainAt(c, r) * 4 & 3;
 }
 
 // The planned damage of `a` on `d`: attack times attackTable (rounded down), scaled by healthPart (rounded up), less 10% per point of defense,
@@ -156,7 +155,7 @@ static __attribute__((noinline)) uint8_t distance(const AWUnit &a, const AWUnit 
 // Moves left after leaving a tile with `left` moves: forests and hills cost 1 more,
 // a mountain leaves at most 2, every step costs 1.
 constexpr uint8_t Dock = 8;   // in the move window: an own carrier the selected unit may board. It ends the move.
-static uint8_t leftAfter(uint8_t terrain, uint8_t left) {
+static int leftAfter(uint8_t terrain, uint8_t left) {
   if (terrain == Dock) return 0;
   if (terrain == 2 && left > 2) left = 2;
   uint8_t cost = 1 + (terrain == 1 || terrain == 6);
@@ -192,7 +191,7 @@ static uint8_t unitOn(uint8_t c, uint8_t r) {
 }
 
 // Building b belongs to the selected unit's side.
-static __attribute__((noinline)) bool mine(uint8_t b) { return ownerOf(b) == uint8_t(selSide + 1); }
+static __attribute__((noinline)) bool mine(uint8_t b) { return ownerOf(b) == selSide + 1; }
 // The building under unit u if it can take it: u is infantry and the building not its side's. 255: none.
 static __attribute__((noinline)) int toTake(const AWUnit &u) {
   int b = isFoot(u.kind()) ? buildingAt(u.c, u.r) : 255;
@@ -220,7 +219,7 @@ static bool canBoard(uint8_t i) {
 }
 
 // Terrain, units and buildings of the window, as the selected unit's side knows them.
-static __attribute__((noinline)) void fillWindow() {
+static void fillWindow() {
   const AWUnit &u = selected();
   for (int i = 0; i < RangeTiles; i++) {
     const int c = rangeC + i % RangeSize, r = rangeR + i / RangeSize;
@@ -356,17 +355,12 @@ static bool inTiles(int8_t c, int8_t r, bool fog) { return fog ? uint8_t(c) < ma
 static void drawTiles(uint8_t phase, bool fog, bool ground) {
   int sLo = max((camY + clipY0 - 40) / 12, 0), sHi = min((camY + clipY1 - 16) / 12, mapW + mapH - 2);
   uint32_t keep[2];   // for even and odd rows on screen: 8 pixels, the first one is even
-  for (uint8_t i = 0; i < 2; i++) {
-    bool odd = (i + camX + camY) & 1;
-    uint32_t a = 0, b = 0x77777777u;   // the fog: black where x + y on the map is even, the dark color between
-    if (odd) { uint32_t s = a; a = b; b = s; }
-    keep[i] = (a & 0x0F0F0F0Fu) | (b & 0xF0F0F0F0u);
-  }
+  for (int i = 0; i < 2; i++) keep[i] = (i + camX + camY) & 1 ? 0x07070707u : 0x70707070u;   // the fog
   const int s4 = ((camX + phase) & 7) * 4;
   const uint32_t march = 0x99990000u >> s4 | 0x99990000u << (-s4 & 31);   // the outline: 4 pixels of each color
   for (int s = sLo; s <= sHi; s++) {
     int middle = s * 12 + 28 - camY;
-    for (int8_t c = max(s - mapH + 1, 0); c <= min(s, mapW - 1); c++) {
+    for (int c = max(s - mapH + 1, 0); c <= min(s, mapW - 1); c++) {
       int r = s - c;
       int x = tileX(c, r) - camX;
       if (x >= clipX1 || x + 48 <= clipX0 || !inTiles(c, r, fog)) continue;
@@ -410,12 +404,12 @@ static __attribute__((noinline)) bool drawArrow(const AWRect *load) {
     int x = tileX(c, r) - camX, y = tileY(c, r) + 16 - camY;
     if (load) {
       const AWPicture &p = pictures[PicArrow + tile];
-      if (x + camX < load->x1 && x + camX + 48 > load->x0 && y + camY < load->y1 && y + camY + 24 > load->y0)
+      if (meets(*load, x + camX, y + camY, x + camX + 48, y + camY + 24))
         for (int k = 0; k < p.count; k++) {
           if (noRead(p.first + k, ReadyLimit)) return false;
           cached(p.first + k);
         }
-    } else if (x < clipX1 && x + 48 > clipX0 && y < clipY1 && y + 24 > clipY0) drawPicture(PicArrow + tile, x, y);
+    } else if (inClip(x, y, x + 48, y + 24)) drawPicture(PicArrow + tile, x, y);
     c += dirCR[d][0];
     r += dirCR[d][1];
     from = d;
@@ -454,7 +448,7 @@ static union {
 
 // The line from (c0, r0) to (c, r) on the grid (Bresenham), checked between the two ends.
 // The other side's units block it, terrain is read from the SD card.
-static bool lineOfSight(int c0, int r0, int c, int r, uint8_t side) {
+static bool lineOfSight(int c0, int r0, int c, int r, int side) {
   int dx = c - c0, sx = 1, dy = r - r0, sy = 1;
   if (dx < 0) { dx = -dx; sx = -1; }
   if (dy < 0) { dy = -dy; sy = -1; }
@@ -490,7 +484,7 @@ static __attribute__((noinline)) void fogReady() { fogDone = fogChanged; fogChan
 static bool seenBy(uint8_t side, int c, int r) {
   int me = side + 1;
   const int s = leads.signal[side ^ 1] & SignalLost;   // the one that signaled is seen
-  if (s && s < SignalLost && unitOf(side ^ 1, s - 1).c == c && unitOf(side ^ 1, s - 1).r == r) return true;
+  if (s && s < SignalLost) { const AWUnit &u = unitOf(side ^ 1, s - 1); if (u.c == c && u.r == r) return true; }
   const bool blind = side == match.side && skillOn(side ^ 1) == Sable;   // GRAY FOG: 1 tile far
   if (fullView & me && !blind) return true;
   for (int i = 0; i < match.unitCount[side]; i++) {

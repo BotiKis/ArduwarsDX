@@ -55,15 +55,18 @@ static __attribute__((noinline)) void barStrip(uint32_t *w, int x, uint32_t fill
   if (s > 8) w[i + 1] = (w[i + 1] & ~(0xFFFFFFu >> (32 - s))) | end >> (32 - s);
 }
 // `words` words of bits onto the row at w, in one color.
+static __attribute__((noinline)) uint32_t spread(uint32_t m) {   // 8 bits, each becomes 4
+  m = (m | m << 12) & 0x000F000F;
+  m = (m | m << 6) & 0x03030303;
+  return ((m | m << 3) & 0x11111111) * 15;
+}
 static __attribute__((noinline)) void barPaint(uint32_t *w, const uint32_t *bits, int words, uint32_t color) {
   for (; words; words--) {
     uint32_t b = *bits++;
     for (int i = 0; i < 4; i++, b >>= 8, w++) {
       uint32_t m = b & 255;
       if (!m) continue;
-      m = (m | m << 12) & 0x000F000F;   // a bit becomes 4
-      m = (m | m << 6) & 0x03030303;
-      m = ((m | m << 3) & 0x11111111) * 15;
+      m = spread(m);
       *w = (*w & ~m) | (color & m);
     }
   }

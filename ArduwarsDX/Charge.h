@@ -5,8 +5,7 @@ constexpr int SignalNear = 4;
 
 // The bar is full: the map gets dark, the band of a turn slides over it, SKILL READY! B or A goes on.
 static __attribute__((noinline)) void darkRows(int y0, int y1) {
-  redrawPart({ camX, camY + y0, camX + WIDTH, camY + y1, 0 });
-  noClip();
+  shopAgain(0, y0, y1);
   static const uint8_t dark[16] = { 0, 13, 10, 2, 10, 2, 2, 0, 2, 13, 13, 10, 13, 13, 13, 10 };   // the map's colors in those of the dark battle
   for (uint8_t *p = (uint8_t *)gfx_fb + y0 * GFX_FB_STRIDE, *end = (uint8_t *)gfx_fb + y1 * GFX_FB_STRIDE; p < end; p++) *p = dark[*p & 15] | dark[*p >> 4] << 4;
 }
@@ -27,9 +26,9 @@ static void readyBand() {
     if (t == 24) stamp(ReadyName + who * 2 - 2, 32, 89, 15);
     if (++t == 88) t = 24;
     nextPicture();
-  } while (!(confirmed() || backed()));
+  } while (!(closed()));
   sent();
-  loadColors(palettes + uint8_t(scene) * 32);
+  sceneColors();
   wiping = false;
   drawAll = true;
 }

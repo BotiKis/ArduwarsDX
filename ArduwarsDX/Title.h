@@ -101,7 +101,6 @@ static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle 
   int row = 0, way = 0;   // way: the picture on the way to the option, 0 at rest
   newColors(ColorsSlide + saved);
   for (int t = 0; t < 8; t++) optionPicture(OptionSlide + saved * 8 + t, 0);
-  gfx_wait();
   newColors(ColorsOptions);
   for (int t = 0; t < 8; t++) optionPicture(OptionIn + t, 0);
   while (true) {
@@ -133,7 +132,6 @@ static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle 
     if (row != was) way = OptionWay + row * 16 + (justPressed(UP_BUTTON) ? 8 : 0);
   }
   for (int t = 0; t < 5; t++) optionPicture(OptionOut + row * 5 + t, row);
-  gfx_wait();
   newColors(ColorsSlide + saved);
   for (int t = 7; t >= 0; t--) optionPicture(OptionSlide + saved * 8 + t, 0);
   saveMatch();
@@ -309,7 +307,7 @@ static bool chooseLeads(bool ai) {
     if (t == 5 || t == 16) playSound(SoundHit);
     if (++t == 84) t = 20;
     nextPicture();
-  } while (!(confirmed() || backed()));
+  } while (!(closed()));
   return true;
 }
 
@@ -337,7 +335,7 @@ static uint8_t titleScreens(bool back) {
       if (saved) {   // asked over the slices without their names
         list.screen = EntryStrip + chosen * 16;
         menuRows(0, HEIGHT);
-        if (showBox(TX(LOCA_giveUpBattle), noYes, 3) != 1) continue;
+        if (!isYes(TX(LOCA_giveUpBattle))) continue;
       }   // a new match takes the save's place
       if (chosen == TileStory) {
         int m = storyScreens(back);
@@ -357,16 +355,16 @@ static void results() {
   bool hotSeat = match.aiSide == NoAI, won = winner == viewer + 1;
   menuBegin(AWScene::Menu);
   list.pin = MiraSteps - 1;
-  list.heading = winner == 3 ? HeadDraw : hotSeat || won ? HeadVictory : HeadDefeat;
-  newColors(list.heading == HeadDefeat ? ColorsLost : ColorsWon);
-  list.screen = MiraStrip + (list.heading == HeadDefeat ? MiraSteps * 16 : 0);
+  const int heading = winner == 3 ? HeadDraw : hotSeat || won ? HeadVictory : HeadDefeat;
+  newColors(heading == HeadDefeat ? ColorsLost : ColorsWon);
+  list.screen = MiraStrip + (heading == HeadDefeat ? MiraSteps * 16 : 0);
   menuRows(0, HEIGHT);
   while (true) {
 #ifdef CHSIM
     if (!list.pin) checkScreen(HEIGHT, [] { menuRows(0, HEIGHT); });
 #endif
     nextPicture();
-    if (confirmed() || backed()) return;
+    if (closed()) return;
     if (!list.pin) continue;
     if (--list.pin) menuRows(0, ResultTop, WIDTH - 2);   // above the box, slower at the end
     else menuRows(0, HEIGHT);

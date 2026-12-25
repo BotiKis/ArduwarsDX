@@ -36,8 +36,9 @@
 #endif
 #undef max
 #undef min
-#define max(a, b) ((a) > (b) ? (a) : (b))   // as on the Arduboy: mixed int types
-#define min(a, b) ((a) < (b) ? (a) : (b))
+#define max(a, b) ({ auto a_ = (a); auto b_ = (b); a_ > b_ ? a_ : b_; })   // as on the Arduboy: mixed int types
+#define min(a, b) ({ auto c_ = (a); auto d_ = (b); c_ < d_ ? c_ : d_; })
+static __attribute__((noinline)) int within(int v, int low, int top) { if (v < low) v = low; return v > top ? top : v; }
 constexpr uint8_t WIDTH = 128, HEIGHT = 128;
 constexpr uint8_t PicturesPerSecond = 50;
 
@@ -161,6 +162,9 @@ static __attribute__((noinline)) void setClip(int x0, int y0, int x1, int y1) {
   clipX1 = min(x1, WIDTH);
   clipY1 = min(y1, HEIGHT);
 }
+// Any of the rectangle is inside the clip rectangle.
+static __attribute__((noinline)) bool inClip(int x0, int y0, int x1, int y1) { return x0 < clipX1 && x1 > clipX0 && y0 < clipY1 && y1 > clipY0; }
+static __attribute__((noinline)) bool meets(const AWRect &r, int x0, int y0, int x1, int y1) { return x0 < r.x1 && x1 > r.x0 && y0 < r.y1 && y1 > r.y0; }
 static void noClip() { setClip(0, 0, WIDTH, HEIGHT); }
 
 // Row y from x0 up to x1: every pixel becomes (pixel & keep) | set. keep and set hold
@@ -187,7 +191,7 @@ static __attribute__((noinline)) void span(int y, int x0, int x1, uint32_t keep,
 enum : uint8_t { DrawMirror = 1, DrawDone = 2, DrawSwap = 4, DrawFlash = 8 };
 // Rows of a piece (tools/dxcard.py) at screen x, y, a cell of 8 pixels at a time: a word of the screen buffer holds 8.
 // The clip rectangle comes as numbers: from SRAM they are cheaper.
-RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, uint8_t how, int cx0, int cy0, int cx1, int cy1) {
+RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, int how, int cx0, int cy0, int cx1, int cy1) {
   int wide = p[0], rows = p[1], ox = int8_t(p[2]), left = how & DrawMirror ? x + 16 - ox : x + ox, step = how & DrawMirror ? -8 : 8;
   uint32_t colors = *(const uint32_t *)(p + 4);
   if (how & DrawDone) colors &= 0x77777777u;
@@ -222,22 +226,22 @@ RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, uint8_t h
     }
   }
 }
-static __attribute__((noinline)) void drawPiece(int piece, int x, int y, uint8_t how) {
+static __attribute__((noinline)) void drawPiece(int piece, int x, int y, int how) {
   const uint8_t *p = cached(piece);
   COUNT(pieces, 1);
   COUNT(pixels, p[0] * 8 * p[1]);
   pieceRows(p, x, y, how, clipX0, clipY0, clipX1, clipY1);
 }
 // Picture n of the units (tools/dxcard.py): 1 or 2 pieces in one block, the first one's unused nibble says if one follows.
-static __attribute__((noinline)) void drawUnitPic(int n, int x, int y, uint8_t how) {
+static __attribute__((noinline)) void drawUnitPic(int n, int x, int y, int how) {
   n *= 2;
   const int more = cached(n)[4] & 15;
   drawPiece(n, x, y, how);
   if (more) drawPiece(n + 1, x, y, how);
 }
-static __attribute__((noinline)) void drawPicture(int picture, int x, int y, uint8_t how = 0) {
+static __attribute__((noinline)) void drawPicture(int picture, int x, int y, int how = 0) {
   const AWPicture &p = pictures[picture];
-  if (x + p.x0 >= clipX1 || x + p.x1 <= clipX0 || y + p.y0 >= clipY1 || y + p.y1 <= clipY0) return;   // not worth a read
+  if (!inClip(x + p.x0, y + p.y0, x + p.x1, y + p.y1)) return;   // not worth a read
   for (int i = 0; i < p.count; i++) drawPiece(p.first + i, x, y, how);
 }
 
@@ -250,7 +254,7 @@ static __attribute__((noinline)) void fillRect(int x, int y, int w, int h, uint8
 // ---- Buttons and pictures ----
 
 uint8_t buttonsNow, buttonsBefore;
-static bool justPressed(uint8_t b) { return buttonsNow & ~buttonsBefore & b; }
+static __attribute__((noinline)) bool justPressed(int b) { return buttonsNow & ~buttonsBefore & b; }
 
 #ifdef CHSIM
 static void soundPicture();   // Music.h
