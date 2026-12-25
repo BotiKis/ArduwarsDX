@@ -1845,14 +1845,20 @@ function importWindow(files, add) {
   $('dialog').classList.add('import'); show();
 }
 $('spriteIn').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) addSprites(fs); });
-function syncSprites() {   // one button for each of this map's sprites, with an X on hover
+const LABEL = { 'bridge-broken-lower-left': 'Broken bridge 1', 'bridge-broken-lower-right': 'Broken bridge 2', 'bridge-broken-upper-left': 'Broken bridge 3', 'bridge-broken-upper-right': 'Broken bridge 4', 'fog-1': 'Fog 1', 'fog-2': 'Fog 2', fogmachine: 'Fog machine', 'jetties-1': 'Jetties 1', 'jetties-2': 'Jetties 2', 'mountains-large-3x3': 'Large peak', 'mountains-low-spread': 'Low peaks', 'mountains-ridge': 'Ridge', 'mountains-twin-peak': 'Twin peak', powerplant: 'Power plant' };   // the buttons of the game's own pictures, by name after custom-
+function syncSprites() {   // one button for each of this map's sprites, with an X on hover, then the game's own pictures, always in the same place
   const names = Object.keys(cur.sprites || {}), sig = names.map(n => n + ':' + cur.sprites[n]).join();
   if (sig === spriteSig) return; spriteSig = sig;
-  const box = $('customTools'); box.textContent = ''; $('customNone').hidden = names.length > 0;
-  for (const n of names) {
-    const s = spritePicture(cur.sprites[n], n), cell = document.createElement('div'); cell.className = 'sprite'; box.append(cell);
-    toolButton(cell, n, '', `${n}: your picture, looks only. Upload the same name to replace it.`, async x => { await s.ready; if (!s.data) return; const k = Math.min(1, 48 / s.img.width, 48 / s.img.height); x.drawImage(s.img, (48 - s.img.width * k) / 2, (48 - s.img.height * k) / 2, s.img.width * k, s.img.height * k); }, () => tool = { kind: 'scenery', v: n }, 'scenery' + n);
+  const box = $('customTools'); box.textContent = ''; const more = Object.keys(LIBRARY).filter(n => names.includes(n) || !sameName(n));
+  $('customNone').hidden = names.length + more.length > 0;
+  for (const n of [...names.filter(n => !more.includes(n)), ...more]) {
+    const own = names.includes(n), s = spritePicture(own ? cur.sprites[n] : LIBRARY[n], n), cell = document.createElement('div'); cell.className = 'sprite'; box.append(cell);
+    toolButton(cell, LABEL[n.slice(7)] || n, '', own ? `${n}: this map's picture, looks only. Upload the same name to replace it.` : `${n}: a picture of the game, looks only`, async x => { await s.ready; if (!s.data) return; const k = Math.min(1, 48 / s.img.width, 48 / s.img.height); x.drawImage(s.img, (48 - s.img.width * k) / 2, (48 - s.img.height * k) / 2, s.img.width * k, s.img.height * k); }, () => {
+      if (!Object.hasOwn(cur.sprites || {}, n)) { snapshot(); cur.sprites = { ...cur.sprites, [n]: LIBRARY[n] }; tool = { kind: 'scenery', v: n }; changed(); }   // picked: now the map holds it
+      tool = { kind: 'scenery', v: n };
+    }, 'scenery' + n);
     cell.firstChild.classList.toggle('on', cell.firstChild.dataset.key === tool.kind + tool.v);
+    if (!own) continue;
     const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '\u00d7'; x.title = `Delete ${n}`; x.setAttribute('aria-label', `Delete ${n}`);
     x.addEventListener('click', () => deleteSprite(n)); cell.append(x);
   }

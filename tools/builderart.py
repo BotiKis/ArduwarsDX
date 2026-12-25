@@ -2,12 +2,14 @@
 # usage: python3 tools/builderart.py   (./run.sh mapbuilder, needs Pillow). Run it after the art changes.
 # Writes into MapBuilder/: tiles.png (as it is), custom/ (the maps' own pictures in color, by sprite name),
 # units.png and unitsEnemy.png (cells of 26x26: step 0 with the outline the game adds, a row per kind,
-# columns front-right, back-right, front-left, back-left) and art.js (the colors, and which custom pictures there are).
-import json, os, shutil
+# columns front-right, back-right, front-left, back-left) and art.js (the colors, which custom pictures there are, and the ones every map offers).
+import base64, json, os, shutil
 from PIL import Image, ImageOps
 import dxcard
 import standin_colors as color
 OUT = os.path.join(dxcard.ROOT, 'MapBuilder')
+
+def b64(name): return base64.b64encode(open(os.path.join(OUT, 'custom', name + '.png'), 'rb').read()).decode()
 
 def main():
     shutil.copyfile(os.path.join(color.ColorArt, 'tiles.png'), os.path.join(OUT, 'tiles.png'))
@@ -27,7 +29,8 @@ def main():
                 f'const BLACK = {json.dumps("#%02x%02x%02x" % color.RGB[0])};   // the empty space around the map\n'
                 f'const PALETTE = {json.dumps(color.RGB)};   // the 16 colors of the map, uploaded pictures take them\n'
                 f'const SAND = {json.dumps([color.RGB[i] for i in color.House])};   // an older upload in 4 grays without a color version: its shades in the game, dark to light\n'
-                f'const COLORED = {json.dumps(names)};   // pictures with a color version in custom/\n')
+                f'const COLORED = {json.dumps(names)};   // pictures with a color version in custom/\n'
+                f'const LIBRARY = {json.dumps({n: b64(n) for n in names if n.startswith("custom-")})};   // the game\'s own custom scenery, offered in every map: PNG in base64\n')
     print('Map Builder art copied: tiles.png, units.png, unitsEnemy.png, custom/, art.js')
 
 if __name__ == '__main__': main()
