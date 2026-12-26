@@ -62,7 +62,7 @@ static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in
   uint32_t lba = volume.fat + b[16] * size;
   volume.data = lba + left;
   const uint8_t *d = b + 512;
-  uint32_t first = 0, bytes = 0;
+  uint32_t first = 0, bytes = 0, save = 0;
 #ifdef CHSIM
   saveLba = 1;
 #endif
@@ -85,11 +85,12 @@ static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in
     if ((n0 & 0xFFFF) != 0x5741 || n1 >> 16 != 0x2020 || (*(const uint32_t *)(d + 8) & 0x1AFFFFFF) != 0x4E4942) continue;
     const uint32_t at = half(d + 26) | (volume.wide ? half(d + 20) << 16 : 0), n = *(uint32_t *)(d + 28);
     if (name == 0x41544144) { first = at; bytes = n; }   // DATA
-    if (name == 0x45564153 && at > 1 && n >= 1024 && volume.spc > 1) saveLba = clusterAt(at);   // both blocks lie in its first cluster
+    if (name == 0x45564153 && at > 1 && n >= 1024) saveLba = clusterAt(save = at);
   }
   c = first;
   left = (bytes + 511) >> 9;
   volume.sector = 0;
+  if (save && volume.spc < 2 && nextCluster(save, b) != save + 1) return 0;   // the save's 2 blocks have to lie side by side
   int n = 0;
   while (true) {
     if (c < 2) return 0;
