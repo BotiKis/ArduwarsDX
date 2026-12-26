@@ -8,14 +8,28 @@ S = lambda f: Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__))
 def titles(): return [S(os.path.basename(f)[:-4]) for f in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'standin/title-*.png')))]   # 8 layers, 144 high, the screen is their middle, then the drifting dust
 def big(im, n=2): return im.resize((int(im.width * n), int(im.height * n)), Image.NEAREST)
 
+def battle(f, color, keep=()):   # a battle sheet without the colors 6 and 11: those are the characters'. keep: boxes that stay, 6 there is player 2's
+    im = S('battle-' + f).convert('RGBA'); was = im.copy(); px = im.load(); to = {color.rgb(color.Sets['Battle'][a]): color.rgb(color.Sets['Battle'][b]) for a, b in ((6, 5), (11, 2))}
+    for y in range(im.height):
+        for x in range(im.width):
+            if px[x, y][:3] in to: px[x, y] = to[px[x, y][:3]] + px[x, y][3:]
+    for b in keep: im.paste(was.crop(b), b)
+    return im
 def sprites(cells, color, ART, head, text):
     # the battle scene: stand-ins in tools/standin/, already in the battle's colors, made by spikes/battle/make.py of the workspace.
     # the figures: army, kind, 4 idle steps, facing right (the game mirrors them). The ships: army, kind, 4 steps, large. The plates: army, health 0-10, 0-7 shields.
     # The card has them twice, with the side's name in white letters on each: PLAYER 1 and PLAYER 2, then YOU and ENEMY (Battle.h)
     def painted(*a): keep = color.paint; color.paint = lambda im, c, water=(): im; cells(*a); color.paint = keep   # cells() paints: these are painted
-    def sheet(name, f, w, h): im = S('battle-' + f); painted(name, im, [(x, y, x + w, y + h) for y in range(0, im.height, h) for x in range(0, im.width, w)], 'Battle')
+    def sheet(name, f, w, h): im = S('battle-' + f) if f in ('units', 'ships') else battle(f, color); painted(name, im, [(x, y, x + w, y + h) for y in range(0, im.height, h) for x in range(0, im.width, w)], 'Battle')
     sheet('Fighter', 'units', 48, 48); sheet('Ship', 'ships', 64, 96); sheet('Effect', 'fx', 32, 32); sheet('Boom', 'boom', 48, 48)
     plates = S('battle-plates'); named = Image.new('RGBA', (64, plates.height * 2)); white = color.rgb(color.Sets['Battle'][9]); assert color.Index['Battle'][white] == 9
+    q, (black, steel, red, one) = plates.load(), [color.rgb(color.Sets['Battle'][i]) + (255,) for i in (0, 3, 6, 11)]
+    for y in range(plates.height):   # the bar and the shield in the character's light color, black numbers on it (look picked by the user, 2026-12-27)
+        first, row = y < plates.height // 2, y % 25
+        for x in range(64):
+            bar, shield = 14 <= row <= 17 and 6 <= x < 46, row >= 13 and x >= 48
+            if first and (bar and q[x, y][:3] == white or shield and q[x, y] == steel and (row > 18 or 49 <= x <= 57)): q[x, y] = one
+            elif shield and q[x, y][:3] == white: q[x, y] = black
     for half in (0, 1): named.paste(plates, (0, half * plates.height))
     for n in range(named.height // 25):
         x = 6
@@ -92,7 +106,7 @@ def strips(at, const, color, ART):
     index = lambda im, s='Title': Image.frombytes('L', im.size, bytes(color.Index[s][p[:3]] if p[3] >= 128 else 0 for p in im.getdata()))
     out = bytearray()
     def add(name, data): const(name, at + len(out) // 512); out.extend(data + bytes(-len(data) % 512))
-    backs = S('battle-backs')
+    backs = battle('backs', color, [(12 * 64, 0, 13 * 64, 107)])   # player 2's HQ keeps its color
     def ground(i): b = backs.crop((i * 64, 0, i * 64 + 64, 107)); out = b.crop((0, 0, 64, 1)).resize((64, 128)); out.paste(b, (0, 21)); return out   # its top row goes on behind the plate
     add('BacksStrip', b''.join(screen(index(ground(i), 'Battle')) for i in range(14)) + b''.join(screen(index(ground(i).transpose(0), 'Battle')) for i in range(14)))   # then mirrored, for the right half
     over = titles()[:8]; pressed = S('note').crop((0, 19, 60, 38)); over[7] = over[7].convert('RGBA'); over[7].paste(pressed, (34 + 16, 108 + 8), pressed)   # PRESS and the pressed button stand still like the logo

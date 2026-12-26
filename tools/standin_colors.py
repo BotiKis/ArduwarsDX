@@ -31,7 +31,9 @@ StoryRGB4 = [0x112, 0x9AB, 0xACE, 0x243, 0xC87, 0x468, 0xA35, 0x643, 0x446, 0xFF
 # The end credits', those of the end picture (user, 2026-12-24). 0 is the black the letters stand on, 9 the letters
 EndRGB4 = [0x000, 0x112, 0x325, 0x427, 0x817, 0xC37, 0xF65, 0xF95, 0xFC6, 0xFFD, 0x659, 0x98C, 0xF8A, 0xC53, 0x622, 0xFA8]
 Sets = {'Map': RGB4, 'Black': RGB4, 'Battle': BattleRGB4, 'Story': StoryRGB4, 'Menu': MenuRGB4, 'Title': TitleRGB4, 'Tiles': TilesRGB4, 'Picker': PickerRGB4, 'Roll': EndRGB4}   # story: 13 is the sea there too, the gray of today's picture
-OnCard = Sets
+# In a battle 11 and 6 are the light colors of player 1's and player 2's characters (leadSets in dxcard.py), here those without a character. The pictures' own
+# brown and red go to 2 and 5 (screens.battle), so 5 is a red for the fire too
+OnCard = {**Sets, 'Battle': BattleRGB4[:5] + [0xB22] + BattleRGB4[6:11] + [0xACE] + BattleRGB4[12:]}
 def rgb(v): return tuple((v >> s & 15) * 17 for s in (8, 4, 0))
 Index = {k: {rgb(v): i for i, v in enumerate(s)} for k, s in Sets.items()}   # a pixel's color to its number in the set of its screen
 def c565(v): r, g, b = rgb(v); return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3

@@ -295,11 +295,11 @@ static __attribute__((noinline)) void wipe(bool in) {
 // The two characters as one number: the colors that depend on them lie on the card for each pair (leadSets in tools/dxcard.py).
 constexpr int PairCount = (Leads + 1) * (Leads + 1);
 static __attribute__((noinline)) int pairOf() { return leads.who[0] * (Leads + 1) + leads.who[1]; }
-// Another screen: closes to black, then takes the 16 colors of the new one from the card (tools/standin_colors.py, Sets). The map and the black
+// Another screen: closes to black, then takes the 16 colors of the new one from the card (tools/standin_colors.py, Sets). The map, the battle and the black
 // screen have a set for each pair of characters.
 // Every picture goes out in one set of colors, and the last ones in the old set are black: the change is never seen.
 static __attribute__((noinline)) void sceneColors() {
-  cardSeek(scene <= AWScene::Black ? pairColors + pairOf() * 64 + uint8_t(scene) * 32 : palettes + uint8_t(scene) * 32);
+  cardSeek(scene <= AWScene::Battle ? pairColors + pairOf() * 96 + uint8_t(scene) * 32 : palettes + uint8_t(scene) * 32);
   cardBytes((uint8_t *)gfx_pal, 32);
   gfx_setPalette(gfx_pal, 16);
 }

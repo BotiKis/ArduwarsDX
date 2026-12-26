@@ -56,7 +56,7 @@ static void battleRows(int y0, int y1, uint8_t halves) {
     }
     if (clipY0 < PlateH) {
       drawCells(x0, 0, 64, PlateH, PlatePieces + (((f.side + (match.aiSide != NoAI) * 2) * 11 + f.health) * 8 + f.shields) * PlateRoom, 0);   // PLAYER 1, PLAYER 2, YOU, ENEMY
-      for (int i = f.health; i < arena.was[h]; i++) fillRect(x0 + 6 + i * 4, 14, 3, 4, 7);   // the health lost in this fight, in yellow
+      for (int i = f.health; i < arena.was[h]; i++) fillRect(x0 + 6 + i * 4, 14, 3, 4, leads.who[f.side] == Branka ? White : 7);   // the health lost in this fight, in yellow, next to Branka's orange in white
     }
   }
   setClip(0, y0, WIDTH, y1);

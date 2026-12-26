@@ -548,9 +548,9 @@ def rollFilm(front, wins, art, loop):
     return bytes(out)
 
 def leadSets(P, C, tints):
-    """The finished sets of 16 colors that depend on the characters (Leads.h). P: the scenes' sets (the map, then the black screen),
+    """The finished sets of 16 colors that depend on the characters (Leads.h). P: the scenes' sets (the map, the black screen, the battle),
     C: the characters' sets (9 bands, the picker, a spare one, the VS screen, then with Wicket: the picker, the VS screen, the one against Pip), tints: each character's dark and light color.
-    -> the map's and the black screen's sets of each pair (who of player 1 * 10 + who of player 2, 0 no character: pairOf in Turn.h), then the
+    -> the map's, the black screen's and the battle's sets of each pair (who of player 1 * 10 + who of player 2, 0 no character: pairOf in Turn.h), then the
     others in the order of ColorsBand, ColorsExplain, ColorsPick and ColorsVs. A set nobody asks for (no character there) is black."""
     Mira, Pip, Sable, Wicket = 1, 2, 7, 9   # Match.h
     dark = lambda w: tints[w - 1][0]
@@ -572,7 +572,12 @@ def leadSets(P, C, tints):
         if not (a and b): return [0] * 16
         s = list(C[11 if Wicket not in (a, b) else 14 if Pip in (a, b) else 13]); s[3], s[11] = tints[b - 1][1], tints[a - 1][1]
         return s
-    pairs = [army(P[scene], a, b, True) for a in range(10) for b in range(10) for scene in (0, 1)]
+    def battle(a, b):   # 11 and 6: the light color of each side's character, also in the units' marks of player 2
+        s = list(P[2])
+        for i, w in ((11, a), (6, b)):
+            if w: s[i] = tints[w - 1][1]
+        return s
+    pairs = [s for a in range(10) for b in range(10) for s in (army(P[0], a, b, True), army(P[1], a, b, True), battle(a, b))]
     bands = [army(C[w - 1], a, b, False, w) for w in range(1, 10) for a in range(10) for b in range(10)]
     explains = [explain(side, a, b) for side in (0, 1) for a in range(10) for b in range(10)]
     picks = [C[i][:11] + [tints[w][1]] + C[i][12:] for w in range(9) for i in [12 if w == 8 else 9]]
