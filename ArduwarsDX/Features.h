@@ -4,4 +4,3 @@
 // ./play.sh all plays the game with all of them on. One line each, as here:
 // constexpr bool Name = false;
 constexpr bool StoryUltimates = false;   // characters with their ultimates in the story, from mission 3 on: startMatch, the #StoryUltimates lines of story.txt
-constexpr bool SmartComputer = false;   // the computer player weighs danger, hits back, healing, order, buying and its ultimate (AI.h)

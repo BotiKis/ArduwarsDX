@@ -81,12 +81,14 @@ enum : uint8_t { NoLead, Mira, Pip, Branka, Vree, Twins, Orm, Sable, Tomas, Wick
 constexpr int Leads = 9;   // Wicket is the secret one
 constexpr uint8_t SkillUsed = 128, SignalGiven = 1;   // of signal
 struct AWLeads { uint8_t who[2], charge[2], signal[2]; };
-struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWon; } kept;   // all that the save holds, as it is
+struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWon; uint8_t aiLevel; } kept;   // all that the save holds, as it is
 // quiet, the options: how much is taken off the volume, the music, the effects, the menus' beeps, 0 to Levels (silent). storyWon: the won missions, a bit each.
+// aiLevel, the difficulty: how well the computer thinks (dials in AI.h), 0 Easy, 1 Normal, 2 Hard.
 #define match kept.match
 #define leads kept.leads
 #define quiet kept.quiet
 #define storyWon kept.storyWon
+#define aiLevel kept.aiLevel
 // The missions take the bits 0 to 14 (15 missions), the top one is Wicket, the secret character: the Konami code in the options finds him.
 constexpr uint16_t WicketFound = 0x8000;
 static bool hasWicket() { return storyWon & WicketFound; }

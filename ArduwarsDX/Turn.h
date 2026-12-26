@@ -1039,7 +1039,7 @@ static void shop(uint8_t kind) {
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
 // AWSAVE.BIN has two blocks, written in turn: when the power goes in the middle of a save, the one before is still there.
 // A block: the sum of what follows (4 bytes), which save it is (1 byte, counts up), the match.
-constexpr uint8_t SaveVersion = 5;   // another one after every change of what is in it: older saves then do not count
+constexpr uint8_t SaveVersion = 6;   // another one after every change of what is in it: older saves then do not count
 static_assert(sizeof kept <= 504, "the save must fit a block");
 static uint8_t saveCount;   // the last save's number
 static __attribute__((noinline)) uint32_t saveSum(const uint8_t *b) {

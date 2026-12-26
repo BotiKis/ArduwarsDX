@@ -39,7 +39,7 @@ void setup() {
 #endif
   soundBegin();
   cursorShown = true;
-  quiet[1] = 2;   // without a save: the music at 3
+  quiet[1] = 2, aiLevel = 1;   // without a save: the music at 3, the difficulty NORMAL
 }
 
 
@@ -65,7 +65,7 @@ void loop() {
     updateTurn();
 #ifdef CHSIM
     if (turnOver) { turnOver = false; endTurn(); }
-    if (powerOff) { powerOff = next = false; scene = AWScene::Black; storyWon = 0; memset(&match, 0xAA, sizeof match); memset(quiet, 0, sizeof quiet); return; }
+    if (powerOff) { powerOff = next = false; scene = AWScene::Black; storyWon = 0; memset(&match, 0xAA, sizeof match); memset(quiet, 0, sizeof quiet); aiLevel = 1; return; }
 #endif
   }
   enter(AWScene::Black);

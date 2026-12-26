@@ -102,9 +102,9 @@ static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 25
 // The options, a screen of its own that pushes the main menu out to the left: one list on a tilted panel, a section's header stays at the top until the next
 // one pushes it out. All pictures come finished (spikes/mainmenu/bakeoptions.py, the list of the options is there): every option at rest, NO and YES of
 // DELETE SAVE?, the panel comes in, it goes, the way to every option (DOWN, then UP), the slide. tools/nets.py makes the net of them.
-// Their own part: the levels' steps over the picture. A picture's 8 bytes: where they stand (-128: not there), how far the panel still is to the right,
-// the first row below the header, the option that is lit, and what belongs to the picture: the option whose level LEFT and RIGHT change while it
-// shows, OptionAsking in the question, or OptionDelete for the picture after YES: the battle and the story go, the levels stay.
+// Their own part: the difficulty's word and the levels' steps over the picture. A picture's 8 bytes: where these five stand (-128: not there), how far the
+// panel still is to the right, the first row below the header, and the option that is lit, whose value LEFT and RIGHT change (+ 16: not now),
+// OptionAsking in the question, or OptionDelete for the picture after YES: the battle and the story go, the options stay.
 // The Konami code: UP UP DOWN DOWN LEFT RIGHT LEFT RIGHT B A. The last A also leaves the options, then Wicket shows up.
 static uint8_t codeStep;
 static void konami(int b) {
@@ -127,16 +127,20 @@ static void optionLevels(int a, int rows) {
     const int b = buttonsNow & ~buttonsBefore;
     konami(b);
     if (row == OptionAsking && b & (UP_BUTTON | DOWN_BUTTON) && b & (A_BUTTON | B_BUTTON)) playSound(SoundCursor);   // in the question the cursor's beep starts first, also when B or A ends it at once
-    if (unsigned(row) < 4 && !(b & A_BUTTON)) {   // A leaves and changes nothing
-      const int to = quiet[row] + !!(b & LEFT_BUTTON) - !!(b & RIGHT_BUTTON);
-      if (to != quiet[row] && unsigned(to) <= Levels) { quiet[row] = to; playSound(row == 2 ? SoundHit : SoundConfirm); }
+    const int less = !!(b & LEFT_BUTTON) - !!(b & RIGHT_BUTTON);
+    if (row < 5 && less && !(b & A_BUTTON)) {   // A leaves and changes nothing
+      if (!row) { aiLevel = (aiLevel + 3 - less) % 3; playSound(SoundConfirm); return; }   // round and round
+      uint8_t &q = quiet[row - 1];
+      if (unsigned(q + less) <= Levels) { q += less; playSound(row == 3 ? SoundHit : SoundConfirm); }
     }
     return;
   }
-  setClip(0, d[5], WIDTH, HEIGHT);
-  for (int i = 0; i < 4; i++) if (d[i] != -128)
+  const int lit = row & 15;
+  setClip(0, d[6], WIDTH, HEIGHT);
+  if (d[0] != -128) stamp(OptionWord + (aiLevel * 2 + !lit) * 2, 32 + d[5], d[0], 20);
+  for (int i = 0; i < 4; i++) if (d[i + 1] != -128)
     for (int b = 0; b < Levels; b++) {
-      const int look = (i == d[6]) * 2 + (b < Levels - quiet[i]), x = 106 + d[4] + b * 4, y = d[i] + 8 - b * 2;
+      const int look = (i + 1 == lit) * 2 + (b < Levels - quiet[i]), x = 106 + d[5] + b * 4, y = d[i + 1] + 8 - b * 2;
       fillRect(x, y, 3, 2 + b * 2, "\x0C\x0E\x0B\0"[look]);
       fillRect(x, y, 3, 1, OptionSoft >> look * 4 & 15);   // a soft top
     }

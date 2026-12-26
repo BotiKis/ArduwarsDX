@@ -13,7 +13,8 @@ that comes with new colors lies in the block of these colors: then a step costs 
 build(menu, pics, back) -> the nets, the pictures that go `back` blocks behind BakeBlock, the constants for card.h
 --test runs its own check."""
 import struct, sys
-Leave, Beep, Delete, Asking = 0x8000, 1, 64, 65
+Leave, Beep, Delete, Asking = 0x8000, 1, 79, 78
+Still = 16   # Delete and Asking: no option has the number of their low 4 bits
 A, B, U, D, UD = range(5)   # the ways of a place, in walk's order
 Window, Block = 128, 512
 
@@ -92,42 +93,41 @@ def build(menu, pics, back):
 
     # The options (spikes/mainmenu/bakeoptions.py of the workspace made the pictures, in this order): every option at rest, NO and YES of
     # DELETE SAVE?, the panel comes in (8), it goes from every option (5 each), the way to every option with DOWN and with UP (8 each), the main
-    # menu slides out (8, without and with a saved battle). The last option is DELETE SAVE, the first 4 have a level that LEFT and RIGHT change.
+    # menu slides out (8, without and with a saved battle). The last option is DELETE SAVE, the first 5 have a value that LEFT and RIGHT change.
     count = N['OptionCount']; last = count - 1
     Ask = count; In = Ask + 2; Out = In + 8; Way = Out + count * 5; Slide = Way + count * 16
     panel = net.colors(9 * Block + 2 * Window, rgb(N['ColorsOptions']))
-    def more(pictures, lit, level):   # 8 bytes a picture: the levels' places, the lit option, the option whose level LEFT and RIGHT change while it shows
+    def more(pictures, row):   # 8 bytes a picture: the values' places, dx, the first row, and the lit option, + Still when LEFT and RIGHT change nothing while it shows
         o = (bake + N['OptionPlaces']) * Block
-        return b''.join(pics[o + n * 8:o + n * 8 + 6] + bytes([lit, level]) for n in pictures)
-    lv = lambda r: r if r < 4 else 255
+        return b''.join(pics[o + n * 8:o + n * 8 + 7] + bytes([row]) for n in pictures)
     at = 10 * Block   # the places from here on come with the panel's colors
     for saved in (0, 1):
         name = lambda kind, s=saved: f'option{s}{kind}'
         slide = net.colors((7 + saved) * Block + 2 * Window, rgb(N['ColorsSlide'] + saved))
         coming = [Slide + saved * 8 + t for t in range(8)]
-        net.place(name('slide'), (7 + saved) * Block, N['OptionFilm'] + coming[0] * 16, 8, slide, name('in'), more=more(coming, 0, 255))
-        net.place(name('back'), (7 + saved) * Block + Window, again(N['OptionFilm'] + n * 16 for n in coming[::-1]), 8, slide, Leave, more=more(coming[::-1], 0, 255))
+        net.place(name('slide'), (7 + saved) * Block, N['OptionFilm'] + coming[0] * 16, 8, slide, name('in'), more=more(coming, Still))
+        net.place(name('back'), (7 + saved) * Block + Window, again(N['OptionFilm'] + n * 16 for n in coming[::-1]), 8, slide, Leave, more=more(coming[::-1], Still))
         def ways(r, s=saved): return {A: f'option{s}out{r}', B: f'option{s}ask0' if r == last else 0, UD: Beep, U: f'option{s}up{(r - 1) % count}', D: f'option{s}down{(r + 1) % count}'}
-        net.place(name('in'), 9 * Block + saved * Window, N['OptionFilm'] + In * 16, 8, panel, name('rest0'), more=more(range(In, In + 8), 0, 255))   # what is pressed while the panel comes in does not count
+        net.place(name('in'), 9 * Block + saved * Window, N['OptionFilm'] + In * 16, 8, panel, name('rest0'), more=more(range(In, In + 8), Still))   # what is pressed while the panel comes in does not count
         for r in range(count):
-            if r == last: at = -(-at // Window) * Window
-            at = net.place(name(f'rest{r}'), at, N['OptionFilm'] + r * 16, 1, panel, name(f'rest{r}'), ways(r), more=more([r], r, lv(r)))
+            if r == last or (at + 28 - 1) // Window != at // Window: at = -(-at // Window) * Window
+            at = net.place(name(f'rest{r}'), at, N['OptionFilm'] + r * 16, 1, panel, name(f'rest{r}'), ways(r), more=more([r], r))
         for k in (0, 1):   # NO, YES
             yes = name('deleted') if k else name(f'rest{last}')
             at = net.place(name(f'ask{k}'), at, N['OptionFilm'] + (Ask + k) * 16, 1, panel, name(f'ask{k}'),
-                           {B: yes, A: name(f'rest{last}'), UD: Beep, U: name(f'ask{1 - k}'), D: name(f'ask{1 - k}')}, bFirst=True, more=more([Ask + k], Ask + k, Asking))
+                           {B: yes, A: name(f'rest{last}'), UD: Beep, U: name(f'ask{1 - k}'), D: name(f'ask{1 - k}')}, bFirst=True, more=more([Ask + k], Asking))
         # after YES no battle is saved: on in the net without one. The place lies here, in the read of YES: the game saves without reading the card first
-        at = net.place(name('deleted'), at, N['OptionFilm'] + last * 16, 1, panel, f'option0rest{last}', ways(last, 0), more=more([last], last, Delete))
+        at = net.place(name('deleted'), at, N['OptionFilm'] + last * 16, 1, panel, f'option0rest{last}', ways(last, 0), more=more([last], Delete))
         assert net.places[name('deleted')]['at'] // Window == net.places[name('ask1')]['at'] // Window
         for r in range(count):
             for d, way in enumerate(('down', 'up')):
                 at = -(-at // Window) * Window
                 p = [Way + r * 16 + d * 8 + t for t in range(8)]
-                at = net.place(name(f'{way}{r}'), at, N['OptionFilm'] + p[0] * 16, 8, panel, name(f'rest{r}'), ways(r), more=more(p, r, lv(r)))
+                at = net.place(name(f'{way}{r}'), at, N['OptionFilm'] + p[0] * 16, 8, panel, name(f'rest{r}'), ways(r), more=more(p, r))
         for r in range(count):
             if (at + 60 - 1) // Window != at // Window: at = -(-at // Window) * Window
             p = [Out + r * 5 + t for t in range(5)]
-            at = net.place(name(f'out{r}'), at, N['OptionFilm'] + p[0] * 16, 5, panel, name('back'), more=more(p, r, 255))
+            at = net.place(name(f'out{r}'), at, N['OptionFilm'] + p[0] * 16, 5, panel, name('back'), more=more(p, r + Still))
         at = -(-at // Window) * Window
     consts = dict(MenuEach=Block // 4, MenuSaved=Window // 4, ResultNet=6 * Block // 4, ResultLost=Window // 4, OptionNet=7 * Block // 4, OptionSaved=Block // 4, OptionDelete=Delete, OptionAsking=Asking)
     return net, bytes(extra), consts
@@ -164,7 +164,7 @@ def test():
     assert walk(consts['MenuEach'] * 2, [UD, None, None]) == ('menu0CD2', 0)
     assert walk(consts['ResultNet'], quiet[:14]) == ('result0c', 0) and walk(consts['ResultNet'] + consts['ResultLost'], quiet[:5] + [B]) == 0
     o = consts['OptionNet']
-    assert walk(o, quiet[:16]) == ('option0rest0', 0) and walk(o, quiet[:17] + [U, UD] + quiet[:7]) == ('option0rest4', 0)
+    assert walk(o, quiet[:16]) == ('option0rest0', 0) and walk(o, quiet[:17] + [U, UD] + quiet[:7]) == ('option0rest5', 0)
     assert walk(o + consts['OptionSaved'], quiet[:17] + [U, B, D, B, None]) == (f"option0rest{menu['numbers']['OptionCount'] - 1}", 0), 'YES: on without a saved battle'
     assert walk(o + consts['OptionSaved'], quiet[:17] + [U, B, B, A] + quiet[:12]) == ('option1back', 7)
     assert walk(o, quiet[:17] + [A] + quiet[:13]) == 0
