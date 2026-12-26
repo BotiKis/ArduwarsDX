@@ -2,17 +2,11 @@
 // The orders. An enemy in reach: no list, the sight is on an enemy at once, dots on the others, the arrows jump, B attacks, A opens the list.
 constexpr uint8_t NoOrder = 254;
 static uint8_t placeTarget;   // ATTACK: the enemy
-static void onTop(const AWUnit &u, uint8_t side) {   // a unit over what was drawn on its tile
-  int x = unitX(u) - camX, y = unitY(u) - camY;
-  drawUnitPic(((side * KindCount + u.kind()) * 2 + (u.facing >> 1)) * 8 + (pictureCount >> 3 & 7), x, y - planeLift(u.kind()), u.facing + 1 >> 1 & 1);
-  if (u.health < 10) drawBadge(x + 18, y + 17, u.health);
-}
 static void sight(int x, int y, bool on, int tick) {    // x odd or even: a picture for each
   if (on) stamp(SightStamp + ((tick >> 3 & 1) * 2 + (x & 1)) * 5, (x & ~1) - 20, y - 20, 41);
   else stamp(DotStamp + (x & 1) * 3, (x & ~1) - 20, y - 11, 23);
 }
 static __attribute__((noinline)) uint8_t aimFirst() {
-  AWUnit &u = selected();
   int8_t foes[MaxUnits];
   int count = 0, chosen = 0;
   for (int i = 0; i < enemyCount(); i++) if (isTarget(i)) { if (i == placeTarget) chosen = count; foes[count++] = i; }
@@ -20,21 +14,19 @@ static __attribute__((noinline)) uint8_t aimFirst() {
   auto fy = [&](int i) { return unitTop(enemy(foes[i])) + 12; };
   uint8_t result;
   int was = -1;   // the enemy in the last picture
+  aimOn = cursorOn = cursorShown = true;   // the map draws its cursor on the enemy's tile, in its place among the units
   for (int tick = 0; ; tick++) {
-    const bool moved = glideTo(within(camX, fx(chosen) - WIDTH + 28, fx(chosen) - 28), within(camY, fy(chosen) - HEIGHT + 44, fy(chosen) - BarH - 24));   // only as far as the enemy needs
-    drawScene();
     AWUnit &e = enemy(foes[chosen]);
-    if (was != chosen || moved) viewAgain();
-    else {   // still: a clean map only under the sight with the cursor, and under the unit. All of it is too slow
-      redrawPart({ fx(chosen) - 24, fy(chosen) - 21, fx(chosen) + 25, tileY(e.c, e.r) + 41, 0 });
-      redrawPart({ unitX(u) - 1, unitTop(u) - 1, unitX(u) + 28, unitY(u) + 28, 0 });
-    }
-    was = chosen;
+    cursorC = e.c;
+    cursorR = e.r;
     const int cx = fx(chosen), cy = fy(chosen);
+    const bool moved = glideTo(within(camX, cx - WIDTH + 28, cx - 28), within(camY, cy - HEIGHT + 44, cy - BarH - 24));   // only as far as the enemy needs
+    if (was != chosen) prepareCursor();
+    drawScene();
+    if (was != chosen || moved) viewAgain();
+    else redrawPart({ cx - 24, cy - 21, cx + 25, tileY(e.c, e.r) + 41, 0 });   // still: a clean map only under the sight. All of it is too slow
+    was = chosen;
     setClip(0, 0, WIDTH, HEIGHT);
-    drawPicture(PicCursor, tileX(e.c, e.r) - camX, tileY(e.c, e.r) + 16 - camY, tick >> 4 & 1 ? DrawSwap : 0);
-    onTop(e, selSide ^ 1);
-    onTop(u, selSide);
     for (int i = 0; i < count; i++) if (i != chosen) sight(fx(i) - camX, fy(i) - camY, false, tick);
     sight(cx - camX, cy - camY, true, tick);
     stamp(HintStamp, 0, HintTop, 16);
@@ -55,6 +47,8 @@ static __attribute__((noinline)) uint8_t aimFirst() {
     chosen = best >= 0 ? best : (chosen + dx + dy + count) % count;   // nothing there: the next one
   }
   placeTarget = foes[chosen];
+  aimOn = cursorShown = false;
+  prepareCursor();
   drawAll = true;
   return result;
 }

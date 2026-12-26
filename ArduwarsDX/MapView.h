@@ -176,7 +176,9 @@ static __attribute__((noinline)) void rowsAt(uint32_t n, int y, int h, int x, in
 }
 static void screenRows(uint32_t n, int x, int w) { rowsAt(StripBlock + n, 0, HEIGHT, x >> 1, w >> 1); }
 
+bool aimOn;   // aiming (aimFirst in Orders.h): the cursor stands on the chosen enemy's tile, not under the middle of the screen
 static void findCursor() {
+  if (aimOn) return;
   // Screen center to tile: undo the projection, relative to the top corner of tile (0, 0).
   int dx = camX + WIDTH / 2 - (originX + 24);
   int dy = camY + CenterY - 16;
@@ -292,7 +294,7 @@ static void addCursor() {
   int x = tileX(c, r);
   addDrawItem(arrowOn ? 0 : (c + r) * 4 + 2, AWPic::Cursor, 0, x, tileY(c, r) + 16);   // with the arrow: first, the arrow over it
   // A unit on the cursor's tile hides the cursor: a still arrow over its head. Not over a plane, it flies above the cursor.
-  for (int i = 0; i < listCount; i++) {
+  if (!aimOn) for (int i = 0; i < listCount; i++) {
     AWDrawItem &d = drawItems[i];
     if (d.pic >= AWPic::Unit && d.key == (c + r) * 4 + 3 && d.x == x + 12 && !isPlane(d.frame & 31))
       addDrawItem(d.key, AWPic::Mark, 4, d.x + 8, d.y - 8, d.unit + 1);
