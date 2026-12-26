@@ -1,25 +1,23 @@
-# Arduwars FX
+# Arduwars DX
 
-<p align="center"><img src="Assets/ReadmeAssets/header.png" width="830" alt="Arduwars FX, tactical strategy operations. Commander Mira rides a leaping tank between soldiers and fighter planes. Only for FX, Mini, FX-C."></p>
+<p align="center"><img src="Assets/ReadmeAssets/header.png" width="828" alt="Arduwars DX, tactical strategy operations. Commander Mira points the way from the hatch of a leaping tank. Soldiers run on both sides, four fighter planes fly above."></p>
 
-**Arduwars FX** is a turn-based strategy game for the [Arduboy FX and FX Mini](https://arduboy.com/), and the sequel to [Arduwars](https://github.com/BotiKis/Arduwars). Raise an army, hold the cities and take the enemy headquarters. Play the story, fight the computer, or share one Arduboy with a friend.
+**Arduwars DX** is a turn-based strategy game for the CHGame. It brings [Arduwars FX](https://github.com/BotiKis/ArduwarsFX) to color and adds characters with ultimates, a new unit, a smarter computer player and three difficulty levels.
 
-**Download:** [Arduwars FX 1.0](https://github.com/BotiKis/ArduwarsFX/releases) for the Arduboy FX and the Arduboy FX Mini. How to install it: [Put it on your Arduboy](#put-it-on-your-arduboy).
+Raise an army, hold the cities and take the enemy headquarters. Play the story, fight the computer, or share one CHGame with a friend.
 
-<p align="center"><img src="Assets/ReadmeAssets/report-1.png" width="672" alt="Report 01, the war, 40 years ago: A great war burns the continent. It ends with a treaty between four countries. It buys 40 years of peace."></p>
+> **PLACEHOLDER, not final. Download:** link, version and file name follow with the release. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
+
+<p align="center"><img src="Assets/ReadmeAssets/report-1.png" width="828" alt="Report 01, the war, 40 years ago: A great war burns the continent. It ends with a treaty between four countries. It buys 40 years of peace."></p>
 
 ## Features
 
-* A story campaign of 15 missions on a world map, with characters, scenes and different goals
-* Play against the computer (VS AI) or against a friend on one Arduboy (VS PLAYER), on 20 maps in four categories
-* 20 units on land, in the air and at sea
-* A computer player that buys the units that hurt your army most (with some surprises), uses Bulwarks to capture and dig in, ferries soldiers with Airlifts and Landers, and finishes a capture before it fights
-* Isometric maps with hills, mountains, rivers and fog of war
-* Four shades of gray on a black and white screen, with music
-* Your match is saved at the start of every turn
-* A [Map Builder](MapBuilder/README.md) that runs in your browser, to draw your own maps and build them into the game
+* A story with 15 missions
+* 20 maps, against the computer or a friend
+* 20 units and 8 characters
+* A [Map Builder](MapBuilder/README.md) for your own maps
 
-<p align="center"><img src="Assets/ReadmeAssets/report-2.png" width="672" alt="Report 02, the fog, 10 years ago: A gray fog rises in the far north. It never leaves. Boats that sail in come out fast. What hides there?"></p>
+<p align="center"><img src="Assets/ReadmeAssets/report-2.png" width="828" alt="Report 02, the fog, 10 years ago: A gray fog rises in the far north. It never leaves. Boats that sail in come out fast. What hides there?"></p>
 
 ## Controls
 
@@ -29,105 +27,139 @@
 | **B** | Select a unit, move it, open a shop or the command box | Confirm |
 | **A** | Hold it to move faster | Go back |
 
-* **Changed your mind about a unit?** Press B on its own tile, then choose RETURN.
-* **Attacking:** the D-pad picks the target, B fires, A goes back.
-* **Map list:** VS AI and VS PLAYER each open a map list. The maps come in categories. The heading of the current category stays at the top while its maps scroll by, and a scroll bar on the right shows where you are. UP and DOWN skip the headings.
+* **Changed your mind about a unit?** Press B on its own tile, then choose **Return**.
+* **Attacking:** with an enemy in range, the sight is on it at once. The D-pad picks another target, B attacks, A opens the other orders.
+* **Enemy turn:** hold A to speed it up. After a moment, B skips the rest of it. Holding A also speeds up your own battles.
+* **Picking a map or a character:** UP and DOWN turn the dial, B picks. For maps, LEFT and RIGHT jump to the next category.
+* **Options:** UP and DOWN choose, LEFT and RIGHT change the value.
 * **Story map:** the D-pad scrolls (faster with A held), B opens the mission box.
 * **Story scenes:** B shows the next box, A skips the scene.
-* **Credits:** UP and DOWN scroll the card, A goes back.
-* **Start the story over:** hold LEFT and A on the title screen for 10 seconds.
 
-<p align="center"><img src="Assets/ReadmeAssets/report-3.png" width="672" alt="Report 03, Kavosk, last winter: Chancellor Vree orders new tanks. Kavosk asks why. Her answer: the numbers are very clear."></p>
+<p align="center"><img src="Assets/ReadmeAssets/report-3.png" width="828" alt="Report 03, Kavosk, last winter: Chancellor Vree orders new tanks. Kavosk asks why. Her answer: the numbers are very clear."></p>
 
 ## How a turn works
 
-<p align="center"><img src="Assets/ReadmeAssets/move.gif" width="528" alt="A tank is selected, its move range lights up, an arrow shows the way and the tank drives there"></p>
+<p align="center"><img src="Assets/ReadmeAssets/move.gif" width="828" alt="How to move: pick a unit, choose the way, give an order. A Tank is selected, an arrow shows the way and the Tank drives there."></p>
 
 1. Select one of your units with B. The tiles it can reach light up.
 2. Move the cursor. An arrow shows the way. Press B to move.
 3. Give an order:
-   * **ATTACK** when an enemy is in range.
-   * **CAPTURE** with infantry or a Bulwark on a building that is not yours.
-   * **FORTIFY** when a land unit stayed where it was. It digs in for more defense.
-   * **LOAD** and **UNLOAD** to carry units. The Assist and the Airlift take 1 foot unit (infantry or Bulwark), the Lander takes 2 foot units or vehicles over water.
-   * **MOVE** or **SKIP TURN** to end the unit's turn.
-4. When you are done, press B on an empty tile and choose **END TURN**.
+   * **Attack** when an enemy is in range.
+   * **Capture** with a foot unit (Soldier, Mech, Specops or Bulwark) on a building that is not yours.
+   * **Fortify** when a land unit stayed where it was. It digs in for more defense.
+   * **Signal** when a unit has not moved. It charges your [ultimate](#characters-and-ultimates).
+   * **Load** and **Unload** to carry units. The Assist and the Airlift take 1 foot unit, the Lander takes 2 foot units or vehicles over water.
+   * **Move** or **Skip turn** to end the unit's turn.
+4. When you are done, press B on an empty tile and choose **End turn**.
 
-<p align="center"><img src="Assets/ReadmeAssets/battle.gif" width="528" alt="The battle scene: both sides fire at each other and lose health"></p>
+<p align="center"><img src="Assets/ReadmeAssets/battle.gif" width="828" alt="How to fight: you attack, they hit back. Bigtanks fire at Rams in a city, one Ram blows up, the others hit back"></p>
 
-* **Fights:** a hurt unit hits weaker. Cover from hills, forests, mountains and buildings helps. Close range units strike back.
+* **Fights:** a hurt unit hits weaker. Cover from hills, forests, mountains and buildings helps, but not aircraft. Close range units strike back.
 * **Money:** every city you own pays you at the start of your turn. Spend it at your workshop, airport or shipyard.
 * **Healing:** units rest on your own buildings. Planes need an airport, ships a shipyard.
 * **Fog:** you only see what your units and buildings see. Walk into a hidden enemy and it is an ambush.
 
-<p align="center"><img src="Assets/ReadmeAssets/report-4.png" width="672" alt="Report 04, Varenza, last spring. Nil: We are neutral. Noll: And busy. Our shipyards work day and night. Every buyer is a friend of ours."></p>
+<p align="center"><img src="Assets/ReadmeAssets/report-4.png" width="828" alt="Report 04, Varenza, last spring. Nil: We are neutral. Noll: And busy. Our shipyards work day and night. Every buyer is a friend of ours."></p>
+
+## Characters and ultimates
+
+In VS AI and VS PLAYER each side has a character with an ultimate. You pick yours, the computer gets one by chance.
+
+| Character | Ultimate | What it does |
+|---|---|---|
+| **Mira** | Never give up | This turn, your units attack as if at full health. |
+| **Pip** | Spare parts | This turn, a unit that destroys an enemy gets 3 health back. |
+| **Branka** | Fair fight | This turn, 2 more damage against units with 8 or more health. |
+| **Vree** | Foreclosure | This turn, you capture twice as fast, but not a headquarters. |
+| **Nil + Noll** | Funnel funds | You take half of the enemy's next income, 4000 at most. |
+| **Orm** | Breakthrough | This turn, 1 more damage, and enemy cover hardly helps. |
+| **Sable** | Gray fog | In the next turn, the enemy sees only 1 tile far. |
+| **Tomas** | Patch up | All your units get 2 health back at once. |
+
+* **Charge it:** give the order **Signal** to units that have not moved. It ends their turn. With an enemy in sight 4 tiles away or nearer, it counts double.
+* **The price:** in its next turn, the enemy sees every unit that gave a signal. A bigger army needs more signals.
+* **Use it:** when the bar under your money is full, press B on an empty tile and choose **Ultimate**.
+
+## Options
+
+* **Difficulty:** Easy, Normal or Hard, for the story and VS AI. It starts at Normal.
+* **Sound:** separate levels for the volume, the music, the effects and the menus.
+* **Delete save:** removes your saved match and your story progress.
+* **Credits:** who made the game.
 
 ## How to win
 
 Take the enemy headquarters, or destroy every enemy unit. Story missions and your own maps can add a goal for player 1: hold out for some days, capture one building, or bring someone safely to a place.
 
-The [manual](Manual/ArduwarsFX-Manual.pdf) explains every rule.
+> **PLACEHOLDER, not final:** link to the Arduwars DX manual.
 
-<p align="center"><img src="Assets/ReadmeAssets/report-5.png" width="672" alt="Report 05, Aldren, last week: Commander Mira counts her army: a few tanks, some good sailors and one loud radio operator. That will do."></p>
+<p align="center"><img src="Assets/ReadmeAssets/report-5.png" width="828" alt="Report 05, Aldren, last week: Commander Mira counts her army: a few tanks, some good sailors and one loud radio operator. That will do."></p>
 
 ## Units
 
-Your army stands on the left, the enemy on the right.
+Your units are above in light blue, the enemy's are below in dark gray.
 
-<table>
-<tr>
-<td align="center" valign="top" width="25%"><img src="Assets/ReadmeAssets/units/soldier.gif" width="192" alt="Soldier"><br><b>SOLDIER</b><br>Cheap infantry. Takes buildings.</td>
-<td align="center" valign="top" width="25%"><img src="Assets/ReadmeAssets/units/mech.gif" width="192" alt="Mech"><br><b>MECH</b><br>Infantry with a much harder punch.</td>
-<td align="center" valign="top" width="25%"><img src="Assets/ReadmeAssets/units/specops.gif" width="192" alt="SpecOps"><br><b>SPECOPS</b><br>Elite infantry. Fast and deadly.</td>
-<td align="center" valign="top" width="25%"><img src="Assets/ReadmeAssets/units/scout.gif" width="192" alt="Scout"><br><b>SCOUT</b><br>A quick car that sees far.</td>
-</tr>
-<tr>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/assist.gif" width="192" alt="Assist"><br><b>ASSIST</b><br>Carries 1 foot unit and heals its neighbors.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/tank.gif" width="192" alt="Tank"><br><b>TANK</b><br>The backbone of a land army.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/bigtank.gif" width="192" alt="BigTank"><br><b>BIGTANK</b><br>Heavy armor and a very big gun.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/artillery.gif" width="192" alt="Artillery"><br><b>ARTILLERY</b><br>Shells land units and ships from afar.</td>
-</tr>
-<tr>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/rocket.gif" width="192" alt="Rocket"><br><b>ROCKET</b><br>Long range against planes and ships.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/missiles.gif" width="192" alt="Missiles"><br><b>MISSILES</b><br>Long range against land units and ships.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/heli.gif" width="192" alt="Heli"><br><b>HELI</b><br>Flies and can hit everything.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/fighter.gif" width="192" alt="Fighter"><br><b>FIGHTER</b><br>Rules the sky. Only fights aircraft.</td>
-</tr>
-<tr>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/bomber.gif" width="192" alt="Bomber"><br><b>BOMBER</b><br>The hardest blow from above.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/airlift.gif" width="192" alt="Airlift"><br><b>AIRLIFT</b><br>Flies 1 foot unit anywhere. No weapons.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/cruiser.gif" width="192" alt="Cruiser"><br><b>CRUISER</b><br>Guards the sea against ships and planes.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/battleship.gif" width="192" alt="Battleship"><br><b>BATTLESHIP</b><br>Huge guns that reach far.</td>
-</tr>
-<tr>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/lander.gif" width="192" alt="Lander"><br><b>LANDER</b><br>Carries 2 infantry or vehicles over water.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/gunboat.gif" width="192" alt="Gunboat"><br><b>GUNBOAT</b><br>A small boat that hits ships only.</td>
-<td align="center" valign="top"><img src="Assets/ReadmeAssets/units/bulwark.gif" width="192" alt="Bulwark"><br><b>BULWARK</b><br>A slow foot unit with defense 6. Hits land and sea, takes buildings and digs in.</td>
-<td></td>
-</tr>
-</table>
+### On foot
+
+<p align="center"><img src="Assets/ReadmeAssets/units/foot.gif" width="828" alt="Four battle scenes: Soldier, Mech, Specops, Bulwark. Your units above, the enemy's below."></p>
+
+* **Soldier:** cheap. Takes buildings.
+* **Mech:** slow, but made to break Tanks and Bulwarks.
+* **Specops:** the elite on foot. Fast and deadly.
+* **Bulwark:** a slow foot unit with a lot of armor. Takes buildings and digs in.
+
+### Vehicles
+
+<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-1.gif" width="828" alt="Four battle scenes: Scout, Ram, Assist, Tank. Your units above, the enemy's below."></p>
+
+<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-2.gif" width="828" alt="Four battle scenes: Bigtank, Artillery, Rocket, Missiles. Your units above, the enemy's below."></p>
+
+* **Scout:** a quick car that sees far.
+* **Ram:** New in DX. Breaks sandbags before it hits.
+* **Assist:** carries 1 foot unit and heals its neighbors.
+* **Tank:** the backbone of a land army.
+* **Bigtank:** heavy armor and a very big gun.
+* **Artillery:** shells land units and ships from afar.
+* **Rocket:** long range against everything: land, air and sea.
+* **Missiles:** hits what the Rocket hits, but harder.
+
+### Aircraft
+
+<p align="center"><img src="Assets/ReadmeAssets/units/aircraft.gif" width="828" alt="Four battle scenes: Airlift, Heli, Fighter, Bomber. Your units above, the enemy's below."></p>
+
+* **Airlift:** flies 1 foot unit anywhere. No weapons.
+* **Heli:** flies and can hit everything.
+* **Fighter:** rules the sky. Only fights aircraft.
+* **Bomber:** the hardest blow from above.
+
+### Ships
+
+<p align="center"><img src="Assets/ReadmeAssets/units/ships.gif" width="828" alt="Four battle scenes: Gunboat, Lander, Cruiser, Battleship. Your units above, the enemy's below."></p>
+
+* **Gunboat:** a small boat. Hits land units and ships.
+* **Lander:** carries 2 foot units or vehicles over water. No weapons.
+* **Cruiser:** hits ships and land units hard. Can not hit Fighters and Bombers.
+* **Battleship:** huge guns that reach far.
 
 Artillery, Rocket, Missiles and Battleship can not move and attack in the same turn.
 
-<p align="center"><img src="Assets/ReadmeAssets/report-6.png" width="672" alt="Report 06, Aldren, last night. Pip, radio log: The treaty ends at midnight. All quiet. Wait. Engines? In our valley? Commander! Wake up!"></p>
+<p align="center"><img src="Assets/ReadmeAssets/report-6.png" width="828" alt="Report 06, Aldren, last night. Pip, radio log: The treaty ends at midnight. All quiet. Wait. Engines? In our valley? Commander! Wake up!"></p>
 
-## Put it on your Arduboy
+## Put it on your CHGame
 
-Arduwars FX runs on the **Arduboy FX** and the **Arduboy FX Mini**. Each needs its own file. The FX Mini file also runs on the FX-C.
+> **PLACEHOLDER, not final.** The steps follow with the release: which file to download, how it gets on the SD card and how to start it.
 
-1. Download the file for your device from the [releases page](https://github.com/BotiKis/ArduwarsFX/releases): `ArduwarsFX-1.0-FX.arduboy` for the FX, `ArduwarsFX-1.0-FXMini.arduboy` for the FX Mini.
-2. Open the [Arduboy Web Flasher](https://bateske.github.io/ArduboyWebFlasher/) in Chrome or Edge.
-3. Plug in the Arduboy with a USB data cable and turn it on. Stay in the menu.
-4. Choose FILE SELECT and pick the file. Press UPLOAD and pick the Arduboy.
+## Add your own maps
 
-A new upload clears your save. The game leaves out USB support to make room. So before another upload: switch the Arduboy off, hold **DOWN** and switch it on.
+Make a map in the [Map Builder](MapBuilder/README.md) and download the `.tmx` file. Copy it into `Assets/MapData` and start the game with `./play.sh`. Your map shows in the VS AI or VS PLAYER list.
 
 ## Build it yourself
 
-* [Build it in the Arduino IDE](ArduinoIDE/README.md)
-* Or run `./run.sh setup` once, then `./run.sh`. This needs [arduino-cli](https://arduino.github.io/arduino-cli/) and Python 3 with Pillow, and opens the game in the [Ardens](https://github.com/tiberiusbrown/Ardens) emulator.
-* [How the code works](CODE.md)
+* `./play.sh` builds the game and opens it in a window on your computer, in the CHGame simulator. It needs the [CHGame repository](https://github.com/bateske/CHGame) with its tools set up in a folder `CHGame` next to this one, Python 3 with Pillow, and SDL2.
+* In that window, the arrow keys are the D-pad, X is B and Z is A.
 * [Map Builder](MapBuilder/README.md)
+
+> **PLACEHOLDER, not final:** how to build the files for the CHGame itself.
 
 ## Credits
 
@@ -168,11 +200,11 @@ Arduwars began in 2018 as a hand-written game by Boti Kis, with code by Pharap. 
 
 ### Third-party credits
 
-* **ArduboyG** and **SpritesU** by Peter Brown, MIT license. The license text is in `ArduwarsFX/ArduboyG-LICENSE.txt`.
-* **Arduboy2** (Chris J. Martinez, Kevin Bates, Josh Goebel, Scott Allen, Ross O. Shoger) and **ArduboyFX** (MrBlinky) come with MrBlinky's Arduboy board package. They are not part of this repository.
+* **ArduboyG** and **SpritesU** by Peter Brown, MIT license. They belong to the FX code in `ArduwarsFX/` and are not in the DX program. The license text is in `ArduwarsFX/ArduboyG-LICENSE.txt`.
+* **Arduboy2** (Chris J. Martinez, Kevin Bates, Josh Goebel, Scott Allen, Ross O. Shoger) and **ArduboyFX** (MrBlinky) come with MrBlinky's Arduboy board package. Only the FX code uses them. They are not part of this repository.
 * `tools/fxdata-build.py` is MrBlinky's Arduboy-Python-Utilities, version 1.15, CC0.
 * The muzzle flash and impact effects of the battle scene are ported from the open pixel art effects library of [Sprite Fusion](https://www.spritefusion.com/) (MIT, by Hugo Duprez).
-* The Arduboy logo on the header picture is the official Arduboy logo. The donate button shows the PayPal logo.
+* The donate button shows the PayPal logo.
 * **CHGame** by Kevin Bates (bateske), the libraries MIT or Apache 2.0. Its board package builds on the Arduino core for the CH32 by jobitjoseph and WCH.
 * The Map Builder uses **JSZip** and the fonts **IBM Plex** and **Silkscreen**. Their license texts are next to them in `MapBuilder/`.
 
@@ -180,17 +212,17 @@ Arduwars began in 2018 as a hand-written game by Boti Kis, with code by Pharap. 
 
 The code is under the [BSD 3-Clause License](LICENSE). The maps in the Mapmakers table are rebuilt from other creators' maps. The license does not cover them: ask their creators.
 
-The Arduwars art is for Arduwars FX maps and fan projects. Do not offer it as an asset pack of its own. Do not use it to train AI models.
+The Arduwars art is for Arduwars maps and fan projects. Do not offer it as an asset pack of its own. Do not use it to train AI models.
 
-## Do you like Arduwars FX?
+## Do you like Arduwars DX?
 
-Arduwars FX is free and should never be monetized.
+Arduwars DX is free and should never be monetized.
 Anyhow I would appreciate any little donation if you think this game was worth playing.
 
 [![Donate with PayPal](Assets/ReadmeAssets/donate.gif)](https://paypal.me/BotiKis)
 
 ## Gameplay & Screenshots
 
-<p align="center"><img src="Assets/ReadmeAssets/title.gif" width="528" alt="The moving title screen of Arduwars FX"></p>
+<p align="center"><img src="Assets/ReadmeAssets/title.gif" width="828" alt="The moving start screen of Arduwars DX. Three ways to play: Story, VS AI, VS player."></p>
 
-<p align="center"><img src="Assets/ReadmeAssets/screens.png" width="830" alt="Eight game screens: 1 the menu, 2 the map list with categories, 3 a story scene, 4 the story map, 5 a battle map, 6 the orders of a unit, 7 the workshop, 8 the battle scene"></p>
+<p align="center"><img src="Assets/ReadmeAssets/screens.png" width="828" alt="Twelve game screens: 1 the start screen, 2 the main menu, 3 the map list, 4 the character picker, 5 a story scene, 6 the story map, 7 a match, 8 the orders of a unit, 9 the workshop, 10 the battle scene, 11 an ultimate, 12 the options"></p>
