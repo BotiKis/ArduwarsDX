@@ -4,7 +4,7 @@
 // They are never in the screen buffer: each row gets them on its way to the screen (barLine). The map under them stays whole,
 // so it scrolls as if they were not there.
 constexpr int BarDay = 16, BarH = 28;   // the rows of the upper strips, and down to where the lower one reaches, with their black lines
-constexpr uint8_t FullCharge = 6;   // the steps of the charge
+constexpr uint8_t FullCharge = FreeSignals ? 240 : 6;   // the bar shows it as 6 steps, FreeSignals fills them in finer parts
 struct AWBar {
   uint32_t upper[11][4], lower[9][2];   // the pixels of the letters, a bit each. upper: row 1 (a bright line), then rows 4 to 13 (the last one a line again). lower: rows 18 to 26
   uint32_t right[9][2];                 // the same rows from column 64 on: the bolt, READY
@@ -103,7 +103,7 @@ static __attribute__((noinline)) void barLine(int y, const uint32_t *from, uint3
   if (letters) barPaint(w + 8, bar.right[j - 2], 2, full ? 0 : look[4]);
   if (full || unsigned(j - 3) > 5) return;
   const int lean = (8 - j) >> 1;
-  const uint32_t all = 0x1EF7BDEF, lit = all & ((1u << bar.charge * 5) - 1), rest = (all ^ lit) << lean, on = lit << lean;   // 4 pixels each, 1 between
+  const uint32_t all = 0x1EF7BDEF, lit = all & ((1u << bar.charge * 30 / FullCharge) - 1), rest = (all ^ lit) << lean, on = lit << lean;   // 4 pixels each, 1 between
   barPaint(w + 12, &rest, 1, bar.side ? 0x88888888 : 0);
   barPaint(w + 12, &on, 1, look[4]);
 }

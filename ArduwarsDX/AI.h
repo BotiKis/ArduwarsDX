@@ -282,8 +282,8 @@ static void aiMove() {
     unloading = true;
     return;
   }
-  // it stayed with nothing to attack or capture: the first one signals, the other land units fortify
-  if (!pathLength && !ambushed && !inside(selSide, selUnit) && canSignal()) {
+  // it stayed with nothing to attack or capture: the first one signals, the other land units fortify. FreeSignals: all signal but land units with an enemy near
+  if (!pathLength && !ambushed && !inside(selSide, selUnit) && canSignal() && (!FreeSignals || moveClass(u.kind()) > 1 || !enemyNear())) {
     aiShow(u.c, u.r);
     signalNow();
     return;

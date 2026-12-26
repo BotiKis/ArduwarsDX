@@ -4,3 +4,4 @@
 // ./play.sh all plays the game with all of them on. One line each, as here:
 // constexpr bool Name = false;
 constexpr bool StoryUltimates = false;   // characters with their ultimates in the story, from mission 3 on: startMatch, the #StoryUltimates lines of story.txt
+constexpr bool FreeSignals = false;   // any number of units may signal in a turn, a big army needs more signals for a full bar: Charge.h, seenBy, the computer's idle units

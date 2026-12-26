@@ -42,6 +42,7 @@ struct AWUnit {
   uint8_t moved, fortified;
   uint8_t seen : 1;       // an enemy unit the AI has seen this turn
   uint8_t high : 1;       // on a mountain or a building: sees 1 farther (setHigh in Rules.h)
+  uint8_t signaled : 1;   // FreeSignals: the enemy sees it until its side's next turn
   uint8_t kind() const { return type; }
 };
 
@@ -78,7 +79,7 @@ struct AWMatch {
 // the unit that gave SIGNAL (its number + 1, the enemy sees it) and if the skill is on. In the save behind the match.
 enum : uint8_t { NoLead, Mira, Pip, Branka, Vree, Twins, Orm, Sable, Tomas, Wicket };
 constexpr int Leads = 9;   // Wicket is the secret one
-constexpr uint8_t SkillUsed = 128, SignalLost = 127;   // of signal: the unit is gone
+constexpr uint8_t SkillUsed = 128, SignalLost = 127;   // of signal: the unit is gone. FreeSignals: any bit below SkillUsed says that somebody signaled, who is in the units
 struct AWLeads { uint8_t who[2], charge[2], signal[2]; };
 struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWon; } kept;   // all that the save holds, as it is
 // quiet, the options: how much is taken off the volume, the music, the effects, the menus' beeps, 0 to Levels (silent). storyWon: the won missions, a bit each.

@@ -98,7 +98,7 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
     }
     return true;
   }
-  if (cmd == 'O') { int s = number(args) & 1; leads.who[s] = number(args); leads.charge[s] = number(args); return true; }
+  if (cmd == 'O') { int s = number(args) & 1; leads.who[s] = number(args); leads.charge[s] = number(args) * (FullCharge / 6); return true; }
   if (cmd == 'V') { winner = number(args); return true; }
   if (cmd == 'W') { storyWon = number(args); return true; }
 #endif

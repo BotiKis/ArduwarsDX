@@ -468,7 +468,8 @@ static __attribute__((noinline)) void fogReady() { fogDone = fogChanged; fogChan
 static bool seenBy(uint8_t side, int c, int r) {
   int me = side + 1;
   const int s = leads.signal[side ^ 1] & SignalLost;   // the one that signaled is seen
-  if (s && s < SignalLost) { const AWUnit &u = unitOf(side ^ 1, s - 1); if (u.c == c && u.r == r) return true; }
+  if (FreeSignals && s) for (int i = 0; i < match.unitCount[side ^ 1]; i++) { const AWUnit &u = unitOf(side ^ 1, i); if (u.signaled && u.c == c && u.r == r) return true; }
+  if (!FreeSignals && s && s < SignalLost) { const AWUnit &u = unitOf(side ^ 1, s - 1); if (u.c == c && u.r == r) return true; }
   const bool blind = side == match.side && skillOn(side ^ 1) == Sable;   // GRAY FOG: 1 tile far
   if (fullView & me && !blind) return true;
   for (int i = 0; i < match.unitCount[side]; i++) {
