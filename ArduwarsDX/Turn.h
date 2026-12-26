@@ -169,23 +169,16 @@ static void openCard(bool unit) {
   redrawPart({ x - 1, y - PlaneLift, x + 25, y + 25, 0 });
   noClip();
 }
-static void growCard(const AWCard &c, AWRect &r, int dx, int dy) { grow(r, dx + c.x - 1, dy + c.y - 7, dx + c.x + c.w + 1, dy + c.y + c.h + 7); }
-// It goes in one go, the rest of the map gets bright bit by bit.
-static void closeCard(const AWCard &c) {
+static __attribute__((noinline)) void shopAgain(int x, int y0, int y1) { redrawPart({ camX + x, camY + y0, camX + WIDTH, camY + y1, 0 }); noClip(); }
+static void viewAgain() { shopAgain(0, 0, HEIGHT); }
+// It goes in one go (the rows y0 to y1), the rest of the map gets bright bit by bit.
+static void closeCard(int y0, int y1) {
   spot = 0;
   if (scene != AWScene::Map) return;
   sent();
-  AWRect r = { 0, 0, 0, 0, 0 };
-  none(r);
-  growCard(c, r, camX, camY);
-  redrawPart(r);
-  noClip();
+  shopAgain(0, y0, y1);
   growView(later);
 }
-
-static __attribute__((noinline)) void shopAgain(int x, int y0, int y1) { redrawPart({ camX + x, camY + y0, camX + WIDTH, camY + y1, 0 }); noClip(); }
-static void viewAgain() { shopAgain(0, 0, HEIGHT); }
-const AWCard WholeView = { 1, 7, WIDTH - 2, HEIGHT - 14, 0, 0 };
 enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OSignal, OReturn };   // the orders and their places
 // A list of strips to pick from. The options are the texts of `list` whose bit is set in `shown`, `number` goes in front of the first one.
 // B picks: returns the text's place in the list. A: -1. title 0: none.
@@ -196,7 +189,7 @@ static void explain();
 static __attribute__((noinline)) void boxColor(bool open) {
   if (scene != AWScene::Map || !match.side || leads.who[1] != Sable) return;
   sent();
-  gfx_pal[15] = open ? charTints[Sable - 1][1] : 0xFFFF;
+  gfx_pal[15] = open ? SableGray : 0xFFFF;
   gfx_setPalette(gfx_pal, 16);
 }
 static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0, int skill = 0) {   // skill: the picture for a text 0
@@ -233,7 +226,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
   }
   if (skill) { sent(); sceneColors(); }
   else boxColor(false);
-  closeCard(WholeView);
+  closeCard(0, HEIGHT);
   return pick;
 }
 // The answers of every question, and the orders (unitMenu).
@@ -242,9 +235,8 @@ static __attribute__((noinline)) bool isYes(AWText text) { return showBox(text, 
 
 // One line on a band across the screen, B or A closes it. unit: with the selected unit on it, away from where it stands. A map's goal has nobody.
 static void newColors(int n);
-static void armyColors(bool light, int band);
 static void leadBand(int who, int say);
-static void band(AWCard card, int film0, int in, int top, int unit) {   // in: the pictures before the 64 that go round. top: a stamp over each (2 blocks)
+static void band(int y, int h, int film0, int in, int top, int unit) {   // in: the pictures before the 64 that go round. top: a stamp over each (2 blocks)
   int at = 0;
   wiping = top;   // its colors are not those of the top bar
   if (!top) boxColor(true);
@@ -252,21 +244,21 @@ static void band(AWCard card, int film0, int in, int top, int unit) {   // in: t
   do {
     drawScene();
     if (scene == AWScene::Map && at < in) viewAgain();
-    if (top) stamp(film0 + at * 9, 0, card.y, 16);
-    film(film0 + at * (top ? 9 : 7) + top, card.y + top * 8, BandH);
-    if (unit >= 0) drawUnitPic(unit + (pictureCount >> 3 & 7), 7, card.y + 13, 0);
+    if (top) stamp(film0 + at * 9, 0, y, 16);
+    film(film0 + at * (top ? 9 : 7) + top, y + top * 8, BandH);
+    if (unit >= 0) drawUnitPic(unit + (pictureCount >> 3 & 7), 7, y + 13, 0);
     if (++at == in + 64) at = in;
-    over = { 0, card.y, WIDTH, card.y + card.h, 0 };
+    over = { 0, y, WIDTH, y + h, 0 };
     if (fogSweeping) fogSweep(FogPerBox);   // YOUR TURN on the map: the fog is worked out under the band
   } while (nextPicture(), !(closed()));
   if (top) { sent(); sceneColors(); }
   else boxColor(false);
   wiping = false;
-  closeCard(card);
+  closeCard(y - 7, y + h + 7);
 }
 static void dialog(AWText text, bool unit = false) {
   const int y = !unit ? 39 : unitY(selected()) + 12 - camY > 80 ? BarH + 2 : HEIGHT - 7 - BandH;
-  band({ 1, y, WIDTH - 2, BandH, 0, 0 }, BandFilm + textPlace(text) + army() * 448, 0, 0, unit ? (selSide * KindCount + selected().kind()) * 16 : -1);
+  band(y, BandH, BandFilm + textPlace(text) + army() * 448, 0, 0, unit ? (selSide * KindCount + selected().kind()) * 16 : -1);
 }
 // A turn begins: the leader slides in, larger than the band. Around it only the map's dark colors show, so the leader brings the others along.
 static void turnBand(bool over) {   // over: the own ultimate of the last turn lasted until now
@@ -279,7 +271,7 @@ static void turnBand(bool over) {   // over: the own ultimate of the last turn l
   }
   static const uint8_t face[] = { 0, 0, 1, 1, 2, 3, 4, 5, 6 };
   newColors(ColorsFace + face[leader()]);
-  band({ 1, 30, WIDTH - 2, 66, 0, 0 }, TurnFilm + leader() * 76 * 9, 12, 2, -1);
+  band(30, 66, TurnFilm + leader() * 76 * 9, 12, 2, -1);
 }
 
 // The wipe: black bars close in from the top and the bottom, about 6 rows each per picture (12 pictures, 0.24 s).
@@ -300,13 +292,15 @@ static __attribute__((noinline)) void wipe(bool in) {
   wiping = false;
 }
 
-// Another screen: closes to black, then takes the 16 colors of the new one from the card (tools/standin_colors.py, Sets).
+// The two characters as one number: the colors that depend on them lie on the card for each pair (leadSets in tools/dxcard.py).
+static __attribute__((noinline)) int pairOf() { return leads.who[0] * 9 + leads.who[1]; }
+// Another screen: closes to black, then takes the 16 colors of the new one from the card (tools/standin_colors.py, Sets). The map and the black
+// screen have a set for each pair of characters.
 // Every picture goes out in one set of colors, and the last ones in the old set are black: the change is never seen.
 static __attribute__((noinline)) void sceneColors() {
-  cardSeek(palettes + uint8_t(scene) * 32);
+  cardSeek(scene <= AWScene::Black ? pairColors + pairOf() * 64 + uint8_t(scene) * 32 : palettes + uint8_t(scene) * 32);
   cardBytes((uint8_t *)gfx_pal, 32);
-  if (scene <= AWScene::Black) armyColors(true, 0);
-  else gfx_setPalette(gfx_pal, 16);
+  gfx_setPalette(gfx_pal, 16);
 }
 static void newColors(int n) { memcpy(gfx_pal, cardBlock(NewColors / 512 + n / 16) + n % 16 * 32, 32); gfx_setPalette(gfx_pal, 16); }
 static __attribute__((noinline)) void enter(AWScene s) {

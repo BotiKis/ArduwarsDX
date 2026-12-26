@@ -402,15 +402,21 @@ def main(names):
     for _, score, tempo in tracks: data += (len(notes) // 32).to_bytes(2, 'little') + bytes([len(score) // 32]) + tempo.to_bytes(2, 'little'); notes += score
     const('missionThemes', len(data)); data += bytes(scenes)
     strip += bytes(-len(strip) % 512)
+    # the colors by character, finished (leadSets): for newColors as ColorsChar, the map's own ones below in the data part
+    pairSets, sets = leadSets([[color.c565(v) for v in s] for s in color.OnCard.values()], [list(struct.unpack_from('<16H', charData, i * 32)) for i in range(11)], chars['tints'])
+    at = (len(strip) // 512 - menuAt) * 16
+    for name, n in (('ColorsBand', 0), ('ColorsExplain', 648), ('ColorsPick', 810), ('ColorsVs', 818)): const(name, at + n)
+    strip += b''.join(struct.pack('<16H', *s) for s in sets); assert len(sets) == 899; strip += bytes(-len(strip) % 512)
     assert len(data) < 65536
     data += bytes(-len(data) % 512)
     tables = b''.join(struct.pack('<H5bx', a, n, *box(lines[a:a + n])) for a, n in table[32:])   # Tables.h: AWTables, in its order
-    tables += b''.join(v.to_bytes(2, 'little') for t in chars['tints'] for v in t) + numberTable('fogSpots', 'h')
+    tables += numberTable('fogSpots', 'h')
     tables += b''.join(struct.pack('4b', *box(lines[a:a + n])) for a, n in table[:32])
     for name in 'instruments attackTable unitStats unitSounds unitMove unitPrice unitSight shopOrder'.split(): tables += numberTable(name)
     tables += bytes(len(tables) % 2)   # the struct ends on an even place
     const('TablesBlock', len(data) // 512); const('TablesSize', len(tables))
     data += tables.ljust(1024, b'\0'); assert len(tables) <= 1024
+    const('pairColors', len(data)); data += b''.join(struct.pack('<16H', *s) for s in pairSets); data += bytes(-len(data) % 512)   # 64 bytes a pair: the map, the black screen
     const('SoundBlock', len(data) // 512); data += effects()
     const('RouteData', len(data))
     routeStart = len(data)
@@ -420,10 +426,10 @@ def main(names):
     for a in recordAt:   # the places on the card, now that they are known
         v = struct.unpack_from('<7I', data, a + 4); struct.pack_into('<7I', data, a + 4, *(x + len(data) // 512 + pieceBlocks for x in v[:5]), v[5], v[6] + routeStart)
     const('NewColors', (len(data) // 512 + pieceBlocks + menuAt) * 512); const('BakeBlock', len(data) // 512 + pieceBlocks + menuAt + menu['bake'])   # the menus' colors and pictures
-    const('ColorsChar', (charAt - menuAt) * 16)   # for newColors: the 8 leaders on the dark map, the picker and VS screen, the dark battle
+    const('ColorsChar', (charAt - menuAt) * 16)   # the 8 leaders on the dark map, the picker and VS screen, the dark battle: what leadSets starts from
     for name, n in chars['at'].items(): const(name, charAt - menuAt - menu['bake'] + n)   # from BakeBlock on, as the menus' pictures
     const('LeadStrip', charAt + chars['at']['CharScreen'])   # the picker's screens, from StripBlock on
-    head.append('const uint16_t charTints[8][2] = { ' + ', '.join(f'{{ {a}, {b} }}' for a, b in chars['tints']) + ' };   // each character\'s dark and light color')
+    const('SableGray', chars['tints'][6][1])   # Sable's boxes (boxColor)
     const('MusicBlock', len(data) // 512 + pieceBlocks + len(strip) // 512)
     head.append('struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them')
     pic = lambda rows: ', '.join(f'{{ {a}, {n}, {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in rows)
@@ -440,6 +446,35 @@ def main(names):
     old = [k for k in now if now[k] != menu['from'].get(k)] + [l for l in (goals[m][1] for m in pick) if l and l not in menu['texts']]
     if old: print('THE MENU PICTURES ARE OLD, run spikes/boxes/newcard.py of the workspace, then this again. Changed:', *old)
     print(f'card file: {len(out)} bytes: data {len(data)}, {len(lines)} pieces (biggest {max(map(len, lines))}), strips {len(strip)}')
+
+def leadSets(P, C, tints):
+    """The finished sets of 16 colors that depend on the characters (Leads.h). P: the scenes' sets (the map, then the black screen),
+    C: the characters' sets (8 bands, the picker, a spare one, the VS screen), tints: each character's dark and light color.
+    -> the map's and the black screen's sets of each pair (who of player 1 * 9 + who of player 2, 0 no character: pairOf in Turn.h), then the
+    others in the order of ColorsBand, ColorsExplain, ColorsPick and ColorsVs. A set nobody asks for (no character there) is black."""
+    Mira, Pip, Sable = 1, 2, 7   # Match.h
+    dark = lambda w: tints[w - 1][0]
+    light = lambda w: 0xFFFF if w == Sable else tints[w - 1][1]   # Sable's units have white accents
+    def army(s, a, b, lit, band=0):   # 2: the accents of player 1's units (Mira's without a character), 7 and 15: player 2's army
+        s = list(s)
+        if band != Pip: s[2] = (light if lit else dark)(a or Mira)   # Pip's shirt needs 2 on her band
+        if b:
+            s[7] = dark(b)
+            if lit: s[15] = light(b)
+        return s
+    def explain(side, a, b):   # side 2 has its accent in 15 and the bar's gray in 8, as its pictures are numbered
+        w = (a, b)[side]
+        if not w: return [0] * 16
+        s = list(C[w - 1])
+        if side: s[15], s[14], s[8] = s[14], s[8], P[0][8]
+        return army(s, a, b, False, w)
+    def versus(a, b): return C[10][:3] + [tints[b - 1][1]] + C[10][4:11] + [tints[a - 1][1]] + C[10][12:] if a and b else [0] * 16
+    pairs = [army(P[scene], a, b, True) for a in range(9) for b in range(9) for scene in (0, 1)]
+    bands = [army(C[w - 1], a, b, False, w) for w in range(1, 9) for a in range(9) for b in range(9)]
+    explains = [explain(side, a, b) for side in (0, 1) for a in range(9) for b in range(9)]
+    picks = [C[8][:11] + [tints[w][1]] + C[8][12:] for w in range(8)]
+    vs = [versus(a, b) for a in range(9) for b in range(9)]
+    return pairs, bands + explains + picks + vs
 
 def effects():   # Assets/Music/effects.txt in places of 72 bytes, 7 a block, for playSound (Music.h): where layer 2 starts (0: none), its steps, 255 after each layer
     places, order = [], re.search(r'enum : uint8_t \{ (SoundConfirm.*?) \}', open(os.path.join(GAME, 'Music.h')).read(), re.S)[1].replace('Sound', '').replace(',', ' ').split()

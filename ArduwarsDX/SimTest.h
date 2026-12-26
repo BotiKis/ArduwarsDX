@@ -201,7 +201,6 @@ static void measure() {
 
 #ifdef CHSIM   // The tables from the card are those of the headers (Tables.h). The last lines of the file: here the names mean the headers' again
 #undef morePictures
-#undef charTints
 #undef fogSpots
 #undef topBoxes
 #undef instruments
@@ -215,7 +214,6 @@ static void measure() {
 static void checkTables() {
   bool same = true;
   same &= sizeof tables.morePictures == sizeof morePictures && !memcmp(tables.morePictures, morePictures, sizeof morePictures);
-  same &= sizeof tables.charTints == sizeof charTints && !memcmp(tables.charTints, charTints, sizeof charTints);
   same &= sizeof tables.fogSpots == sizeof fogSpots && !memcmp(tables.fogSpots, fogSpots, sizeof fogSpots);
   same &= sizeof tables.topBoxes == sizeof topBoxes && !memcmp(tables.topBoxes, topBoxes, sizeof topBoxes);
   same &= sizeof tables.instruments == sizeof instruments && !memcmp(tables.instruments, instruments, sizeof instruments);

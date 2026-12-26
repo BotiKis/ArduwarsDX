@@ -5,7 +5,7 @@
 import os
 from PIL import Image
 from graysprite import shade
-# Number 2 is not a dark twin: the accents of player 1's units have it, in the light color of its character (armyColors in Leads.h), Mira's pink without
+# Number 2 is not a dark twin: the accents of player 1's units have it, in the light color of its character (leadSets in dxcard.py), Mira's pink without
 # one. The unit sheets hold them in that pink. No map picture may use it. Fogged grass (10) is the dark pine (3): rowSpan in Device.h.
 RGB4 = [0x112, 0x89A, 0xF8A, 0x243, 0x864, 0x257, 0x468, 0x712,    # fogged: black, stone, (the accents), dark pine, brown, deep water, army 1, army 2
         0x446, 0xFFF, 0x7A5, 0x485, 0xFD9, 0x5BC, 0xACE, 0xE33]    # road,   white, grass, pine, sand, water, army 1, army 2 (7, 15: the color of its character in a match)

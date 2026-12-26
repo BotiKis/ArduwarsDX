@@ -7,27 +7,11 @@
 // every character (user, 2026-12-25): the map's light water has the same color.
 // The accents of player 1's units have a number of their own, 2: its character's color, Mira's without one. Around a band it is the dark one, but Pip's shirt needs 2 there.
 // Sable's units have white ones: only the menus are gray (user, 2026-12-25).
-static __attribute__((noinline)) uint16_t accent(int who, bool light) { return light && who == Sable ? 0xFFFF : charTints[who - 1][light]; }
-static void armyColors(bool light, int band) {
-  if (band != Pip) gfx_pal[2] = accent(leads.who[0] ? leads.who[0] : Mira, light);
-  if (const int who = leads.who[1]) {
-    gfx_pal[7] = accent(who, false);
-    if (light) gfx_pal[15] = accent(who, true);
-  }
-  gfx_setPalette(gfx_pal, 16);
-}
-// The colors 8 (picker) or 10 (VS screen) of ColorsChar with those of characters who and other (0 to 7). 9 and 11 are not used any more.
-static __attribute__((noinline)) void leadColors(int set, int who, int other) {
-  newColors(ColorsChar + set);
-  gfx_pal[11] = charTints[who][1];
-  if (set == 10) gfx_pal[3] = charTints[other][1];
-  gfx_setPalette(gfx_pal, 16);
-}
+// All these sets come finished from the card, one for each pair of characters (leadSets in tools/dxcard.py): the game changes no single color.
 // The band of a turn, with a character. say: 0 PLAYER 1, 1 YOUR TURN, 2 PLAYER 2, 3 ENEMY TURN, 4 the skill's name, 5 that it is over, 6 ULTIMATE READY!
 static __attribute__((noinline)) void leadBand(int who, int say) {
-  newColors(ColorsChar + who - 1);
-  armyColors(false, who);
-  band({ 1, 30, WIDTH - 2, 66, 0, 0 }, LeadFilm + ((who - 1) * 7 + say) * 76 * 9, 12, 2, -1);
+  newColors(ColorsBand + (who - 1) * 81 + pairOf());
+  band(30, 66, LeadFilm + ((who - 1) * 7 + say) * 76 * 9, 12, 2, -1);
 }
 // The side whose turn it is uses its skill: PATCH UP heals at once, the others work through skillOn.
 static __attribute__((noinline)) void useSkill() {
@@ -43,12 +27,8 @@ static __attribute__((noinline)) void useSkill() {
 // ULTIMATE in Command: the character left of the list and what the ultimate does, in the colors of its band. Side 2 has its accent in 15 as the strips
 // and the bar, and the bar's gray: its pictures are numbered so (explainFace in bake.py).
 static void explainColors() {
-  const int side = match.side;
   gfx_wait();
-  const uint16_t gray = gfx_pal[8];
-  newColors(ColorsChar + leads.who[side] - 1);
-  if (side) { gfx_pal[15] = gfx_pal[14]; gfx_pal[14] = gfx_pal[8]; gfx_pal[8] = gray; }
-  armyColors(false, leads.who[side]);
+  newColors(ColorsExplain + match.side * 81 + pairOf());
 }
 static void explain() {
   const int n = ExplainFace + (match.side * 8 + leads.who[match.side] - 1) * 9;

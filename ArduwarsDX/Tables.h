@@ -7,7 +7,6 @@ struct AWInstrument { uint8_t width, volume, sustain, decay, kind, chord; };   /
 constexpr uint8_t Kinds = 20;   // as KindCount (Match.h)
 struct AWTables {   // in the order of dxcard.py, the ones with 16 bits first
   AWPicture morePictures[sizeof ::morePictures / sizeof(AWPicture)];
-  uint16_t charTints[8][2];
   int16_t fogSpots[12];
   AWBox topBoxes[32];
   AWInstrument instruments[19];
@@ -20,5 +19,4 @@ static void loadTables() {
   memcpy((uint8_t *)&tables + 512, cardBlock(TablesBlock + 1), sizeof tables - 512);
 }
 #define morePictures tables.morePictures
-#define charTints tables.charTints
 #define topBoxes tables.topBoxes

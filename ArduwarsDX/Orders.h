@@ -85,7 +85,7 @@ static uint8_t orderList(int shown, int backX, int backY) {
     s.chosen = stepChoice(was, s.count);
     if (s.chosen != was) cardHit = true;
   }
-  closeCard(WholeView);
+  closeCard(0, HEIGHT);
   if (result != OAttack) glideCam(backX, backY);   // ATTACK: the camera stays for the target
   return result;
 }

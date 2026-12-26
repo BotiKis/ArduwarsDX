@@ -149,7 +149,7 @@ static uint8_t dial(bool maps, int text, int taken) {
   while (true) {
     sent();
     const int next = (at + 2) / 4 % 8;
-    if (!maps && next != near) leadColors(8, near = next, 0);
+    if (!maps && next != near) newColors(ColorsPick + (near = next));
     list.screen = (maps ? DialStrip : LeadStrip) + at * 16;
     if (at != drawn) { menuRows(0, top); menuRows(top + 24, HEIGHT); }   // else only the lines move
     drawn = at;
@@ -302,7 +302,7 @@ static bool chooseLeads(bool ai) {
   int t = 0;
   do {
     sent();
-    if (!t) leadColors(10, leads.who[0] - 1, leads.who[1] - 1);
+    if (!t) newColors(ColorsVs + pairOf());
     for (int s = 0; s < 2; s++) film(VsFilm + (((leads.who[s] - 1) * 2 + s) * 84 + t) * 8, s * 64, 64);
     if (t == 5 || t == 16) playSound(SoundHit);
     if (++t == 84) t = 20;
