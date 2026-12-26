@@ -433,7 +433,7 @@ static __attribute__((noinline)) int shopWorth(int k) {
 // The AI's turn: its units one by one, then it buys, then it ends the turn.
 // Buying: the shipyards first, the airports next, the workshops last, each free shop one unit: the one that is worth the most
 // against the enemy units it saw (shopValue). Nothing seen: the cheapest, a ship only when the player can have ships.
-// Workshops sell only foot units while these are fewer than 3 or under half the army. One BULWARK for every 6 units.
+// Workshops sell only foot units while these are fewer than 3 or under half the army (the smarter computer: not from 16,000 cash on). One BULWARK for every 6 units.
 // A ferry (AIRLIFT, LANDER) when it has none and a soldier is stranded.
 // No land unit or plane that has no route to the enemy HQ (but foot units while it has fewer than 3): on ISLANDS it
 // filled up on units that could never leave its island.
@@ -527,14 +527,15 @@ static __attribute__((noinline)) void aiPlay() {
     readBuilding(b);
     if (!mine(b) || bldKind != top || unitOn(bldC, bldR)) continue;
     uint8_t choice = 255;
-    bool foot = top == 2 && (infantry < 3 || infantry < units / 4);
+    const bool rich = mind(DGrab) && match.money[selSide] >= 160;   // cash piles up: it buys the best unit, not one more Soldier
+    bool foot = top == 2 && !rich && (infantry < 3 || infantry < units / 4);
     int best = 0;
     for (uint8_t k = 0; k < KindCount; k++) {
       int cls = moveClass(k), sold = cls + 1;   // where it is sold, the building kinds 2 to 4
       if (!cls) sold = 2;
       if (sold != top) continue;
       if (!canPay(k) || (foot && cls)) continue;
-      const bool grab = infantry < free * mind(DGrab) / 16;
+      const bool grab = !rich && infantry < free * mind(DGrab) / 16;
       if (top == 2 && grab && k) continue;
       if (!grab && mind(DFoot) && !cls && infantry >= max(4, units * mind(DFoot) / 16) && canPay(4)) continue;   // enough of them
       if (top < 4 && (cls || infantry >= 3) && hq < buildingCount && !routeAt(bldC, bldR, k, hq)) continue;   // no enemy HQ: any. Ships have no route to a land HQ
