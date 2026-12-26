@@ -131,11 +131,17 @@ A new upload clears your save. The game leaves out USB support to make room. So 
 
 ## Credits
 
-* **Boti Kis**: director, designer, lead developer
+* **Boti Kis**: director, designer, lead developer, pixel art and animation
 * **Pharap** and **bitb4nger**: code of the first Arduwars, which this game grew from
+* Big thanks to the **Arduboy community**, **Bateske** and the **Arduboy team**, the **CHGame team** and **Advance Wars By Web**
+* **Bateske**: the CHGame, its library and its tools
+
+### From the FX days
+
+Arduwars DX is the port of Arduwars FX. These made the FX game possible:
+
 * **Peter Brown (tiberiusbrown)**: the ArduboyG grayscale library, SpritesU and the Ardens emulator
 * **MrBlinky**: the Arduboy FX libraries and tools
-* Big thanks to **Advance Wars By Web**, **Bateske** and the **Arduboy team**
 
 ### Mapmakers
 
@@ -151,19 +157,15 @@ These maps are rebuilt from [Advance Wars By Web](https://awbw.amarriner.com/) w
 | NATURE | [Force of Nature](https://awbw.amarriner.com/prevmaps.php?maps_id=58876) | mori8 |
 | NORMANDIE | [1vs1 Normandie](https://awbw.amarriner.com/prevmaps.php?maps_id=67073) | wyj_0081 |
 
-### Generative AI
+### How it was made
 
-Arduwars FX uses generative AI. This is where.
+Arduwars began in 2018 as a hand-written game by Boti Kis, with code by Pharap. bitb4nger joined in 2026. Boti designed the game, its rules and its look, and decides what goes in.
 
-* **Unit art:** the units on the map and in the battle scene. Tools: Nano Banana (Google's Gemini image model), Sprite Fusion and Retro Diffusion.
-* **Character art:** the story portraits, the end picture and the color pictures in this readme and in the manual, the cover included. Tool: Nano Banana.
-* **Sprites and other pictures:** most other sprites (flags, badge, sandbags, some buildings, map decoration) come from Sprite Fusion and Retro Diffusion. The world map, the battle backgrounds and the art of the start screen come from Nano Banana.
-* **Videos:** the teaser and the trailer. Nano Banana made the key pictures and Gemini Omni Flash made the clips from them. One tall shot of the trailer was extended with an outpaint tool on Hugging Face.
-* **Code:** written with Claude, an AI assistant from Anthropic, in Claude Code. Commits made this way carry a Co-Authored-By line.
-* **Music:** all of it, composed with Claude as note lists. The game's own sound code plays them.
-* **Texts (story, manual, readme):** written by Boti Kis, polished with Claude.
-
-Boti drew the terrain tile base and some sprites by hand, for example the Lab, the Workshop, the shipyard and the mountains. Many of the AI pictures were edited and finished by hand and by script.
+* **Code:** the base from 2018 was written by hand. Since 2026 Boti works on the code with Claude, an AI assistant from Anthropic. Commits made this way carry a Co-Authored-By line.
+* **Art:** Boti painted the basics and the examples that set the style, drew the terrain tiles and buildings such as the Lab, the Workshop and the shipyard, corrected a lot of pixel art by hand and worked on the animations. AI tools helped with the rest: Nano Banana (portraits, unit art, backgrounds, the world map, the start screen, the end picture), Sprite Fusion and Retro Diffusion (unit art and smaller sprites).
+* **Music:** composed with Claude as note lists. The game's own sound code plays them.
+* **Texts:** written by Boti Kis, polished with Claude.
+* **Videos:** the teaser and the trailer of the FX game use Nano Banana and Gemini Omni Flash.
 
 ### Third-party credits
 
@@ -172,6 +174,8 @@ Boti drew the terrain tile base and some sprites by hand, for example the Lab, t
 * `tools/fxdata-build.py` is MrBlinky's Arduboy-Python-Utilities, version 1.15, CC0.
 * The muzzle flash and impact effects of the battle scene are ported from the open pixel art effects library of [Sprite Fusion](https://www.spritefusion.com/) (MIT, by Hugo Duprez).
 * The Arduboy logo on the header picture is the official Arduboy logo. The donate button shows the PayPal logo.
+* **CHGame** by Kevin Bates (bateske), the libraries MIT or Apache 2.0. Its board package builds on the Arduino core for the CH32 by jobitjoseph and WCH.
+* The Map Builder uses **JSZip** and the fonts **IBM Plex** and **Silkscreen**. Their license texts are next to them in `MapBuilder/`.
 
 ## License
 
