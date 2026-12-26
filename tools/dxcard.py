@@ -343,9 +343,9 @@ def main(names):
     src = features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()).replace('ARDUWARS FX', 'ARDUWARS DX')   # the FX game's script, with this game's name
     end = C('endCard_128x128.png'); assert end.size == (128, 128), 'the end picture is one screen'
     cast, _, credits, _ = story.parse(src)
-    rolls = [rollStrip(story.sceneBytes(credits, cast), indexes(C('rollPanels_128x92.png'), 'Roll'), e) for e in (indexes(end, 'Roll'), None)]   # the story's, then the menu's
-    const('RollStrip', len(strip) // 512); const('RollBlocks', -(-len(rolls[0]) // 512)); const('RollRows', len(rolls[0]) // 64)
-    strip += b''.join(r + bytes(-len(r) % 512) for r in rolls)
+    roll = rollStrip(story.sceneBytes(credits, cast), indexes(C('rollPanels_128x92.png'), 'Roll'), indexes(end, 'Roll'))
+    const('RollStrip', len(strip) // 512); const('RollRows', len(roll) // 64)
+    strip += roll + bytes(-len(roll) % 512)
     loop = indexes(C('endLoop_128x48.png'), 'Roll'); assert loop[:48] == indexes(end, 'Roll')[54:102], 'endLoop_128x48.png does not start with the end picture'
     const('EndLoop', len(strip) // 512); const('EndSteps', len(loop) // 48); strip += screens.screen(Image.frombytes('L', (128, len(loop)), bytes(sum(loop, []))))   # the end picture's rows that move, 6 blocks a step
     const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
@@ -401,7 +401,7 @@ def main(names):
         r = rec[2 + m * 16:18 + m * 16]
         wide += bytes([files.index(everyMap[r[0]])]) + r[1:7] + struct.pack('<2H', min(max(r[5] * 3 - 64, 0), 640) // 2, min(max(r[6] * 3 // 2 - 60, 0), 256) & ~1) + r[9:]
     rec = wide
-    for name, at in (('storyText', 0), ('storyScenes', credit), ('storyLost', lostAt), ('storyCredits', blob.rindex(story.sceneBytes(story.parse(src)[2], cast)))): const(name, len(data) + at)
+    for name, at in (('storyText', 0), ('storyScenes', credit), ('storyLost', lostAt)): const(name, len(data) + at)
     base = int(next(l for l in head if ' mapText = ' in l).split()[-1][:-1]) - 1   # TextBase in Turn.h
     place = {l.split()[2]: int(l.split()[-1][:-1]) - base for l in head if ' LOCA_' in l}
     lines2 = {t: number(i) for i, t in enumerate(text)}   # a map's own goal
@@ -470,7 +470,7 @@ def rollStrip(scene, panels, end):
     """The end credits roll as one picture 128 wide, 8 rows a block (Story.h, roll): 124 black rows, the logo in the place of the first group of
     lines, then for each group its panel, its first line as a heading in bold gold letters and the others in white, then the end picture.
     scene: the roll's step (story.sceneBytes), panels: the sheet's rows of palette numbers in the colors of 'Roll' (None: see-through), a cell of
-    92 rows for the logo and for each group, end: the end picture's rows, None: black rows, for the credits from the menu."""
+    92 rows for the logo and for each group, end: the end picture's rows."""
     Gold = (9, 9, 9, 8, 8, 7, 7, 6, 6)   # a color for each row of a heading
     rows = [[0] * 128 for _ in range(124)]
     def write(t, colors):   # a line in the middle, 9 rows high
@@ -495,7 +495,7 @@ def rollStrip(scene, panels, end):
         gap(10); write(boxfont.bold(first), Gold); gap(5)
         for l in names: write(l, [9] * 9); gap(1)
         gap(14)
-    return screens.screen(Image.frombytes('L', (128, len(rows) + 128), bytes(sum(rows + (end or [[0] * 128] * 128), []))))
+    return screens.screen(Image.frombytes('L', (128, len(rows) + 128), bytes(sum(rows + end, []))))
 
 def leadSets(P, C, tints):
     """The finished sets of 16 colors that depend on the characters (Leads.h). P: the scenes' sets (the map, then the black screen),

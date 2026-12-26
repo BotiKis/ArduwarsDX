@@ -90,10 +90,10 @@ static __attribute__((noinline)) uint8_t walk(int at, void (*more)(int, int)) {
   }
 }
 
-// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, OPTIONS, CREDITS as slices of their pictures, one under the other.
+// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, OPTIONS as slices of their pictures, one under the other.
 // The chosen one is open and in color, the others are gray. Another entry: its slice opens while the old one closes. The names answer at once.
 // Films: for every entry 64 pictures round and round, 2 it goes with (DOWN), 2 (UP), 7 it comes with (DOWN), 7 (UP). The names are in them.
-enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileOptions, TileCredits };
+enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileOptions };
 static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 255 on A
   menuBegin(AWScene::Tiles);
   return walk(chosen * MenuEach + saved * MenuSaved, [](int, int) {});
@@ -102,6 +102,7 @@ static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 25
 // The options, a screen of its own that pushes the main menu out to the left: one list on a tilted panel, a section's header stays at the top until the next
 // one pushes it out. All pictures come finished (spikes/mainmenu/bakeoptions.py, the list of the options is there): every option at rest, NO and YES of
 // DELETE SAVE?, the panel comes in, it goes, the way to every option (DOWN, then UP), the slide. tools/nets.py makes the net of them.
+// CREDITS is a type plate whose text burns in: pictures and net only (spikes/credits-menu/bakecredits.py).
 // Their own part: the difficulty's word and the levels' steps over the picture. A picture's 8 bytes: where these five stand (-128: not there), how far the
 // panel still is to the right, the first row below the header, and the option that is lit, whose value LEFT and RIGHT change (+ 16: not now),
 // OptionAsking in the question, or OptionDelete for the picture after YES: the battle and the story go, the options stay.
@@ -363,7 +364,6 @@ static uint8_t titleScreens(bool back) {
         randomState += pictureCount;
       }
       if (chosen == TileOptions) saved = options(saved);
-      if (chosen == TileCredits) { playTheme(ThemeScene4); playScene(TX(storyCredits)); }   // the story's credits roll, A held speeds it up, B leaves
       if (chosen > TilePlayer) continue;
       if (saved) {   // asked over the slices without their names
         list.screen = EntryStrip + chosen * 16;

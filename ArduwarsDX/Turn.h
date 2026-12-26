@@ -350,7 +350,7 @@ struct AWStory {
   AWText box;             // the box's text, in front of it who speaks (boxByte)
   uint16_t open;          // the missions to pick, a bit each
   uint8_t chosen, shown;  // the mission under the cursor, 255 none, and the one in the picture
-  uint8_t wave;           // the won flags' wave: pictures 0-95, see markBeat in Story.h. In a scene: 1 the credits from the menu
+  uint8_t wave;           // the won flags' wave: pictures 0-95, see markBeat in Story.h
 };
 static union {
   AWBattle arena;

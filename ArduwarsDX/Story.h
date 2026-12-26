@@ -177,8 +177,8 @@ static void storyCamera(uint8_t m, bool now) {
     to = cardByte();
   }
 }
-// The end credits: one tall finished picture on the card (rollStrip in tools/dxcard.py), panels and names, under them the end picture, the menu's
-// (wave) with black rows instead. It rolls a row every 3 pictures, with A held 2 rows every picture. B leaves, the menu's also ends by itself.
+// The end credits: one tall finished picture on the card (rollStrip in tools/dxcard.py), panels and names, under them the end picture.
+// It rolls a row every 3 pictures, with A held 2 rows every picture. B leaves.
 // The end picture moves on in a loop: rows 54 to 101 from EndLoop, a step every 6 pictures, 8 rows (a block) a picture.
 // The screen is black when it starts, as the picture's first 124 rows: only the 9 rows from 119 on are drawn then.
 static void roll() {
@@ -194,14 +194,13 @@ static void roll() {
     if (rows) {
       gfx_scroll(0, HEIGHT, 0, -rows);
       setClip(0, HEIGHT - rows, WIDTH, HEIGHT);
-      rowsAt(StripBlock + RollStrip + story.wave * RollBlocks, -(at += rows), RollRows, 0, 64);
+      rowsAt(StripBlock + RollStrip, -(at += rows), RollRows, 0, 64);
       noClip();
     } else if (t >= end) loop(t - end);
 #ifdef CHSIM
-    checkScreen(HEIGHT, [&] { rowsAt(StripBlock + RollStrip + story.wave * RollBlocks, -at, RollRows, 0, 64); if (!story.wave && t >= end) for (int i = 5; i >= 0; i--) loop((t - end - i + (looped ? EndSteps * 6 : max(0, i - t + end))) % (EndSteps * 6)); });
+    checkScreen(HEIGHT, [&] { rowsAt(StripBlock + RollStrip, -at, RollRows, 0, 64); if (t >= end) for (int i = 5; i >= 0; i--) loop((t - end - i + (looped ? EndSteps * 6 : max(0, i - t + end))) % (EndSteps * 6)); });
 #endif
     nextPicture();
-    if (story.wave && t >= end) return;
     if (t < end) t = min(t + (buttonsNow & A_BUTTON ? 6 : 1), end);
     else if (++t == end + EndSteps * 6) {
       t = end;
@@ -214,7 +213,7 @@ static void roll() {
 }
 static void playScene(AWText at) {
   storyBegin();
-  story.wave = at == TX(storyCredits);   // the credits from the menu: no end picture, they close by themselves
+  story.wave = 0;
   story.faces[0] = story.faces[1] = 255;
   story.open = 0;
   story.chosen = story.shown = 255;
