@@ -22,7 +22,7 @@ CAST MIRA PIP BRANKA VREE NIL+NOLL ORM SABLE TOMAS
 # The end credits roll: after the OUTRO, and CREDITS in the menu. Its source: sources/story/credits.txt (workspace).
 # ROLL: one group of lines (| between them), a free line between groups. 45 lines at most (gaps count), 24 letters each.
 # In Arduwars DX the first line of a group is its heading, the first group is shown as the logo, and each other group has a panel above it:
-# a cell of GamespritesColor/story/rollPanels_128x92.png. As many cells as groups.
+# a cell of GamespritesColor/story/rollPanels_128x92.png. As many cells as groups. The names stand in a box, rollBoxes_128x120.png, a cell for each group but the first.
 # At the story's end the end picture (Gamesprites/story/endCard_128x128.png) rises after the last line and stops. CREDITS in
 # the menu scrolls the same lines in a card next to the commander, wrapped at 14 letters.
 CREDITS
@@ -30,7 +30,7 @@ ROLL: ARDUWARS FX
 ROLL: A GAME BY|BOTI KIS
 ROLL: CODE|BOTI KIS|PHARAP|BITB4NGER|ASSISTED BY CLAUDE
 ROLL: ART AND ANIMATION|BOTI KIS|ASSISTED BY AI TOOLS
-ROLL: MUSIC|COMPOSED WITH CLAUDE
+ROLL: MUSIC|COMPOSED|WITH CLAUDE
 ROLL: AWBW MAPMAKERS|BAMBOOZLE  HELLRAIDER|MORI8  SMACKCAKES|SMACKCAKES2  TST5383|WYJ_0081
 ROLL: LIBRARIES AND TOOLS|CHGAME|BY BATESKE
 ROLL: FROM THE FX DAYS|ARDUBOYG AND ARDENS|BY TIBERIUSBROWN|FX LIBRARIES AND TOOLS|BY MRBLINKY
