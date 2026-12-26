@@ -23,8 +23,7 @@ static struct {
   uint8_t theme, tick;    // theme + 1
   AWLayer layers[2];      // the effect
   uint8_t steps[72];      // its place on the card: where layer 2 starts (0: none), the steps
-  uint8_t sound, effectTick, gain;   // the one in steps + 1. gain: of 16, a loop comes and goes softly
-  int8_t way;
+  uint8_t sound, effectTick;   // the one in steps + 1
   bool loop;
   bool on;
   uint8_t ring[64];
@@ -66,21 +65,19 @@ static void shapeVoices() {   // every 8 ms: volume, chords, vibrato, the kick f
 // The order is the one in effects.txt. The first three are the menus' (their own level in the options). The weapons and the ways to move stand together (unitSounds). From SoundPlane on they go round until stopSound.
 enum : uint8_t { SoundConfirm, SoundBack, SoundCursor, SoundBuy, SoundTurn, SoundHop, SoundCaptured, SoundSkill, SoundMiss, SoundHit, SoundDestroyed,
   SoundGun, SoundCannon, SoundBig, SoundRocket, SoundDrop, SoundBoom, SoundFoot, SoundDrive, SoundHeli, SoundPlane, SoundShip };
-static void stopSound() { music.way = -1; }   // a loop fades out
+static void stopSound() { music.layers[0].at = music.layers[1].at = nullptr; }   // a loop ends at once
 static void playSound(int s) {
 #ifdef CHSIM
   static bool log = getenv("AWSOUNDLOG");
   if (log) fprintf(stderr, "sound %d\n", s);
 #endif
   const bool loop = s >= SoundPlane;
-  if (loop && music.sound == s + 1 && music.way > 0) return;   // it goes on
+  if (loop && music.sound == s + 1 && music.layers[0].at) return;   // it goes on
   music.layers[0].at = music.layers[1].at = nullptr;
   inOrder();
   if (music.sound != s + 1) memcpy(music.steps, cardBlock(SoundBlock + s / 7) + s % 7 * sizeof music.steps, sizeof music.steps);
   music.sound = s + 1;
   music.loop = loop;
-  music.gain = loop ? 0 : 16;
-  music.way = 2;
   music.effectTick = 0;
   music.layers[0].left = music.layers[1].left = 0;
   music.layers[0].phase = music.layers[1].phase = 0;
@@ -91,9 +88,6 @@ static void playSound(int s) {
   music.layers[0].at = music.layers[0].first;
 }
 static void stepSound() {   // every 4 ms
-  int gain = min(music.gain + music.way, 16);
-  if (gain < 0) { music.layers[0].at = music.layers[1].at = nullptr; return; }
-  music.gain = gain;
   for (AWLayer &l : music.layers) {
     if (!l.at) continue;
     if (l.left) {
@@ -128,7 +122,7 @@ static void mixMs(uint8_t *out) {   // the next ms: 16 values
   if (!(music.effectTick++ & 3)) stepSound();
   for (int i = 0; i < 16; i++) out[i] = 0;
   const int all = Levels - quiet[0], loud = all * (Levels - quiet[1]);   // of 25. At 0 the music runs on silently
-  const uint32_t effect = all * (Levels - quiet[music.sound > SoundCursor + 1 ? 2 : 3]) * music.gain;   // of 400
+  const uint32_t effect = all * (Levels - quiet[music.sound > SoundCursor + 1 ? 2 : 3]) * 16;   // of 400
   for (int i = 0; i < 4; i++) {
     AWVoice &v = music.voices[i];
     const AWInstrument &s = instruments[v.instrument];

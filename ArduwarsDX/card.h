@@ -47,8 +47,8 @@ constexpr uint32_t NoteTops = 1512;
 constexpr uint32_t NoteAt = 1640;
 constexpr uint32_t TitleKeep = 4;
 constexpr uint32_t TitleData = 117669;
-constexpr uint32_t PromptStamp = 175991;
-constexpr uint32_t BarFilm = 176503;
+constexpr uint32_t PromptStamp = 175111;
+constexpr uint32_t BarFilm = 175623;
 constexpr uint32_t EntryStrip = 117675;
 constexpr uint32_t DialStrip = 117771;
 constexpr uint32_t MiraStrip = 119051;
@@ -197,15 +197,13 @@ constexpr uint32_t CharScreen = 122643;
 constexpr uint32_t CharLines = 123155;
 constexpr uint32_t VsFilm = 124691;
 constexpr uint32_t LeadFilm = 135443;
-constexpr uint32_t ReadyFilm = 168275;
-constexpr uint32_t ReadyName = 174611;
-constexpr uint32_t ChargeBar = 174627;
-constexpr uint32_t SkillLabel = 174683;
-constexpr uint32_t ExplainFace = 175071;
-constexpr uint32_t SignalLabel = 175215;
+constexpr uint32_t ChargeBar = 173747;
+constexpr uint32_t SkillLabel = 173803;
+constexpr uint32_t ExplainFace = 174191;
+constexpr uint32_t SignalLabel = 174335;
 constexpr uint32_t LeadStrip = 242174;
 const uint16_t charTints[8][2] = { { 43402, 64597 }, { 17058, 48584 }, { 47778, 64840 }, { 24979, 48221 }, { 4501, 13119 }, { 34948, 59782 }, { 25390, 40149 }, { 17201, 44669 } };   // each character's dark and light color
-constexpr uint32_t MusicBlock = 356849;
+constexpr uint32_t MusicBlock = 355969;
 struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them
 // Of the 32 tops only the box is needed.
 struct AWBox { int8_t x0, y0, x1, y1; };

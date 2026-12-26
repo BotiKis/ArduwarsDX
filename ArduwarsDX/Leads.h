@@ -16,18 +16,18 @@ static void armyColors(bool light, int band) {
   }
   gfx_setPalette(gfx_pal, 16);
 }
-// The colors 8 (picker), 9 (the dark battle), 10 (VS screen) or 11 (the dark battle with Pip, who has a color more) of ColorsChar with those of characters who and other (0 to 7).
+// The colors 8 (picker) or 10 (VS screen) of ColorsChar with those of characters who and other (0 to 7). 9 and 11 are not used any more.
 static __attribute__((noinline)) void leadColors(int set, int who, int other) {
   newColors(ColorsChar + set);
   gfx_pal[11] = charTints[who][1];
   if (set == 10) gfx_pal[3] = charTints[other][1];
   gfx_setPalette(gfx_pal, 16);
 }
-// The band of a turn, with a character. say: 0 PLAYER 1, 1 YOUR TURN, 2 PLAYER 2, 3 ENEMY TURN, 4 the skill's name, 5 that it is over.
+// The band of a turn, with a character. say: 0 PLAYER 1, 1 YOUR TURN, 2 PLAYER 2, 3 ENEMY TURN, 4 the skill's name, 5 that it is over, 6 ULTIMATE READY!
 static __attribute__((noinline)) void leadBand(int who, int say) {
   newColors(ColorsChar + who - 1);
   armyColors(false, who);
-  band({ 1, 30, WIDTH - 2, 66, 0, 0 }, LeadFilm + ((who - 1) * 6 + say) * 76 * 9, 12, 2, -1);
+  band({ 1, 30, WIDTH - 2, 66, 0, 0 }, LeadFilm + ((who - 1) * 7 + say) * 76 * 9, 12, 2, -1);
 }
 // The side whose turn it is uses its skill: PATCH UP heals at once, the others work through skillOn.
 static __attribute__((noinline)) void useSkill() {
