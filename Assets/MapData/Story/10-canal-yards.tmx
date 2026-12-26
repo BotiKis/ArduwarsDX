@@ -34,7 +34,7 @@
  </layer>
  <objectgroup id="2" name="Buildings">
   <object id="1" gid="44" type="" x="216" y="216" width="48" height="64"/>
-  <object id="2" gid="44" type="" x="72" y="288" width="48" height="64"/>
+  <object id="2" gid="44" type="player1" x="72" y="288" width="48" height="64"/>
   <object id="3" gid="456" type="player1" x="48" y="360" width="48" height="64"/>
   <object id="4" gid="42" type="" x="168" y="96" width="48" height="64"/>
   <object id="5" gid="42" type="player1" x="24" y="312" width="48" height="64"/>
@@ -806,7 +806,11 @@
  </objectgroup>
  <objectgroup id="3" name="units">
   <object id="769" gid="60" type="player1" x="66" y="330" width="24" height="24"/>
-  <object id="770" gid="60" type="player2" x="282" y="18" width="24" height="24"/>
+  <object id="770" gid="60" type="player2" x="282" y="18" width="24" height="24">
+   <properties>
+    <property name="hold" type="int" value="6"/>
+   </properties>
+  </object>
   <object id="771" gid="60" type="player1" x="18" y="306" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="0"/>
@@ -854,11 +858,13 @@
   </object>
   <object id="779" gid="60" type="player2" x="330" y="66" width="24" height="24">
    <properties>
+    <property name="hold" type="int" value="6"/>
     <property name="facing" type="int" value="1"/>
    </properties>
   </object>
   <object id="780" gid="60" type="player2" x="186" y="42" width="24" height="24">
    <properties>
+    <property name="hold" type="int" value="6"/>
     <property name="facing" type="int" value="1"/>
    </properties>
   </object>
