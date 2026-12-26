@@ -48,11 +48,9 @@ static __attribute__((noinline)) uint8_t enemyHQ(uint8_t side) {
 
 // The building on tile (c, r): its index, 255 for none. bldKind gets its kind.
 static uint8_t buildingAt(uint8_t c, uint8_t r) {
-  for (int i = 0; i < buildingCount; i++) {
-    const AWBld &b = mapBlds[i];
-    if (b.c == c && b.r == r) { bldKind = b.kind & 15; return i; }
-  }
-  return 255;
+  int i = bldAt(c, r);
+  if (i != 255) bldKind = mapBlds[i].kind & 15;
+  return i;
 }
 
 // ---- Combat, numbers from the old game ----

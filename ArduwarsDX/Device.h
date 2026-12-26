@@ -57,7 +57,7 @@ constexpr uint8_t MaxSlots = 17;
 constexpr uint16_t PoolSize = 4440;     // the map in play in front (at most 1206 bytes), cache slots in the rest
 alignas(4) AW_LAST uint8_t pool[PoolSize];
 uint16_t slotTag[MaxSlots], slotUsed[MaxSlots], slotClock;
-bool crowded;   // a part of the view is drawn that may need more pictures than there are slots: a new one takes the slot used last (it is drawn already), not the one used the longest time ago (the next one needed)
+uint8_t crowded;   // 2: the part's first picture is still to come, the slot used last holds what the part before drew last, so that one takes the oldest slot. 1: a part of the view is drawn that may need more pictures than there are slots: a new one takes the slot used last (it is drawn already), not the one used the longest time ago (the next one needed)
 uint8_t *slots = pool;
 uint8_t slotCount;
 #ifndef CHSIM   // the simulator does not read tools/game.py, and has RAM enough
@@ -125,7 +125,7 @@ static __attribute__((noinline)) const uint8_t *cached(int tag) {
     s = 0;
     for (int i = 0; i < slotCount; i++) {
       if (slotTag[i] == NoTag) { s = i; break; }
-      if (crowded ? uint16_t(slotClock - slotUsed[i]) < uint16_t(slotClock - slotUsed[s]) : uint16_t(slotClock - slotUsed[i]) > uint16_t(slotClock - slotUsed[s])) s = i;
+      if (crowded == 1 ? uint16_t(slotClock - slotUsed[i]) < uint16_t(slotClock - slotUsed[s]) : uint16_t(slotClock - slotUsed[i]) > uint16_t(slotClock - slotUsed[s])) s = i;
     }
     const uint8_t *from = tag & DataTag ? cardBlock((tag & 0x7FFF) >> 2) + (tag & 3) * WindowSize
                                         : cardBlock(PieceBlock + (tag < MapPieces ? 0 : mapPieces) + (tag >> 1)) + (tag & 1) * 256;
@@ -134,6 +134,7 @@ static __attribute__((noinline)) const uint8_t *cached(int tag) {
   }
   slotUsed[s] = ++slotClock;
   last = s;
+  if (crowded) crowded = 1;
   return slots + s * SlotSize;
 }
 

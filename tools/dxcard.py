@@ -285,6 +285,7 @@ def main(names):
     pics, records = {k: colored[k] for k in mapconv.SceneryNames}, []
     bridges = [colored[i] for i in (mapconv.TerrainTiles + mapconv.SheetBridge, mapconv.TerrainTiles + mapconv.SheetBridge + 1, *mapconv.LandBridge, *mapconv.BridgeJoints)]
     strip, routeData = bytearray(), bytearray()
+    off = [0, 0]   # how far a building's picture sits off its tile at most, on all maps
     def draw(f):   # the slow part of a map: its pictures
         path = os.path.join(MAPS, f)
         w, h, tiles, blds, decks = mapconv.loadMap(path, gray, buildings)
@@ -316,9 +317,13 @@ def main(names):
         end = 142 + 2 * mapconv.MaxUnits * 4   # mapconv packs a unit in 4 bytes, and its tall tiles (the first 128) are not needed: the grid says it
         start = bytes(start[128:142]) + b''.join(unit(start[i:i + 4]) for i in range(142, end, 4)) + bytes(start[end:])
         late = bytes(late[:1]) + b''.join(bytes(late[i:i + 2]) + unit(late[i + 2:i + 6]) for i in range(1, len(late), 6))
-        ram = bytes(grid)
+        ram = bytearray(grid)
+        for b in blds: ram[b[1] * w + b[0]] |= 0xF0   # a building's tile is tall tile number 15: its top is the building's own (drawFront in MapView.h)
+        ram = bytes(ram)
         for c, r, k, o, px, py, m in blds:   # AWBld (MapView.h)
-            ram += bytes([c, r, k + 16 * mapconv.picture(k, o, m)]) + struct.pack('2b', px - (c - r) * 24 - (h - 1) * 24, py - (c + r) * 12)
+            dx, dy = px - (c - r) * 24 - (h - 1) * 24, py - (c + r) * 12
+            off[:] = max(off[0], abs(dx)), max(off[1], abs(dy))
+            ram += bytes([c, r, k + 16 * mapconv.picture(k, o, m)]) + struct.pack('2b', dx, dy)
         ram += late
         sb = len(strip) // 512
         starts = [sb + sum(map(len, parts[:i])) // 512 for i in range(5)]
@@ -445,6 +450,8 @@ def main(names):
     pic = lambda rows: ', '.join(f'{{ {a}, {n}, {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in rows)
     head.append('// Of the 32 tops only the box is needed.\nstruct AWBox { int8_t x0, y0, x1, y1; };')
     head.append('const AWBox topBoxes[] = { ' + ', '.join(f'{{ {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in table[:32]) + ' };')
+    tops = [box(lines[a:a + n]) for a, n in table[:16]]   # edgeTops (MapView.h) looks only at the tiles whose top can reach a rectangle
+    head.append(f'constexpr int8_t TopsX0 = {min(b[0] for b in tops) - off[0]}, TopsY0 = {min(b[1] for b in tops) - off[1]}, TopsX1 = {max(b[2] for b in tops) + off[0]}, TopsY1 = {max(b[3] for b in tops) + off[1]};   // the box around every top, a building as far off its tile as any is')
     head.append(f'const AWPicture morePictures[] = {{ {pic(table[32:])} }};\n#define pictures (morePictures - 32)')
     out = bytes(data) + b''.join(p.ljust(256, b'\0') for p in lines).ljust(pieceBlocks * 512, b'\0') + bytes(strip) + notes.ljust(-(-len(notes) // 512) * 512, b'\0')
     os.makedirs(os.path.join(GAME, 'sdcard'), exist_ok=True)

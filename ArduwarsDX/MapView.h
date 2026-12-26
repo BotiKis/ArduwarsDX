@@ -5,8 +5,8 @@
 // Its ground diamond: top corner at (24, 16), center (24, 28), bottom corner (24, 40) in the picture.
 // The terrain and the buildings of a map are one picture on the SD card (tools/dxcard.py). The screen buffer keeps the
 // part on screen (Device.h). A pan moves the whole buffer and reads only the new edge from the card.
-// On it lies the draw list: cursor, units, owner marks, and the tops of trees, mountains and buildings that stand in
-// front of a unit or the cursor. Only what changed is drawn again: drawMap collects rectangles and draws each one from
+// On it lies the draw list: cursor, units and owner marks. The top of a tree, mountain or building that stands in front of a
+// unit or the cursor is drawn again right after it (drawFronts). Only what changed is drawn again: drawMap collects rectangles and draws each one from
 // the map picture up (redraw).
 
 // What the screen shows (enter in Turn.h).
@@ -68,21 +68,21 @@ static __attribute__((noinline)) void drawArrow();
 
 // Bar: capture points left of a building, frame = points.
 // Mark frames: 0-1 owner flags, 3 the crate on a loaded carrier (2 is kept for the story's escort star).
-enum class AWPic : uint8_t { Top, Cursor, Mark, Bar, Unit };
+enum class AWPic : uint8_t { Cursor, Mark, Bar, Unit };
 constexpr uint8_t PicFortified = 8;      // added to a unit's pic: sandbags at its feet. Bits 4-7: its health
 constexpr uint8_t LookDone = 0x80;       // added to a unit's frame: it has moved
 struct AWDrawItem {
-  uint8_t key;            // draw order: diagonal c+r times 4, then top 0, mark 1, cursor 2, unit 3
+  uint8_t key;            // draw order: diagonal c+r times 4, then mark 1, cursor 2, unit 3
   AWPic pic;
   uint8_t frame;          // units: the kind + 32 * facing (+ LookDone)
-  uint8_t unit;           // units: the unit, player 2 from MaxUnits on. Tops: the tile's column (the row: key / 4 - column)
+  uint8_t unit;           // units: the unit, player 2 from MaxUnits on. Marks: the unit they belong to + 1, 0 a building's
   int16_t x, y;           // on the map picture
 };
-// The draw list: first the units' part (units, owner marks, tops in front of units), made for the screen
-// plus ListMargin around it, then the cursor's part (cursor and the tops in front of it), made per picture.
+// The draw list: first the units' part (units, owner marks), made for the screen
+// plus ListMargin around it, then the cursor's part (cursor, walking unit), made per picture.
 constexpr int ListMargin = 32;
-constexpr uint8_t MaxListItems = 88;
-constexpr uint8_t MaxDrawItems = MaxListItems + 8;
+constexpr uint8_t MaxListItems = 64;
+constexpr uint8_t MaxDrawItems = MaxListItems + 4;
 AWDrawItem drawItems[MaxDrawItems];
 uint8_t drawOrder[MaxDrawItems];   // item numbers sorted by key
 uint8_t drawCount, listCount, drawLimit;
@@ -91,7 +91,7 @@ constexpr int ListW = WIDTH + 2 * ListMargin, ListH = HEIGHT + 2 * ListMargin;  
 
 uint8_t idleStep[2 * MaxUnits];    // the idle step each unit shows. They catch up a few per picture (idle)
 constexpr uint8_t Missed = 8;      // added to a unit's step: it is not drawn yet (drawUnit)
-AWRect cursorRect;                 // where the cursor's part of the list shows, on the map picture. Its tops stay inside
+AWRect cursorRect;                 // where the cursor's part of the list shows, on the map picture
 AWRect dirty, dirtyNext;           // to draw again, on the map picture. dirtyNext: only drawn over, nothing there uncovers the map (the cursor's new place, its blink)
 AWRect later;                      // to draw again when there is time, from the top: new fog, units that changed, what a box covered
 AWRect arrowBox;                   // the arrow's place, while there is one
@@ -223,7 +223,7 @@ static __attribute__((noinline)) bool inList(int x, int y) {
 
 static void addDrawItem(int key, AWPic pic, int frame, int x, int y, int unit = 0) {
   if (!inList(x, y)) return;
-  // ponytail: a full list drops the rest. 88 items fit both full armies with their marks.
+  // ponytail: a full list drops the rest. 64 items: the units and marks of the screen and the margin around it.
   if (drawCount == drawLimit) return;
   drawItems[drawCount] = { uint8_t(key), pic, uint8_t(frame), uint8_t(unit), int16_t(x), int16_t(y) };
   uint8_t i = drawCount;
@@ -235,38 +235,10 @@ static __attribute__((noinline)) void addUnitItem(const AWUnit &u, int key, int 
   addDrawItem(key, AWPic(uint8_t(AWPic::Unit) + (u.fortified && moved >= 0 ? PicFortified : 0) + (u.health << 4)), u.type | u.facing << 5 | (moved > 0 ? LookDone : 0), x, y, &u - match.units[0]);
 }
 
-static void addTop(int key, AWPic pic, int frame, int x, int y, uint8_t c) {
-  for (int i = 0; i < drawCount; i++) {
-    AWDrawItem &d = drawItems[i];
-    if (d.pic == pic && d.key == key && d.x == x && d.frame == frame) return;   // already there
-  }
-  addDrawItem(key, pic, frame, x, y, c);
-}
-
-// The top of tall tile (c, r) into the draw list.
-static __attribute__((noinline)) void addTileTop(uint8_t c, uint8_t r) {
-  addTop((c + r) * 4, AWPic::Top, (gridAt(c, r) >> 4) - 1, tileX(c, r), tileY(c, r), c);
-}
-
-// A unit or the cursor stands right behind tile (c, r): draw the tile's tree or mountain top again.
-// Not in fog: a fogged top is never drawn again (no dark tops since 2026-11-28, 416 bytes), so what stands
-// behind it shows over it.
-static void addFront(uint8_t c, uint8_t r) {
-  if (c >= mapW || r >= mapH || !(gridAt(c, r) >> 4) || isFog(c, r)) return;
-  addTileTop(c, r);
-}
-
-static __attribute__((noinline)) void addFront3(uint8_t c, uint8_t r) { for (int k = 1; k < 4; k++) addFront(c + (k & 1), r + (k >> 1)); }
-
-// A unit stands right behind tile (c, r): on (c-1, r), (c, r-1) or (c-1, r-1).
-static bool standsBehind(uint8_t c, uint8_t r) {
-  for (int side = 0; side < 2; side++)
-    for (int i = match.unitCount[side]; i--;) {
-      AWUnit &u = unitOf(side, i);
-      unsigned dc = c - u.c, dr = r - u.r;
-      if (dc < 2 && dr < 2 && (dc | dr)) return true;
-    }
-  return false;
+// The building on tile (c, r): its index, 255 for none.
+static __attribute__((noinline)) int bldAt(int c, int r) {
+  for (int i = 0; i < buildingCount; i++) if (mapBlds[i].c == c && mapBlds[i].r == r) return i;
+  return 255;
 }
 
 // The units' part of the draw list, when the camera left the area of the last one.
@@ -295,15 +267,14 @@ static void prepareList() {
       addUnitItem(u, key, x, y, u.moved);
       if (drawCount == before) continue;
       if (capacity(u.kind()))   // a box per unit inside
-        for (int k = 0, at = 0; (k = cargoAt(side, c, r, k)) != 255; k++, at += 9) addDrawItem(key, AWPic::Mark, 3, x + at, y + 18);
-      if (!(side | i) && match.goal[0] == GoalEscort) addDrawItem(key, AWPic::Mark, 2, x + 7, y - 11);   // a story mission: the escort's star over its head
-      addFront3(c, r);
+        for (int k = 0, at = 0; (k = cargoAt(side, c, r, k)) != 255; k++, at += 9) addDrawItem(key, AWPic::Mark, 3, x + at, y + 18, &u - match.units[0] + 1);
+      if (!(side | i) && match.goal[0] == GoalEscort) addDrawItem(key, AWPic::Mark, 2, x + 7, y - 11, 1);   // a story mission: the escort's star over its head
     }
   // Only the buildings on the diagonals near the area. A building picture may sit up to a tile off its tile.
   int sEnd = (winY1 + 24) / 12;
   for (int i = 0; i < buildingCount; i++) {
     const AWBld &m = mapBlds[i];
-    const int c = m.c, r = m.r, kind = m.kind & 15, top = m.kind >> 4;   // its picture: the kinds, player 2's HQ, the mirrored shipyard (tools/mapconv.py)
+    const int c = m.c, r = m.r, kind = m.kind & 15;
     if (c + r > sEnd) break;
     const int x = tileX(c, r) + m.dx, y = tileY(c, r) + m.dy;
     if (!inList(x, y)) continue;
@@ -311,33 +282,11 @@ static void prepareList() {
     bool fog = isFog(c, r);
     if (b.owner && !fog) addDrawItem((c + r) * 4 + 1, AWPic::Mark, b.owner - 1, x + 33, y + 7);   // at the building's top right
     if (b.capture < fullCapture(kind) && !fog) addDrawItem((c + r) * 4 + 1, AWPic::Bar, b.capture, tileX(c, r), tileY(c, r));
-    if (!fog && (standsBehind(c, r) || behindIs(c, r, true)))
-      addDrawItem((c + r) * 4, AWPic::Top, top, x, y, c);
   }
-  // Fog edge: a seen tree or mountain stays bright over the fog behind it.
-  for (int s = max(sLo, 0); s <= min(sHi, int8_t(mapW + mapH - 2)); s++)
-    for (int d = dLo + ((dLo ^ s) & 1); d <= dHi; d += 2) {
-      int c = (s + d) >> 1, r = (s - d) >> 1;
-      if (uint8_t(c) >= mapW || uint8_t(r) >= mapH || !(gridAt(c, r) >> 4)) continue;
-      if (isFog(c, r) || !behindIs(c, r, true)) continue;
-      addTileTop(c, r);
-    }
   listCount = drawCount;
 }
 
-// The tops of trees, mountains and buildings in front of tile (c, r).
-static void addFronts(uint8_t c, uint8_t r) {
-  addFront3(c, r);
-  for (int i = 0; i < buildingCount; i++) {
-    const AWBld &b = mapBlds[i];
-    unsigned dc = b.c - c, dr = b.r - r;   // (1, 0), (0, 1) or (1, 1), or (0, 0): its own tile
-    int own = !(dc | dr);   // on its own tile: its cover (frame + 16), after the cursor, hides the cursor's back half
-    if (dc < 2 && dr < 2 && !isFog(b.c, b.r))
-      addTop((b.c + b.r) * 4 + 2 * own, AWPic::Top, b.kind >> 4 | own << 4, tileX(b.c, b.r) + b.dx, tileY(b.c, b.r) + b.dy, b.c);
-  }
-}
-
-// The cursor and what stands in front of it.
+// The cursor.
 static void addCursor() {
   uint8_t c = cursorC, r = cursorR;
   int x = tileX(c, r);
@@ -346,9 +295,8 @@ static void addCursor() {
   for (int i = 0; i < listCount; i++) {
     AWDrawItem &d = drawItems[i];
     if (d.pic >= AWPic::Unit && d.key == (c + r) * 4 + 3 && d.x == x + 12 && !isPlane(d.frame & 31))
-      addDrawItem(d.key, AWPic::Mark, 4, d.x + 8, d.y - 8);
+      addDrawItem(d.key, AWPic::Mark, 4, d.x + 8, d.y - 8, d.unit + 1);
   }
-  addFronts(c, r);
 }
 
 // The cursor's part of the draw list (cursor or walking unit), each picture the cursor changed tile,
@@ -366,8 +314,6 @@ static void prepareCursor() {
   if (walking && !(selSide != viewer && isFog(walkC, walkR))) {   // an enemy walk in the fog stays hidden
     AWUnit &u = selected();
     addUnitItem(u, (walkC + walkR) * 4 + 3, walkX, walkY, -1);   // it walks without its sandbags
-    addFronts(walkC, walkR);
-    addFronts(u.c, u.r);
   }
   if (cursorOn && cursorShown) addCursor();
   cursorRect.x1 = cursorRect.x0;
@@ -470,11 +416,10 @@ static __attribute__((noinline)) void glints(bool on) {
 // ---- Drawing the view ----
 
 
-// The place of an item on the map picture joins the dirty rectangle, and the cursor's rectangle (its tops do not count:
-// they show only inside it).
+// The place of an item on the map picture joins the dirty rectangle, and the cursor's rectangle.
 static void itemRect(const AWDrawItem &d, AWRect &to) {
   int w = 16, h = 16, x = d.x, y = d.y;
-  if (d.pic == AWPic::Top || d.pic == AWPic::Bar) return;
+  if (d.pic == AWPic::Bar) return;
   if (d.pic == AWPic::Cursor) { w = 48; h = 24; }
   if (d.pic >= AWPic::Unit) { x--; w = 26; h = 25; int rise = unitRise(d.frame & 31); y -= rise; h += rise; }
   grow(cursorRect, x, y, x + w, y + h);
@@ -486,43 +431,47 @@ static __attribute__((noinline)) int unitPiece(const AWDrawItem &d) {
   return (((d.unit >= MaxUnits) * KindCount + (d.frame & 31)) * 2 + (d.frame >> 6 & 1)) * 8 + (d.frame & LookDone ? 0 : idleStep[d.unit] & 7);
 }
 bool limited;   // the edge is drawn now
+enum : uint8_t { FromMap, FromGround, FromThings };
 uint8_t rangePhase;   // of the marching outline. It stands still while the camera moves: no time to draw it again
 static bool noRead(int piece, int limit) { return (listMade || pictureReads >= limit) && findSlot(piece) < 0; }
 
-enum : uint8_t { FromMap, FromGround, FromThings };
-// The first piece of a top or a cover, piece MapPieces on, 12 per tile: every tile has its own, cut out of the map picture (tools/dxcard.py).
-static int topPiece(const AWDrawItem &d) { return MapPieces + (((d.key >> 2) - d.unit) * mapW + d.unit) * 12 + (d.frame & 16 ? 4 : 0); }
-// The place of a top on the map picture, as far as it shows in rectangle r.
-static __attribute__((noinline)) AWRect topRect(const AWDrawItem &d, const AWRect &r) {
-  const AWBox &p = topBoxes[d.frame];
-  return { (max(d.x + p.x0, r.x0)), (max(d.y + p.y0, r.y0)), (min(d.x + p.x1, r.x1)), (min(d.y + p.y1, r.y1)), 0 };
-}
-// A top only gives back what something covered: it is worth its card reads only over a unit, a mark, the cursor, the arrow,
-// or shaded tiles. at: its place in the draw order. t: its place on the map picture.
-static bool topNeeded(int at, const AWRect &t, uint8_t from) {
-  if (t.x0 >= t.x1 || t.y0 >= t.y1) return false;
-  if (arrowOn && meets(arrowBox, t.x0, t.y0, t.x1, t.y1)) return true;
-  const AWDrawItem &d = drawItems[drawOrder[at]];
-  uint8_t c = d.unit, r = (d.key >> 2) - c;
-  if (from != FromThings && behindIs(c, r, true)) return true;
-  if (rangeOn && (inTiles(c, r, false) || behindIs(c, r, false))) return true;
-  while (at--) {
-    const AWDrawItem &e = drawItems[drawOrder[at]];
-    if (e.pic == AWPic::Top || e.pic == AWPic::Bar) continue;
-    bool unit = e.pic >= AWPic::Unit, cursor = e.pic == AWPic::Cursor;
-    if (meets(t, e.x - unit, e.y - (unit ? unitRise(e.frame & 31) : 0), e.x + (cursor ? 48 : 24 + unit), e.y + 24 + unit)) return true;
-  }
-  return false;
-}
-static void drawTop(uint8_t at, int x, int y, uint8_t from) {
-  const AWDrawItem &d = drawItems[drawOrder[at]];
-  AWRect t = topRect(d, { clipX0 + camX, clipY0 + camY, clipX1 + camX, clipY1 + camY, 0 });
-  if (loading && drawOrder[at] >= listCount && t.x0 < t.x1 && t.y0 < t.y1) t = topRect(d, cursorRect);   // the dry run: a top over the cursor counts whole
-  if (!topNeeded(at, t, from)) return;
-  for (int n = topPiece(d), more = 1; more; n++) {
-    if (limited && noRead(n, ReadLimit)) { grow(later, t.x0, t.y0, t.x1, t.y1); return; }   // no time now
+// The top of tall tile (c, r) again, inside the clip rectangle: over what was just drawn there. The callers leave out a tile in fog: a fogged
+// top is never drawn again (no dark tops since 2026-11-28), so what stands behind it shows over it. cover 16: a building's cover instead (it hides the cursor's
+// back half). edge: only with fog behind it. A building's tile has top number 15 in the grid (tools/dxcard.py), its picture is the building's.
+// Every tile has its own pieces, piece MapPieces on, 12 per tile, cut out of the map picture (tools/dxcard.py).
+static void drawFront(uint8_t c, uint8_t r, int cover, bool edge) {
+  int top = (gridAt(c, r) >> 4) - 1, x = tileX(c, r) - camX, y = tileY(c, r) - camY;
+  if (top == 14) { const AWBld &b = mapBlds[bldAt(c, r)]; top = b.kind >> 4 | cover; x += b.dx; y += b.dy; }
+  else if (cover) return;
+  const AWBox &p = topBoxes[top];
+  const int x0 = max(clipX0, x + p.x0), y0 = max(clipY0, y + p.y0), x1 = min(clipX1, x + p.x1), y1 = min(clipY1, y + p.y1);
+  if (x0 >= x1 || y0 >= y1 || (edge && !behindIs(c, r, true))) return;
+  for (int n = MapPieces + (r * mapW + c) * 12 + (cover >> 2), more = 1; more; n++) {
+    if (limited && noRead(n, ReadLimit)) { grow(later, x0 + camX, y0 + camY, x1 + camX, y1 + camY); return; }   // no time now
     more = drawPiece(n, x, y, 0);
   }
+}
+// The tops in front of tile (c, r), inside the screen box of what stands on it. cover 16: with the tile's own building's cover (the cursor).
+static void drawFronts(uint8_t c, uint8_t r, int x0, int y0, int x1, int y1, int cover) {
+  const AWRect all = { clipX0, clipY0, clipX1, clipY1, 0 };
+  clipX0 = max(all.x0, x0); clipY0 = max(all.y0, y0); clipX1 = min(all.x1, x1); clipY1 = min(all.y1, y1);
+  for (int k = cover ? 0 : 1; k < 4; k++) {
+    const int fc = c + (k & 1), fr = r + (k >> 1);
+    if (!isFog(fc, fr) && gridAt(fc, fr) >= 16) drawFront(fc, fr, k ? 0 : cover, false);
+  }
+  clipX0 = all.x0; clipY0 = all.y0; clipX1 = all.x1; clipY1 = all.y1;
+}
+// Fog edge: a seen tree, mountain or building stays bright over the fog behind it. After the fog was drawn in the clip rectangle.
+static void edgeTops() {
+  // The tiles whose top can reach the rectangle: diagonal s = c + r up to sHi, screen column d = c - r from dLo to dHi (the box around every
+  // top: card.h). x: 64 tiles added, so the division rounds down left of the map too.
+  const int x0 = clipX0 + camX - originX + 64 * 24, y0 = clipY0 + camY;
+  const int sHi = (y0 + clipY1 - clipY0 - TopsY0 - 1) / 12, dLo = (x0 - TopsX1) / 24 - 63, dHi = (x0 + clipX1 - clipX0 - TopsX0 - 1) / 24 - 64;
+  for (int s = (y0 - TopsY1) / 12; s <= sHi; s++)
+    for (int d = dLo + ((dLo ^ s) & 1); d <= dHi; d += 2) {
+      const unsigned c = (s + d) >> 1, r = s - c;   // most tiles are flat: that test first
+      if (c < mapW && r < mapH && pool[r * mapW + c] >= 16 && !isFog(c, r)) drawFront(c, r, 0, true);
+    }
 }
 
 uint8_t flash;   // this unit + 1 is all white (mapHit)
@@ -551,7 +500,7 @@ static void redraw(int x0, int y0, int x1, int y1, uint8_t from = FromMap) {
       drawTiles(rangePhase, false, false);   // the outline
     }
   }
-  const AWRect all = { clipX0, clipY0, clipX1, clipY1 };
+  if (from != FromThings || rangeOn) edgeTops();   // the outline went over them too
   uint8_t only = 0;   // the second round, on the dark map: this unit alone
 again:
   for (int i = 0; i < drawCount; i++) {
@@ -561,20 +510,28 @@ again:
     int x = d.x - camX, y = d.y - camY;
     if (!loading && !(d.pic == AWPic::Cursor && arrowOn) && !inClip(x - 1, y - 20, x + 48, y + 48)) continue;   // the arrow reaches far from the cursor
     if (d.pic >= AWPic::Unit) {
-      if (inClip(x - 1, y - (loading ? PlaneLift : unitRise(d.frame & 31)), x + 25, y + 25)) drawUnit(d, x, y);
+      const int top = y - unitRise(d.frame & 31);
+      if (!inClip(x - 1, loading ? y - PlaneLift : top, x + 25, y + 25)) continue;
+      drawUnit(d, x, y);
+      if (only) continue;
+      const AWUnit &u = match.units[0][d.unit];
+      const bool walks = n >= listCount;   // a walking unit: in the depth of the tile it walks into
+      drawFronts(walks ? walkC : u.c, walks ? walkR : u.r, x - 1, top, x + 25, y + 25, 0);
       continue;
     }
     switch (d.pic) {
-      case AWPic::Top:   // over the cursor only where the cursor is: on fog a top is brighter than the ground around it
-        if (n >= listCount && !loading) setClip(max(all.x0, cursorRect.x0 - camX), max(all.y0, cursorRect.y0 - camY), min(all.x1, cursorRect.x1 - camX), min(all.y1, cursorRect.y1 - camY));
-        if (clipX0 < clipX1 && clipY0 < clipY1) drawTop(i, x, y, from);
-        setClip(all.x0, all.y0, all.x1, all.y1);
-        break;
       case AWPic::Cursor:
         drawPicture(PicCursor, x, y, cursorBlink ? DrawSwap : 0);
-        if (arrowOn && !loading) drawArrow();   // under the units, over the cursor
+        if (arrowOn) {
+          if (!loading) drawArrow();   // under the units, over the cursor
+          edgeTops();   // and under the bright tops at the fog's edge
+        }
+        drawFronts(cursorC, cursorR, x, y, x + 48, y + 24, 16);   // over the cursor only where the cursor is: on fog a top is brighter than the ground around it
         break;
-      case AWPic::Mark: drawPicture(PicMarks + d.frame, x, y); break;
+      case AWPic::Mark:
+        drawPicture(PicMarks + d.frame, x, y);
+        if (d.unit) { const AWUnit &u = match.units[0][d.unit - 1]; drawFronts(u.c, u.r, x, y, x + 16, y + 16, 0); }   // a unit's crate, star or arrow
+        break;
       default: break;
     }
   }
@@ -602,7 +559,7 @@ again:
 }
 static void redrawRect(const AWRect &r, uint8_t from = FromMap) { if (r.x0 < r.x1) redraw(r.x0 - camX, r.y0 - camY, r.x1 - camX, r.y1 - camY, from); }
 
-static void redrawPart(const AWRect &r, uint8_t from = FromMap) { crowded = true; redrawRect(r, from); crowded = false; }   // after ready
+static void redrawPart(const AWRect &r, uint8_t from = FromMap) { crowded = 2; redrawRect(r, from); crowded = 0; }   // after ready
 
 // All pictures in a rectangle on the map picture are in RAM. Reads the missing ones as far as the limit allows: a dry run of its redraw.
 static bool ready(const AWRect &r, uint8_t from = FromMap) {
