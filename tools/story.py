@@ -33,7 +33,7 @@ Faces = ['NORMAL', 'EXCITED', 'ATTACK', 'SAD']
 PerRow = 4   # faces per person. The FX game has 3, there SAD is NORMAL
 Goals = ['HQ', 'DAYS', 'TAKE', 'ESCORT', 'DESTROY']   # as Match.h
 GoalLetters = 21   # the confirm box's goal line (showBox in Turn.h: 5 pixels a letter, 16 of frame, 128 wide)
-LineLetters, BoxLines, RollLines, CardLetters = 24, 3, 36, 14   # RollLines: the end credits roll, 7 pixels a line, its height fits a byte (Story.h). CardLetters: the menu's credits card (Title.h)
+LineLetters, BoxLines, RollLines, CardLetters = 24, 3, 45, 14   # RollLines: the end credits roll, 7 pixels a line, its height fits a byte (Story.h). CardLetters: the menu's credits card (Title.h)
 MaxMissions = 16   # storyWon's bits (Match.h)
 BoxW, Notch = 126, 5          # the scene's box in Story.h, the box's cut corner in Turn.h
 LineWide, RollStep, ScreenWide = 106, 9, 120   # pixels: a line of a box, a line of the roll down, the room the roll and the cards are centered in
@@ -161,7 +161,7 @@ def cardText(credits):
                 if line and len(line) + 1 + len(w) > CardLetters: out.append(line); line = w
                 else: line = f'{line} {w}' if line else w
             out.append(line)
-    if len(out) > 40: raise Fail(f'the credits card holds 40 lines, it would get {len(out)} (Title.h scrolls 255 rows at most)')
+    if len(out) > 60: raise Fail(f'the credits card holds 60 lines, it would get {len(out)} (Title.h scrolls 255 rows at most)')
     return '\n'.join(' ' * ((CardLetters - len(l)) // 2) + l if l else '' for l in out).encode() + b'\0'
 
 def tagOf(who, side): return (ord(boxfont.title(who)[0]) - 65) * 2 + side   # the name tags lie on the card by the name's first letter, left and right (tools/prompts.py)
@@ -173,7 +173,7 @@ def sceneBytes(steps, cast):
             _, lines, where = step
             if len(lines) > RollLines or any(len(l) > LineLetters for l in lines): raise Fail(f'{where}: the roll holds {RollLines} lines of {LineLetters} letters, gaps count')
             for l in filter(None, lines): checkText(l, where)
-            out += bytes([0x23, (len(lines) * RollStep + 1) // 2]) + '\n'.join(boxfont.center(boxfont.title(l).replace('And ', 'and ').replace('With ', 'with '), ScreenWide) if l else '' for l in lines).encode() + b'\0'
+            out += bytes([0x23, (len(lines) * RollStep + 1) // 2]) + '\n'.join(boxfont.center(boxfont.title(l).replace('And ', 'and ').replace('With ', 'with ').replace('By ', 'by '), ScreenWide) if l else '' for l in lines).encode() + b'\0'
             continue
         if step[0] == 'look':
             out += bytes([0x40, step[1] - 1])
@@ -331,7 +331,7 @@ def test():
     assert roll[1][0]['after'][-1][0] == 'roll'
     assert cardText(roll[2]) == (' ' * 6 + 'HI\n' + ' ' * 6 + 'YO\n\n' + ' ' * 5 + 'END').encode() + b'\0'
     assert cardText([('roll', ['FX LIBRARIES AND TOOLS'], '')]) == b' FX LIBRARIES\n  AND TOOLS\0'   # long lines wrap
-    try: sceneBytes(parse('CAST A\nCREDITS\nROLL: ' + '|'.join(['A'] * 37) + '\n')[2], ['A']); assert False   # 37 lines: one too many
+    try: sceneBytes(parse('CAST A\nCREDITS\nROLL: ' + '|'.join(['A'] * 46) + '\n')[2], ['A']); assert False   # 46 lines: one too many
     except Fail: pass
     intro = parse('CAST A\nINTRO\nCARD: HI\nLOOK 1\nNEWS: HI\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL HQ\n')[3]
     assert sceneBytes(intro, ['A']) == bytes([0x22, 0]) + b'\n' + boxfont.center('Hi', ScreenWide).encode() + b'\0' + bytes([0x40, 0, 0x20, 26]) + b'Hi\0\0'

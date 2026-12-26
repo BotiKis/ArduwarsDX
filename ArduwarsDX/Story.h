@@ -177,27 +177,38 @@ static void storyCamera(uint8_t m, bool now) {
     to = cardByte();
   }
 }
-// The end credits: one tall finished picture on the card (rollStrip in tools/dxcard.py), the names and under them the end picture, the menu's
-// (wave) with black rows instead. It rolls a row every 4 pictures, with A held 2 rows every picture. B leaves, the menu's also ends by itself.
-// The screen is black when it starts, as the picture's first 119 rows: only the 9 rows below them are drawn then.
+// The end credits: one tall finished picture on the card (rollStrip in tools/dxcard.py), panels and names, under them the end picture, the menu's
+// (wave) with black rows instead. It rolls a row every 3 pictures, with A held 2 rows every picture. B leaves, the menu's also ends by itself.
+// The end picture moves on in a loop: rows 54 to 101 from EndLoop, a step every 6 pictures, 8 rows (a block) a picture.
+// The screen is black when it starts, as the picture's first 124 rows: only the 9 rows from 119 on are drawn then.
 static void roll() {
   enter(AWScene::Roll);
-  const int end = (RollRows - HEIGHT) * 4;
+  const int end = (RollRows - HEIGHT) * 3;
+#ifdef CHSIM
+  bool looped = false;
+#endif
   for (int t = 0, at = -LetterH;;) {
     sent();
-    const int rows = (t >> 2) - at;
+    const int rows = min(t, end) / 3 - at;
+    auto loop = [&](int n) { rowsAt(StripBlock + EndLoop + n, 54 + n % 6 * 8, 8, 0, 64); };
     if (rows) {
       gfx_scroll(0, HEIGHT, 0, -rows);
       setClip(0, HEIGHT - rows, WIDTH, HEIGHT);
       rowsAt(StripBlock + RollStrip + story.wave * RollBlocks, -(at += rows), RollRows, 0, 64);
       noClip();
-    }
+    } else if (t >= end) loop(t - end);
 #ifdef CHSIM
-    checkScreen(HEIGHT, [&] { rowsAt(StripBlock + RollStrip + story.wave * RollBlocks, -at, RollRows, 0, 64); });
+    checkScreen(HEIGHT, [&] { rowsAt(StripBlock + RollStrip + story.wave * RollBlocks, -at, RollRows, 0, 64); if (!story.wave && t >= end) for (int i = 5; i >= 0; i--) loop((t - end - i + (looped ? EndSteps * 6 : max(0, i - t + end))) % (EndSteps * 6)); });
 #endif
     nextPicture();
     if (story.wave && t >= end) return;
-    t = min(t + (buttonsNow & A_BUTTON ? 8 : 1), end);
+    if (t < end) t = min(t + (buttonsNow & A_BUTTON ? 6 : 1), end);
+    else if (++t == end + EndSteps * 6) {
+      t = end;
+#ifdef CHSIM
+      looped = true;
+#endif
+    }
     if (confirmed()) return;
   }
 }

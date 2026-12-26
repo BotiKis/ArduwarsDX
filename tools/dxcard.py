@@ -343,9 +343,11 @@ def main(names):
     src = features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()).replace('ARDUWARS FX', 'ARDUWARS DX')   # the FX game's script, with this game's name
     end = C('endCard_128x128.png'); assert end.size == (128, 128), 'the end picture is one screen'
     cast, _, credits, _ = story.parse(src)
-    rolls = [rollStrip(story.sceneBytes(credits, cast), e) for e in (indexes(end, 'Roll'), None)]   # the story's, then the menu's
+    rolls = [rollStrip(story.sceneBytes(credits, cast), indexes(C('rollPanels_128x92.png'), 'Roll'), e) for e in (indexes(end, 'Roll'), None)]   # the story's, then the menu's
     const('RollStrip', len(strip) // 512); const('RollBlocks', -(-len(rolls[0]) // 512)); const('RollRows', len(rolls[0]) // 64)
     strip += b''.join(r + bytes(-len(r) % 512) for r in rolls)
+    loop = indexes(C('endLoop_128x48.png'), 'Roll'); assert loop[:48] == indexes(end, 'Roll')[54:102], 'endLoop_128x48.png does not start with the end picture'
+    const('EndLoop', len(strip) // 512); const('EndSteps', len(loop) // 48); strip += screens.screen(Image.frombytes('L', (128, len(loop)), bytes(sum(loop, []))))   # the end picture's rows that move, 6 blocks a step
     const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
     strip += screens.strips(len(strip) // 512, const, color, ART)
     menu, menuData = menupics.load(); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
@@ -464,21 +466,36 @@ def main(names):
     if old: print('THE MENU PICTURES ARE OLD, run spikes/boxes/newcard.py of the workspace, then this again. Changed:', *old)
     print(f'card file: {len(out)} bytes: data {len(data)}, {len(lines)} pieces (biggest {max(map(len, lines))}), strips {len(strip)}')
 
-def rollStrip(scene, end):
-    """The end credits roll as one picture 128 wide, 8 rows a block (Story.h, roll): 119 black rows, the lines in white letters 9 rows apart from
-    column 4 on, then 4 rows below the last line the end picture. scene: the roll's step (story.sceneBytes: 0x23, half the lines' height, the
-    lines), end: the end picture's rows of palette numbers in the colors of 'Roll', None: black rows, for the credits from the menu."""
-    rows = [[0] * 128 for _ in range(123 + scene[1] * 2)] + (end or [[0] * 128] * 128)
-    for n, line in enumerate(scene[2:scene.index(0, 2)].decode().split('\n')):
-        x = 4
-        for c in line:
+def rollStrip(scene, panels, end):
+    """The end credits roll as one picture 128 wide, 8 rows a block (Story.h, roll): 124 black rows, the logo in the place of the first group of
+    lines, then for each group its panel, its first line as a heading in bold gold letters and the others in white, then the end picture.
+    scene: the roll's step (story.sceneBytes), panels: the sheet's rows of palette numbers in the colors of 'Roll' (None: see-through), a cell of
+    92 rows for the logo and for each group, end: the end picture's rows, None: black rows, for the credits from the menu."""
+    Gold = (9, 9, 9, 8, 8, 7, 7, 6, 6)   # a color for each row of a heading
+    rows = [[0] * 128 for _ in range(124)]
+    def write(t, colors):   # a line in the middle, 9 rows high
+        x = 64 - boxfont.width(t) // 2; assert x > 0, f'the roll: the line {t!r} is wider than the screen'
+        line = [[0] * 128 for _ in range(9)]
+        for c in t:
             g = boxfont.Data[ord(c) * 16:ord(c) * 16 + 10]
             for j in range(9):
                 for i in range(8):
-                    if g[1 + j] >> i & 1: rows[119 + n * 9 + j][x + i] = 9   # White (Device.h)
+                    if g[1 + j] >> i & 1: line[j][x + i] = colors[j]
             x += g[0]
-        assert x <= 128, 'the roll: a line is wider than the screen'
-    return screens.screen(Image.frombytes('L', (128, len(rows)), bytes(sum(rows, []))))
+        rows.extend(line)
+    def gap(n): rows.extend([0] * 128 for _ in range(n))
+    groups = scene[2:scene.index(0, 2)].decode().split('\n\n')
+    assert len(panels) == 92 * len(groups), f'the credits have {len(groups)} groups, rollPanels_128x92.png has {len(panels) // 92} cells: one for each'
+    for n, group in enumerate(groups):
+        cell = panels[n * 92:n * 92 + 92]
+        while all(v is None for v in cell[-1]): cell.pop()
+        rows += [[v or 0 for v in r] for r in cell]
+        if not n: gap(18); continue   # the logo says the name of the game
+        first, *names = [l.strip() for l in group.split('\n')]
+        gap(10); write(boxfont.bold(first), Gold); gap(5)
+        for l in names: write(l, [9] * 9); gap(1)
+        gap(14)
+    return screens.screen(Image.frombytes('L', (128, len(rows) + 128), bytes(sum(rows + (end or [[0] * 128] * 128), []))))
 
 def leadSets(P, C, tints):
     """The finished sets of 16 colors that depend on the characters (Leads.h). P: the scenes' sets (the map, then the black screen),
