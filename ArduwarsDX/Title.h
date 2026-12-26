@@ -117,7 +117,7 @@ static void optionLevels(int a, int rows) {
   if (rows == Came) {
     if (row == OptionDelete) {
       match.day = 0;
-      storyWon &= SecretWicket ? WicketFound : 0;   // Wicket stays
+      storyWon &= WicketFound;   // Wicket stays
       saveMatch();
       playSound(SoundDestroyed);
     }
@@ -125,7 +125,7 @@ static void optionLevels(int a, int rows) {
   }
   if (rows == Pressed) {
     const int b = buttonsNow & ~buttonsBefore;
-    if (SecretWicket) konami(b);
+    konami(b);
     if (row == OptionAsking && b & (UP_BUTTON | DOWN_BUTTON) && b & (A_BUTTON | B_BUTTON)) playSound(SoundCursor);   // in the question the cursor's beep starts first, also when B or A ends it at once
     if (unsigned(row) < 4 && !(b & A_BUTTON)) {   // A leaves and changes nothing
       const int to = quiet[row] + !!(b & LEFT_BUTTON) - !!(b & RIGHT_BUTTON);
@@ -159,9 +159,9 @@ static void wicketFound() {
 }
 static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle is still saved
   if (saved) loadMatch(); else match.day = 0;
-  if (SecretWicket) codeStep = 0;
+  codeStep = 0;
   walk(OptionNet + saved * OptionSaved, optionLevels);
-  if (SecretWicket && codeStep == 10) wicketFound();
+  if (codeStep == 10) wicketFound();
   saveMatch();
   return match.day;
 }

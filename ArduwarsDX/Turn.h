@@ -24,7 +24,7 @@ constexpr uint8_t SkipTime = PicturesPerSecond * 5 / 2;
 static uint8_t held;
 static bool skipping;
 static __attribute__((noinline)) bool hurry() { return aiTurn && (skipping || buttonsNow & A_BUTTON); }
-constexpr int LinesOwn = 1 << Mira | 1 << Pip | 1 << Branka | 1 << Vree | 1 << Orm | SecretWicket << Wicket, LinesNext = 1 << Twins | 1 << Sable;   // the ultimates of the own turn, and those through the enemy's
+constexpr int LinesOwn = 1 << Mira | 1 << Pip | 1 << Branka | 1 << Vree | 1 << Orm | 1 << Wicket, LinesNext = 1 << Twins | 1 << Sable;   // the ultimates of the own turn, and those through the enemy's
 static uint8_t patched;   // PATCH UP is over at once: so many pictures its lines still run
 static void nextPicture() {
   musicWork();

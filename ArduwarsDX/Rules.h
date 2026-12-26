@@ -259,7 +259,7 @@ static void floodRange() {
   rangeR = int8_t(u.r) - RangeHalf;
   fillWindow();
   int moves = unitMove[u.kind()] + 1;
-  const bool fast = SecretWicket && skillOn(match.side) == Wicket;   // ZOOMIES: twice as far, 8 tiles at most, the window's limit
+  const bool fast = skillOn(match.side) == Wicket;   // ZOOMIES: twice as far, 8 tiles at most, the window's limit
   if (fast) moves += moves - 1;
   if (way[RangeTiles / 2] == 5) moves++;   // starting on a road gives one more, not to a plane
   if (fast) moves = min(moves, RangeHalf + 1);
