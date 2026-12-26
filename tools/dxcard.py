@@ -14,6 +14,7 @@
 # - the map picture, 4 bits a pixel, five times, so whatever is needed again takes few reads:
 #   V: blocks 4 wide, 256 high. H: 256 wide, 4 high (the new edge of a pan). S: 32 x 32 (any rectangle).
 #   U: one block per tile, the 26 x 39 pixels a unit on it can cover. C: two blocks per tile, the 48 x 24 of the cursor.
+# - the nets of the screens made of finished pictures (nets.py), in the data part: where each button leads.
 # - the songs (block MusicBlock on), made by songs.py from Assets/Music/tunes.txt, 16 pieces of 32 bytes a block.
 import multiprocessing, os, re, struct, sys
 from PIL import Image, ImageOps
@@ -21,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, features
+import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, features, nets
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -412,6 +413,8 @@ def main(names):
     at = (len(strip) // 512 - menuAt) * 16
     for name, n in (('ColorsBand', 0), ('ColorsExplain', 648), ('ColorsPick', 810), ('ColorsVs', 818)): const(name, at + n)
     strip += b''.join(struct.pack('<16H', *s) for s in sets); assert len(sets) == 899; strip += bytes(-len(strip) % 512)
+    # the nets of the main menu, the options and the results (nets.py): the pictures they need once more in another order here, the nets in the data part below
+    net, again, netNumbers = nets.build(menu, menuData, len(strip) // 512 - menuAt - menu['bake']); strip += again
     assert len(data) < 65536
     data += bytes(-len(data) % 512)
     tables = b''.join(struct.pack('<H5bx', a, n, *box(lines[a:a + n])) for a, n in table[32:])   # Tables.h: AWTables, in its order
@@ -422,6 +425,8 @@ def main(names):
     const('TablesBlock', len(data) // 512); const('TablesSize', len(tables))
     data += tables.ljust(1024, b'\0'); assert len(tables) <= 1024
     const('pairColors', len(data)); data += b''.join(struct.pack('<16H', *s) for s in pairSets); data += bytes(-len(data) % 512)   # 64 bytes a pair: the map, the black screen
+    const('Nets', len(data)); data += net.data(); assert len(data) < 1 << 22, 'the game reads the data part up to 4 MB'
+    for name, n in netNumbers.items(): const(name, n)
     const('SoundBlock', len(data) // 512); data += effects()
     const('RouteData', len(data))
     routeStart = len(data)
@@ -530,6 +535,7 @@ def numberTable(name, code='B'):   # the table `name` of the game's headers as b
 
 def test():
     color.test()
+    nets.test()
     rows = [[(x // 9 + y // 12) % 16 if (x * 7 + y * 3) % 5 else None for x in range(60)] for y in range(50)]
     p = pieces(rows, 3, -9)
     assert all(len(q) <= MaxPiece for q in p) and [r[:60] for r in paint(p, 80, 50, 3, -9)] == rows

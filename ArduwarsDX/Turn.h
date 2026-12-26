@@ -339,7 +339,6 @@ struct AWBattle {
 };
 struct AWList {          // the menu screen (Title.h)
   uint32_t screen;         // the finished screen behind it all, a place on the card
-  uint8_t pin;             // Mira slides in: steps left
 };
 struct AWStory {
   int16_t camX, camY;     // the continent's part on screen: x in 2 pixel steps 0-320, y 0-256

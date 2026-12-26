@@ -3,11 +3,10 @@
 // B confirms, A goes back.
 
 // The menu, the map picker and the results: finished screens on the card (spikes/menu/bake.py), 8 rows a block. Only the results draw a box on theirs.
-constexpr uint8_t ResultTop = 60;   // the heading sits on the edge of their box
-enum : uint8_t { HeadVictory, HeadDefeat, HeadDraw };
 
 // The end of a match: VICTORY on a white strip across, under it the share of units and buildings, the bars in the armies' colors.
-static void resultBox() {   // the words and the strip are in the picture: here come the numbers and the bars
+static void resultBox(int, int rows) {   // the words and the strip are in the picture: here come the numbers and the bars. Only with a whole new picture
+  if (rows != HEIGHT) return;
   int n[2][2] = { { match.unitCount[0], match.unitCount[1] }, { 0, 0 } };
   for (int i = 0; i < buildingCount; i++) { int o = ownerOf(i); if (o) n[1][o - 1]++; }
   film(ResultFilm + (winner - 1 + (match.aiSide == NoAI ? 0 : 3)) * 27 + ((match.day > 9) + (match.day > 99)) * 9, 60, 68);
@@ -22,13 +21,10 @@ static void resultBox() {   // the words and the strip are in the picture: here 
   }
   textBold = textWhite = false;
 }
-static __attribute__((noinline)) void menuRows(int y0, int y1, int x1 = WIDTH) {   // x1: up to this column, without the box
+static __attribute__((noinline)) void menuRows(int y0, int y1) {   // the rows of the finished screen behind a list or a dial
   gfx_wait();
-  setClip(0, y0, x1, y1);
-  if (clipY0 < clipY1) {
-    screenRows(list.screen + list.pin * 16, 0, WIDTH);   // the results: a screen per step of Mira's slide
-    if (scene == AWScene::Menu && x1 == WIDTH) resultBox();
-  }
+  setClip(0, y0, WIDTH, y1);
+  screenRows(list.screen, 0, WIDTH);
   noClip();
   none(over);
 }
@@ -38,7 +34,6 @@ static void drawMenu() { AWRect o = over; menuRows(o.y0, some(o) ? o.y1 : o.y0);
 static void menuBegin(AWScene s) {
   enter(s);
   clearCache(0);
-  list.pin = 0;
 }
 // A finished screen, all of it, only when it is another one.
 static __attribute__((noinline)) void showScreen(uint32_t n) {
@@ -49,93 +44,102 @@ static __attribute__((noinline)) void showScreen(uint32_t n) {
   nextPicture();
 }
 
-// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, OPTIONS, CREDITS as slices of their pictures, one under the other.
-// The chosen one is open and in color, the others are gray. Another entry: its slice opens while the old one closes. The names answer at once.
-enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileOptions, TileCredits };
-static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 255 on A
-  // Films: for every entry 64 pictures round and round, 2 it goes with (DOWN), 2 (UP), 7 it comes with (DOWN), 7 (UP). The names are in them.
-  menuBegin(AWScene::Tiles);
-  int seen = chosen, colors = -1, at = 0;
-  const int state = saved * 6;
+// A screen of finished pictures is a net of places in the card's data part (tools/nets.py writes them with the rules of each screen).
+// A place is a run of pictures, one after the other: the first one (blocks from BakeBlock on) and how many, where it goes on after the last one and
+// with A, B, UP, DOWN, UP and DOWN at once (0: that button does nothing here, Beep: only its beep), the rows drawn, its colors, flags 1: B comes
+// before A when both are pressed in one picture. A way from Leave on leaves the screen with that number. A picture that is on screen already is
+// not read again. Behind a place can lie 8 bytes for each of its pictures, for what the screen draws over it (more: where they lie, and the rows
+// of a new picture, 0 if it is the old one). `more` is called twice more, so a screen's own sounds start when they did with a loop of its own:
+// with Pressed when the buttons are read, before their ways, and with Came for a picture that is about to be drawn.
+constexpr uint16_t Leave = 0x8000, Beep = 1;
+constexpr int8_t Came = -1, Pressed = -2;
+struct AWPlace { uint32_t run; uint16_t next, to[5]; uint8_t rows, colors, flags; };
+static __attribute__((noinline)) const uint8_t *netAt(int a) { return cached(DataTag | (Nets + a) / WindowSize) + a % WindowSize; }
+static __attribute__((noinline)) uint8_t walk(int at, void (*more)(int, int)) {
+  AWPlace place;
+  int t = 0, read = -1, colors = -1, shown = -1;
   while (true) {
+    if (at != read) memcpy(&place, netAt((read = at) * 4), sizeof place);
+    const int own = at * 4 + sizeof place + t * 8;
+    more(own, Came);
     gfx_wait();
-    if (colors != seen) newColors(colors = seen);
-    film(MenuFilm + ((state + seen) * 82 + at) * 16, 0, HEIGHT);
+    if (place.colors != colors) {
+      memcpy(gfx_pal, netAt((colors = place.colors) * 32), 32);
+      gfx_setPalette(gfx_pal, 16);
+    }
+    const int picture = (int(place.run << 8) >> 8) + t * 16, rows = picture != shown ? place.rows : 0;   // the results' pictures lie in front of BakeBlock
+    film(shown = picture, 0, rows);
+    more(own, rows);
+#ifdef CHSIM
+    if (scene == AWScene::Menu && place.next == at) checkScreen(HEIGHT, [&] { film(picture, 0, HEIGHT); more(0, HEIGHT); });
+#endif
     none(over);
     nextPicture();
-    at++;
-    if (seen != chosen) { if (!(at & 1)) { at = at == 66 ? 68 : 75; seen = chosen; } }
-    else if (at == 64 || at == 75 || at == 82) at = 0;
-    if (confirmed()) return chosen;
-    if (backed()) return 255;
-    if (!justPressed(UP_BUTTON | DOWN_BUTTON)) continue;
-    seen = chosen;   // also in the middle of a change: from the entry that was coming
-    at = justPressed(UP_BUTTON) ? 66 : 64;
-    do chosen = stepChoice(chosen, 6); while (!chosen && !saved);
+    more(own, Pressed);
+    if (++t == int(place.run >> 24)) { t = 0; at = place.next; }
+    int b = buttonsNow & ~buttonsBefore & 15;   // A, B, UP, DOWN
+    if ((b & 12) == 12) b ^= 12 ^ 16;   // UP and DOWN at once: a way of its own
+    for (int i = 0; i < 5; i++) {
+      const int k = i < 2 ? i ^ place.flags : i, to = place.to[k];
+      if (!(b >> k & 1) || !to) continue;
+      if (to != Beep) { at = to; t = 0; }
+      playSound(k < 2 ? k ^ 1 : SoundCursor);   // A back, B confirm
+      break;
+    }
+    if (at >= Leave) return at;   // its low byte is the number
   }
+}
+
+// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, OPTIONS, CREDITS as slices of their pictures, one under the other.
+// The chosen one is open and in color, the others are gray. Another entry: its slice opens while the old one closes. The names answer at once.
+// Films: for every entry 64 pictures round and round, 2 it goes with (DOWN), 2 (UP), 7 it comes with (DOWN), 7 (UP). The names are in them.
+enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileOptions, TileCredits };
+static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 255 on A
+  menuBegin(AWScene::Tiles);
+  return walk(chosen * MenuEach + saved * MenuSaved, [](int, int) {});
 }
 
 // The options, a screen of its own that pushes the main menu out to the left: one list on a tilted panel, a section's header stays at the top until the next
 // one pushes it out. All pictures come finished (spikes/mainmenu/bakeoptions.py, the list of the options is there): every option at rest, NO and YES of
-// DELETE SAVE?, the panel comes in, it goes, the way to every option (DOWN, then UP), the slide.
-enum : uint16_t { OptionAsk = OptionCount, OptionIn = OptionAsk + 2, OptionOut = OptionIn + 8, OptionWay = OptionOut + OptionCount * 5, OptionSlide = OptionWay + OptionCount * 16 };
-// Picture n with the levels' steps in it. Its 8 bytes: where they stand (-128: not there), how far the panel still is to the right, the first row below the header.
-static __attribute__((noinline)) void optionPicture(int n, int row) {
-  gfx_wait();
-  int8_t at[8];
-  memcpy(at, cardBlock(BakeBlock + OptionPlaces + n / 64) + n % 64 * 8, 8);
-  film(OptionFilm + n * 16, 0, HEIGHT);
-  setClip(0, at[5], WIDTH, HEIGHT);
-  for (int i = 0; i < 4; i++) if (at[i] != -128)
+// DELETE SAVE?, the panel comes in, it goes, the way to every option (DOWN, then UP), the slide. tools/nets.py makes the net of them.
+// Their own part: the levels' steps over the picture. A picture's 8 bytes: where they stand (-128: not there), how far the panel still is to the right,
+// the first row below the header, the option that is lit, and what belongs to the picture: the option whose level LEFT and RIGHT change while it
+// shows, OptionAsking in the question, or OptionDelete for the picture after YES: the battle and the story go, the levels stay.
+static void optionLevels(int a, int rows) {
+  const int8_t *d = (const int8_t *)netAt(a);   // nothing below reads the card's data part: it stays
+  const int row = d[7];
+  if (rows == Came) {
+    if (row == OptionDelete) {
+      match.day = 0;
+      storyWon = 0;
+      saveMatch();
+      playSound(SoundDestroyed);
+    }
+    return;
+  }
+  if (rows == Pressed) {
+    const int b = buttonsNow & ~buttonsBefore;
+    if (row == OptionAsking && b & (UP_BUTTON | DOWN_BUTTON) && b & (A_BUTTON | B_BUTTON)) playSound(SoundCursor);   // in the question the cursor's beep starts first, also when B or A ends it at once
+    if (unsigned(row) < 4 && !(b & A_BUTTON)) {   // A leaves and changes nothing
+      const int to = quiet[row] + !!(b & LEFT_BUTTON) - !!(b & RIGHT_BUTTON);
+      if (to != quiet[row] && unsigned(to) <= Levels) { quiet[row] = to; playSound(row == 2 ? SoundHit : SoundConfirm); }
+    }
+    return;
+  }
+  setClip(0, d[5], WIDTH, HEIGHT);
+  for (int i = 0; i < 4; i++) if (d[i] != -128)
     for (int b = 0; b < Levels; b++) {
-      const int look = (i == row) * 2 + (b < Levels - quiet[i]), x = 106 + at[4] + b * 4, y = at[i] + 8 - b * 2;
+      const int look = (i == d[6]) * 2 + (b < Levels - quiet[i]), x = 106 + d[4] + b * 4, y = d[i] + 8 - b * 2;
       fillRect(x, y, 3, 2 + b * 2, "\x0C\x0E\x0B\0"[look]);
       fillRect(x, y, 3, 1, OptionSoft >> look * 4 & 15);   // a soft top
     }
   noClip();
-  none(over);
-  nextPicture();
 }
 static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle is still saved
   if (saved) loadMatch(); else match.day = 0;
-  int row = 0, way = 0;   // way: the picture on the way to the option, 0 at rest
-  newColors(ColorsSlide + saved);
-  for (int t = 0; t < 8; t++) optionPicture(OptionSlide + saved * 8 + t, 0);
-  newColors(ColorsOptions);
-  for (int t = 0; t < 8; t++) optionPicture(OptionIn + t, 0);
-  while (true) {
-    optionPicture(way ? way : row, row);
-    if (way && !(++way - OptionWay & 7)) way = 0;
-    if (row >= OptionAsk) {   // DELETE SAVE? NO, YES
-      const int now = row - OptionAsk;
-      row = OptionAsk + stepChoice(now, 2);
-      if (confirmed()) {
-        if (now) {   // the battle and the story, the levels stay
-          saved = false;
-          match.day = 0;
-          storyWon = 0;
-          saveMatch();
-          playSound(SoundDestroyed);
-        }
-      } else if (!backed()) continue;
-      row = OptionCount - 1;
-      continue;
-    }
-    if (backed()) break;
-    if (row == OptionCount - 1 && confirmed()) { row = OptionAsk; way = 0; continue; }
-    if (row < 4) {
-      const int to = quiet[row] + justPressed(LEFT_BUTTON) - justPressed(RIGHT_BUTTON);
-      if (to != quiet[row] && unsigned(to) <= Levels) { quiet[row] = to; playSound(row == 2 ? SoundHit : SoundConfirm); }
-    }
-    const int was = row;
-    row = stepChoice(row, OptionCount);
-    if (row != was) way = OptionWay + row * 16 + (justPressed(UP_BUTTON) ? 8 : 0);
-  }
-  for (int t = 0; t < 5; t++) optionPicture(OptionOut + row * 5 + t, row);
-  newColors(ColorsSlide + saved);
-  for (int t = 7; t >= 0; t--) optionPicture(OptionSlide + saved * 8 + t, 0);
+  walk(OptionNet + saved * OptionSaved, optionLevels);
   saveMatch();
-  return saved;
+  return match.day;
 }
 
 // The two dials, 4 screens from one place to the next. Up and down turn them, held they go on. The lines behind the name move: 24 rows of their own.
@@ -352,21 +356,6 @@ static uint8_t titleScreens(bool back) {
 
 // The end of a match: Mira slides in under VICTORY, DEFEAT or DRAW, a box with the numbers. B or A goes on.
 static void results() {
-  bool hotSeat = match.aiSide == NoAI, won = winner == viewer + 1;
   menuBegin(AWScene::Menu);
-  list.pin = MiraSteps - 1;
-  const int heading = winner == 3 ? HeadDraw : hotSeat || won ? HeadVictory : HeadDefeat;
-  newColors(heading == HeadDefeat ? ColorsLost : ColorsWon);
-  list.screen = MiraStrip + (heading == HeadDefeat ? MiraSteps * 16 : 0);
-  menuRows(0, HEIGHT);
-  while (true) {
-#ifdef CHSIM
-    if (!list.pin) checkScreen(HEIGHT, [] { menuRows(0, HEIGHT); });
-#endif
-    nextPicture();
-    if (closed()) return;
-    if (!list.pin) continue;
-    if (--list.pin) menuRows(0, ResultTop, WIDTH - 2);   // above the box, slower at the end
-    else menuRows(0, HEIGHT);
-  }
+  walk(ResultNet + (winner != 3 && match.aiSide != NoAI && winner != viewer + 1) * ResultLost, resultBox);
 }
