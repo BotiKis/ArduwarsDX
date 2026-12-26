@@ -195,14 +195,14 @@ static __attribute__((noinline)) void boxColor(bool open) {
 static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0, int skill = 0) {   // skill: the picture for a text 0
   AWStrips s = {};
   uint8_t at[8];
+  const bool locked = skill && leads.charge[match.side] < FullCharge;   // ULTIMATE is always there and tells what it does, B needs the full bar
   if (title) s.title = textPlace(title);
   for (int i = 0; i < 8; i++) if (shown >> i & 1) {
     at[s.count] = i;
-    s.add(!list[i] ? skill : label(list[i]) + (number && !i ? number * LabelSize : 0));   // N LEFT: a picture for each number
+    s.add(!list[i] ? skill + (locked ? int(LockedLabel) - int(SkillLabel) : 0) : label(list[i]) + (number && !i ? number * LabelSize : 0));   // N LEFT: a picture for each number
   }
   s.x = scene == AWScene::Story && !title ? StoryX : 57;
   const int y = (skill ? 67 : scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
-  const bool locked = skill && leads.charge[match.side] < FullCharge;   // ULTIMATE is always there and tells what it does, B needs the full bar
   boxColor(true);
   if (skill) explainColors();
   int8_t pick = -1;
