@@ -161,11 +161,10 @@ These maps are rebuilt from [Advance Wars By Web](https://awbw.amarriner.com/) w
 
 Arduwars began in 2018 as a hand-written game by Boti Kis, with code by Pharap. bitb4nger joined in 2026. Boti designed the game, its rules and its look, and decides what goes in.
 
-* **Code:** the base from 2018 was written by hand. Since 2026 Boti works on the code with Claude, an AI assistant from Anthropic. Commits made this way carry a Co-Authored-By line.
-* **Art:** Boti painted the basics and the examples that set the style, drew the terrain tiles and buildings such as the Lab, the Workshop and the shipyard, corrected a lot of pixel art by hand and worked on the animations. AI tools helped with the rest: Nano Banana (portraits, unit art, backgrounds, the world map, the start screen, the end picture), Sprite Fusion and Retro Diffusion (unit art and smaller sprites).
-* **Music:** composed with Claude as note lists. The game's own sound code plays them.
-* **Texts:** written by Boti Kis, polished with Claude.
-* **Videos:** the teaser and the trailer of the FX game use Nano Banana and Gemini Omni Flash.
+* **Code:** Boti Kis, Pharap and bitb4nger, since 2026 with help from Claude.
+* **Art:** pixel art and animation by Boti Kis, with help from Nano Banana, Sprite Fusion and Retro Diffusion.
+* **Music:** composed with Claude.
+* **Texts:** Boti Kis, polished with Claude.
 
 ### Third-party credits
 
