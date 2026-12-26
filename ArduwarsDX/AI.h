@@ -39,7 +39,7 @@ enum Dial : uint8_t {
   DGun,     // buying: more for units that shoot far (16ths)
   DFleet,   // buying: that many ships and that many planes at most (5 in Arduwars 1.1)
   DBold,    // a big army minds danger less (16ths off with a full one)
-  DUlt,     // the ultimate waits until it brings this much cash (320 each)
+  DUlt,     // the ultimate waits until it brings this much cash (320 each). Not SABLE's and NIL + NOLL's: they come at the end of the turn
   DSlip,    // chance on top of every tile's score: with more it often takes a move that is only nearly the best
   DialCount
 };
@@ -246,8 +246,9 @@ static __attribute__((noinline)) void aiScoreTile(int c, int r) {
     if (d > shot || take) continue;
     int v = aiValue(e);
     if (mind(DOn) && v) {
-      const int plan = damage(u, e), won = cash(e, plan);
+      const int plan = damage(u, e);
       const bool dead = plan >= e.health;
+      const int won = cash(e, plan) + (dead && skillOn(selSide) == Pip ? cash(u, min(FullHealth - u.health, 3)) : 0);
       v = 10 * (v - plan) + (mind(DWorth) * won + mind(DKill) * dead * 10 * unitPrice[e.kind()]) / 16 + 8 * mind(DEager) + 1;
       if (!dead && d == 1 && reach == 1 && unitReach(e.kind()) == 1) {
         AWUnit left = e;
@@ -438,31 +439,49 @@ static __attribute__((noinline)) int shopWorth(int k) {
 // Saving: with 8 or more units and less than 220 (enough for any unit) a coin decides each turn: buy nothing, or buy as usual.
 // The skill, once it is charged and helps now: 6 health missing for NEVER GIVE UP and PATCH UP, a building under capture for FORECLOSURE, FUNNEL
 // FUNDS always, SPARE PARTS when a hurt unit can destroy an enemy near it, the others with 2 enemy units in sight.
-// The cash its units can destroy this turn, each its best attack as the crow flies.
+// What its units can do this turn with the skill as it is, in cash: each its best attack as the crow flies (SPARE PARTS: with the health it gets back), or its best building.
 static int aiStrike() {
+  const int skill = skillOn(selSide);
   int sum = 0;
   for (int i = 0; i < match.unitCount[selSide]; i++) {
     const AWUnit &u = unitOf(selSide, i);
-    const int reach = unitReach(u.kind());
+    if (inside(selSide, i)) continue;
+    const int reach = unitReach(u.kind()), steps = skill == Wicket ? min(2 * unitMove[u.kind()], int(RangeHalf)) : unitMove[u.kind()];
     int most = 0;
-    if (!inside(selSide, i)) for (int k = 0; k < enemyCount(); k++)
-      if (!hidden(k) && distance(u, enemy(k)) <= (reach > 1 ? reach : unitMove[u.kind()] + 1)) most = max(most, cash(enemy(k), damage(u, enemy(k))));
+    for (int k = 0; k < enemyCount(); k++) {
+      const AWUnit &e = enemy(k);
+      if (hidden(k) || distance(u, e) > (reach > 1 ? reach : steps + 1)) continue;
+      const int hit = damage(u, e);
+      most = max(most, cash(e, hit) + (skill == Pip && hit >= e.health ? cash(u, min(FullHealth - u.health, 3)) : 0));
+    }
+    // a building it can walk to: the points it takes off, a day's pay for all of them, an HQ counts more
+    if (isFoot(u.kind())) for (int b = 0; b < buildingCount; b++) {
+      readBuilding(b);
+      if (mine(b) || dist(bldC, bldR, u.c, u.r) > steps || FarAway - routeAt(u.c, u.r, u.kind(), b) > steps) continue;   // the route is on the card: only for the near ones
+      const int on = unitAt(selSide, bldC, bldR);
+      if (on != 255 && on != i) continue;
+      most = max(most, min(u.health << (bldKind && skill == Vree), int(on == i ? match.buildings[b].capture : fullCapture(bldKind))) * (bldKind ? 13 : 100));
+    }
     sum += most;
   }
   return sum;
 }
-static bool aiSkill() {
+static bool aiSkill(bool last) {
   int hurt = 0, take = 0, foes = 0, parts = 0;
   const int who = leads.who[selSide];
-  if (mind(DUlt) && (who == Mira || who == Branka || who == Orm || who == Tomas)) {
-    int gain = -aiStrike();
-    if (who == Tomas) { gain = 0; for (int i = 0; i < match.unitCount[selSide]; i++) { const AWUnit &u = unitOf(selSide, i); gain += min(FullHealth - u.health, 2) * unitPrice[u.kind()]; } }
-    else {
+  if (mind(DUlt)) {
+    if (last != (who == Twins || who == Sable)) return false;
+    int gain = 0;
+    if (who == Tomas || who == Sable) for (selUnit = 0; selUnit < match.unitCount[selSide]; selUnit++) {
+      const AWUnit &u = selected();
+      gain += who == Tomas ? cash(u, min(FullHealth - u.health, 2)) : inside(selSide, selUnit) ? 0 : dangerAt(u, 255) / 8;   // what the enemies it knows could hit, if they still saw it
+    } else {
+      gain = -aiStrike();
       leads.signal[selSide] |= SkillUsed;
       gain += aiStrike();
       leads.signal[selSide] &= ~SkillUsed;
     }
-    return gain >= 32 * mind(DUlt);
+    return who == Twins || gain >= (who == Sable ? 1 : 32 * mind(DUlt));   // Sable: any danger at all, waiting lost matches
   }
   for (int i = 0; i < match.unitCount[selSide]; i++) {
     AWUnit &u = unitOf(selSide, i);
@@ -477,7 +496,7 @@ static bool aiSkill() {
 }
 static __attribute__((noinline)) void aiPlay() {
   selSide = match.side;
-  if (leads.charge[selSide] == FullCharge && aiSkill()) useSkill();
+  if (leads.charge[selSide] == FullCharge && aiSkill(false)) useSkill();
   stranded <<= 4;
   if (mind(DClaim)) memset(claimed, 0, sizeof claimed);
   for (int round = mind(DOrder) ? 0 : 2; round < 3; round++)   // guns and the RAM with a target, all with a target, all
@@ -527,5 +546,6 @@ static __attribute__((noinline)) void aiPlay() {
     ferries += isFerry(choice);
     mapPicture();
   }
+  if (mind(DUlt) && leads.charge[selSide] == FullCharge && aiSkill(true)) useSkill();   // the two that work through the enemy's turn, now that all units stand
   endTurn();   // new units show from the next turn on: a draw list rebuild here would make a picture late
 }
