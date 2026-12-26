@@ -468,7 +468,7 @@ def main(names):
 
 def rollStrip(scene, panels, boxes, end):
     """The end credits roll as one picture 128 wide, 8 rows a block (Story.h, roll): 124 black rows, the logo in the place of the first group of
-    lines, then for each group its panel and a box over the panel's lower edge, in it its first line as a heading in bold gold letters and the others in white, then the end picture.
+    lines, then for each group its panel and a box in the black bar below it, in it its first line as a heading in bold gold letters and the others in white, then the end picture.
     scene: the roll's step (story.sceneBytes), panels: the sheet's rows of palette numbers in the colors of 'Roll' (None: see-through), a cell of
     92 rows for the logo and for each group, boxes: the same for the empty boxes, a cell of 120 rows for each group without the logo's, the heading starts
     at row 20 (spikes/credits-menu/boxes.py of the workspace makes them as wide as the names), end: the end picture's rows."""
@@ -498,8 +498,7 @@ def rollStrip(scene, panels, boxes, end):
         for i, l in enumerate(names): write(box[34 + i * 10:43 + i * 10], l, [9] * 9)
         while all(v is None for v in box[0]): box.pop(0)
         while all(v is None for v in box[-1]): box.pop()
-        at = len(rows) - 12; gap(len(box) - 12 + 22)
-        for j, r in enumerate(box): rows[at + j] = [a if v is None else v for v, a in zip(r, rows[at + j])]
+        gap(10); rows += [[v or 0 for v in r] for r in box]; gap(10)   # in the middle of the black bar between two panels
     return screens.screen(Image.frombytes('L', (128, len(rows) + 128), bytes(sum(rows + end, []))))
 
 def leadSets(P, C, tints):
