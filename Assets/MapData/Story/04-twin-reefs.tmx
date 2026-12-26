@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="12" height="16" tilewidth="48" tileheight="24" infinite="0" nextlayerid="7" nextobjectid="802">
+<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="12" height="16" tilewidth="48" tileheight="24" infinite="0" nextlayerid="7" nextobjectid="804">
  <properties>
   <property name="money1" type="int" value="12000"/>
   <property name="money2" type="int" value="8000"/>
@@ -28,7 +28,7 @@
 1,1,1,1,3,8,16,16,16,16,31,16,
 1,1,1,1,7,16,16,16,16,473,30,16,
 1,1,3,4,8,16,16,16,16,31,16,19,
-1,1,7,16,16,16,18,18,16,31,16,19
+1,1,7,16,16,16,18,18,16,31,16,16
 </data>
  </layer>
  <objectgroup id="2" name="Buildings">
@@ -41,6 +41,7 @@
   <object id="7" gid="43" type="player1" x="288" y="336" width="48" height="64"/>
   <object id="8" gid="45" type="player2" x="96" y="24" width="48" height="64"/>
   <object id="9" gid="42" type="player2" x="48" y="120" width="48" height="64"/>
+  <object id="802" gid="42" type="player1" x="288" y="384" width="48" height="64"/>
  </objectgroup>
  <objectgroup id="4" name="Scenery">
   <object id="10" gid="111" x="273.5" y="48.5" width="48" height="64"/>
@@ -950,6 +951,11 @@
    <properties>
     <property name="day" type="int" value="12"/>
     <property name="facing" type="int" value="1"/>
+   </properties>
+  </object>
+  <object id="803" gid="92" type="player1" x="234" y="306" width="24" height="24">
+   <properties>
+    <property name="facing" type="int" value="3"/>
    </properties>
   </object>
  </objectgroup>
