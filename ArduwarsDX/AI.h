@@ -308,8 +308,11 @@ static bool aiMove(bool only) {
   // Hold position: the map sets player 2's seen bit (only player 1's units use it). The unit stops holding for good
   // once its plan attacks, else it stays on its tile. reinforce() clears the bit on a release day, see tools/mapconv.py.
   if (u.seen) {
-    if (work.ai.target == 255) { aiStay(); aiScore(); }
-    else u.seen = 0;
+    if (work.ai.target == 255) {
+      aiStay();
+      aiScore();
+      if (mind(DClaim) && isFoot(u.kind())) work.ai.goalB = 255;   // it goes nowhere: the building it looked at stays free for the others
+    } else u.seen = 0;
   }
   if (only && work.ai.target == 255) return false;
   if (mind(DClaim) && isFoot(u.kind()) && work.ai.goalB != 255) setBit(claimed, work.ai.goalB);
