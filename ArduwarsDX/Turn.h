@@ -3,7 +3,7 @@
 // - Free cursor: B on an own unit that can still act selects it, B anywhere else opens End Turn.
 // - Selected: the range and the arrow show. B on a tile in range walks there (or stays), then the unit
 //   menu: Wait ends the unit's turn, Cancel (or A in the menu) puts it back and drops the selection. On the map A held pans faster.
-// - End Turn: "N LEFT" jumps to a unit that can still act. END TURN wipes the map out, shows the
+// - End Turn: "N LEFT" jumps to a unit that can still act, 0 LEFT does nothing. END TURN wipes the map out, shows the
 //   next player on black, and wipes in that player's view.
 // Boxes, the walk and the wipe run their own loops: draw a picture, send it, think.
 // Carried over from Arduwars FX. Not here yet: the AI (its hooks stay), the story.
@@ -204,7 +204,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
   const int y = (skill ? 67 : scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
   const bool locked = skill && leads.charge[match.side] < FullCharge;   // ULTIMATE is always there and tells what it does, B needs the full bar
   boxColor(true);
-  if (skill) { s.chosen = locked && at[0] == 1; explainColors(); }
+  if (skill) explainColors();
   int8_t pick = -1;
   openCard(false);
   cardHit = true;
@@ -217,7 +217,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
     if (ultimate) explain();
     if (scene == AWScene::Map) coverAll();   // the map leaves it alone
     nextPicture();
-    if (ultimate && locked) { if (justPressed(B_BUTTON)) playSound(SoundMiss); }
+    if (ultimate ? locked : !number && list[at[s.chosen]] == TX(LOCA_unitsLeft)) { if (justPressed(B_BUTTON)) playSound(SoundMiss); }   // 0 LEFT does nothing: fast presses of B start nothing (user, 2026-12-27)
     else if (confirmed()) { pick = at[s.chosen]; break; }
     if (backed()) break;
     const int was = s.chosen;
@@ -1100,16 +1100,16 @@ static void startMatch(int map) {
   if (!saved && !match.mission && match.goal[0]) dialog(match.goalLine);   // a map's own win condition, over the map as the match starts
 }
 
-// End Turn box: "N LEFT" (only while units can still act), END TURN, BACK, GIVE UP (asks GIVE UP BATTLE?, in story GIVE UP MISSION?). A works as BACK.
+// End Turn box: "N LEFT" (0 LEFT when no unit can act, it stays chosen and does nothing), END TURN, BACK, GIVE UP (asks GIVE UP BATTLE?, in story GIVE UP MISSION?). A works as BACK.
 static void endTurnMenu() {
   static const AWText options[] = { TX(LOCA_unitsLeft), 0, TX(LOCA_endTurn), TX(LOCA_back), TX(LOCA_giveUp) };
   uint8_t ready = readyUnits(match.side);
   const int side = match.side;
-  int8_t chosen = showBox(0, options, 28 | !!leads.who[side] << 1 | !!ready, ready, leads.who[side] ? SkillLabel + side * LabelSize : 0);   // BACK (3) and A (-1) close it
+  int8_t chosen = showBox(0, options, 29 | !!leads.who[side] << 1, ready, leads.who[side] ? SkillLabel + side * LabelSize : 0);   // BACK (3) and A (-1) close it
   if (chosen == 1) useSkill();
   if (chosen == 2) endTurn();
   if (chosen == 4 && isYes(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle))) winner = Quit;
-  if (chosen == 0) {   // N LEFT shows only while a unit can still act: the first of them
+  if (chosen == 0) {   // the first unit that can still act
     AWUnit *o = &unitOf(match.side, 0);
     while (o->moved) o++;
     centerOnUnit(*o);

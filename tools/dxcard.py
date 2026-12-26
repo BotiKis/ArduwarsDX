@@ -358,6 +358,12 @@ def main(names):
     # with smaller words. Orders.h works their places out. SIGNAL's four come from the characters' pictures, the others from the menus'.
     bake = menuAt + menu['bake']; num = menu['numbers']; L = 194   # LabelSize in Strips.h
     labelAt = lambda n: bytes(strip[(bake + n) * 512:(bake + n + L) * 512])
+    # "0 left" for the match menu: "8 left" with an open middle. It goes where "N left" with N = 0 points, "Quit to menu" in the armies' looks, which only the story shows
+    for side in (0, 1):
+        n = menu['texts']['LOCA_unitsLeft'] + num['LabelStamp'] + side * num['LabelLook']; zero = bytearray(labelAt(n + 8 * L))
+        zero[6 * 48 + 11:6 * 48 + 13] = zero[5 * 48 + 11:5 * 48 + 13]   # the resting strip, 10 rows of 48 bytes a block
+        for t in range(2, L, 3): row = (t + 1) * 512 + 9; zero[row + 48:row + 51] = zero[row:row + 3]   # the 64 of the chosen one: row 11 as row 10
+        strip[(bake + n) * 512:(bake + n + L) * 512] = zero
     usual = [menu['texts'].get('LOCA_' + n, 0) for n in 'load attack capture unload fortify skipTurn moveOrder'.split()] + [None, menu['texts']['LOCA_return']]
     const('OrderLabel', len(strip) // 512 - bake)
     for a in (0, 1):
