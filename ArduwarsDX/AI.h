@@ -47,8 +47,14 @@ enum Dial : uint8_t {
 static uint8_t dials[2][DialCount];   // the test tool sets them per side
 static int mind(Dial d) { return dials[selSide][DOn] ? dials[selSide][d] : 0; }
 #else
-static constexpr uint8_t dials[DialCount] = {};
-static constexpr int mind(Dial d) { return SmartComputer ? dials[d] : 0; }
+static uint8_t aiLevel = 1;   // 0 Easy, 1 Normal, 2 Hard. The menu sets it
+static constexpr uint8_t dials[3][DialCount] = {   // the user's levels, in the order of the enum (tools/ai/play.py --dials)
+  { 1, 1, 1, 0, 3, 0, 7, 0, 2, 0, 3, 0, 31, 15, 1, 5, 3, 6, 16, 0, 32 },   // Easy, 10%
+  { 1, 3, 4, 0, 3, 2, 7, 1, 10, 0, 13, 0, 31, 12, 2, 5, 3, 6, 16, 1, 14 },   // Normal, 40%
+  { 1, 6, 8, 0, 3, 3, 7, 2, 20, 1, 26, 0, 31, 9, 5, 5, 3, 6, 16, 2, 2 },   // Hard, 80%
+};
+static __attribute__((noinline)) int levelMind(Dial d) { return dials[aiLevel][d]; }
+static inline int mind(Dial d) { return SmartComputer ? levelMind(d) : 0; }
 #endif
 
 // The AI's view: marks the enemy units it sees now. Seen stays seen for the rest of its turn.
