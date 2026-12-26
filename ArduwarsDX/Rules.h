@@ -389,8 +389,7 @@ static void drawTiles(uint8_t phase, bool fog, bool ground) {
 // The arrow: one tile picture per step of the path, in path order, later tiles over earlier ones.
 // Tiles from Assets/Gamesprites/map/arrow_48x24.png (tools/arrowart.py): starts 0-3 by direction, straights
 // 4-5 by axis, corners 6-9 by the two neighbors they join, heads 10-13 by direction.
-// With `load` it draws nothing: it loads the tiles in that rectangle of the map picture, false when the card reads ran out.
-static __attribute__((noinline)) bool drawArrow(const AWRect *load) {
+static __attribute__((noinline)) void drawArrow() {
   uint8_t c = startC, r = startR, from = 0;
   for (int i = 0; i <= pathLength; i++) {
     int d = i < pathLength ? pathDir[i] : from, tile;
@@ -402,19 +401,11 @@ static __attribute__((noinline)) bool drawArrow(const AWRect *load) {
       tile = 6 + (((back + 1) & 3) == d ? back : d);
     }
     int x = tileX(c, r) - camX, y = tileY(c, r) + 16 - camY;
-    if (load) {
-      const AWPicture &p = pictures[PicArrow + tile];
-      if (meets(*load, x + camX, y + camY, x + camX + 48, y + camY + 24))
-        for (int k = 0; k < p.count; k++) {
-          if (noRead(p.first + k, ReadyLimit)) return false;
-          cached(p.first + k);
-        }
-    } else if (inClip(x, y, x + 48, y + 24)) drawPicture(PicArrow + tile, x, y);
+    if (inClip(x, y, x + 48, y + 24)) drawPicture(PicArrow + tile, x, y, loading ? DrawWhole : 0);
     c += dirCR[d][0];
     r += dirCR[d][1];
     from = d;
   }
-  return true;
 }
 
 // ---- Sight, from Arduwars 1.1 ----

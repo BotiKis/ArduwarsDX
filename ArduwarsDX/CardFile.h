@@ -80,10 +80,12 @@ static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in
       d = b;
     }
     if (!*d) return 0;   // the end of the folder
-    if (memcmp(d, "AW", 2) || memcmp(d + 6, "  BIN", 5) || d[11] & 0x1A) continue;   // a file, not hidden, no folder
+    // AW....  BIN, a file, not hidden, no folder. The name as numbers: d lies on a word
+    const uint32_t n0 = *(const uint32_t *)d, n1 = *(const uint32_t *)(d + 4), name = n0 >> 16 | n1 << 16;
+    if ((n0 & 0xFFFF) != 0x5741 || n1 >> 16 != 0x2020 || (*(const uint32_t *)(d + 8) & 0x1AFFFFFF) != 0x4E4942) continue;
     const uint32_t at = half(d + 26) | (volume.wide ? half(d + 20) << 16 : 0), n = *(uint32_t *)(d + 28);
-    if (!memcmp(d + 2, "DATA", 4)) { first = at; bytes = n; }
-    if (!memcmp(d + 2, "SAVE", 4) && at > 1 && n >= 1024 && volume.spc > 1) saveLba = clusterAt(at);   // both blocks lie in its first cluster
+    if (name == 0x41544144) { first = at; bytes = n; }   // DATA
+    if (name == 0x45564153 && at > 1 && n >= 1024 && volume.spc > 1) saveLba = clusterAt(at);   // both blocks lie in its first cluster
   }
   c = first;
   left = (bytes + 511) >> 9;

@@ -64,7 +64,7 @@ static __attribute__((noinline)) uint8_t enemyCount() { return match.unitCount[s
 static void drawTiles(uint8_t phase, bool fog, bool ground);
 struct AWRect;
 static bool inTiles(int8_t c, int8_t r, bool fog);
-static __attribute__((noinline)) bool drawArrow(const AWRect *load = nullptr);
+static __attribute__((noinline)) void drawArrow();
 
 // Bar: capture points left of a building, frame = points.
 // Mark frames: 0-1 owner flags, 3 the crate on a loaded carrier (2 is kept for the story's escort star).
@@ -172,7 +172,7 @@ static void centerOn(uint8_t c, uint8_t r) {
 
 // Rows of a picture on the card (blocks from StripBlock + n on) into the clip rectangle's rows: 128 columns, 8 rows a block, or 64 columns, 16 rows a block.
 static __attribute__((noinline)) void rowsAt(uint32_t n, int y, int h, int x, int wide) {   // blocks from n on, `wide` bytes a row. Only inside the clip's rows
-  for (int j = max(0, clipY0 - y); j < h && y + j < clipY1; j++) memcpy(gfx_fb + (y + j) * GFX_FB_STRIDE + x, cardBlock(n + j * wide / 512) + j * wide % 512, min(wide, (clipX1 >> 1) - x));
+  for (int j = max(0, clipY0 - y); j < h && y + j < clipY1; j++) memcpy(gfx_fb + (y + j) * GFX_FB_STRIDE + x, blockNow(n + j * wide / 512) + j * wide % 512, min(wide, (clipX1 >> 1) - x));
 }
 static void screenRows(uint32_t n, int x, int w) { rowsAt(StripBlock + n, 0, HEIGHT, x >> 1, w >> 1); }
 
@@ -485,9 +485,6 @@ static void itemRect(const AWDrawItem &d, AWRect &to) {
 static __attribute__((noinline)) int unitPiece(const AWDrawItem &d) {
   return (((d.unit >= MaxUnits) * KindCount + (d.frame & 31)) * 2 + (d.frame >> 6 & 1)) * 8 + (d.frame & LookDone ? 0 : idleStep[d.unit] & 7);
 }
-// The card reads of a picture have a limit while the camera moves, so it never comes late: at the new edge a unit that
-// needs one more read shows a picture later. The cursor's place is drawn once its units are in RAM (ready).
-constexpr uint8_t ReadLimit = 3, ReadyLimit = 6;
 bool limited;   // the edge is drawn now
 uint8_t rangePhase;   // of the marching outline. It stands still while the camera moves: no time to draw it again
 static bool noRead(int piece, int limit) { return (listMade || pictureReads >= limit) && findSlot(piece) < 0; }
@@ -520,12 +517,11 @@ static bool topNeeded(int at, const AWRect &t, uint8_t from) {
 static void drawTop(uint8_t at, int x, int y, uint8_t from) {
   const AWDrawItem &d = drawItems[drawOrder[at]];
   AWRect t = topRect(d, { clipX0 + camX, clipY0 + camY, clipX1 + camX, clipY1 + camY, 0 });
+  if (loading && drawOrder[at] >= listCount && t.x0 < t.x1 && t.y0 < t.y1) t = topRect(d, cursorRect);   // the dry run: a top over the cursor counts whole
   if (!topNeeded(at, t, from)) return;
-  int n = topPiece(d);
-  for (uint8_t more = 1; more; n++) {
+  for (int n = topPiece(d), more = 1; more; n++) {
     if (limited && noRead(n, ReadLimit)) { grow(later, t.x0, t.y0, t.x1, t.y1); return; }   // no time now
-    more = cached(n)[4] & 15;
-    drawPiece(n, x, y, 0);
+    more = drawPiece(n, x, y, 0);
   }
 }
 
@@ -534,20 +530,26 @@ static void drawUnit(const AWDrawItem &d, int x, int y) {
   int facing = d.frame >> 5 & 3, lift = planeLift(d.frame & 31), piece = unitPiece(d);
   if (limited && noRead(piece * 2, ReadLimit)) { idleStep[d.unit] |= Missed; return; }
   drawUnitPic(piece, x, y - lift, (facing + 1 >> 1 & 1) | (d.frame & LookDone && d.unit + 1 != spot ? DrawDone : 0) | (d.unit + 1 == flash ? DrawFlash : 0));   // the one a card points at stays bright
-  if (lift || (uint8_t(d.pic) & PicFortified)) drawPicture(PicSandbags + (lift != 0), x, y + 15);   // sandbags, or a plane's shadow
+  if (!loading && (lift || (uint8_t(d.pic) & PicFortified))) drawPicture(PicSandbags + (lift != 0), x, y + 15);   // sandbags, or a plane's shadow
 }
 
 // Everything in a screen rectangle again. From: the map picture (read from the card), the ground (the map picture is fresh
-// there), or only what lies on it (nothing gets uncovered).
+// there), or only what lies on it (nothing gets uncovered). With `loading` it draws nothing: a dry run that brings the pictures
+// into RAM (ready). The dry run loads what ready always loaded, a little more than gets drawn: past the screen's edge, no rough box
+// first, 14 rows above every unit, a top over the cursor whole, the arrow's tiles last and whole, no sandbags and no shadow.
+// So every picture comes out as before (savings round 4). Without these extras: about 100 bytes less, and units take an idle
+// step a picture earlier or later.
 static __attribute__((noinline)) void darken(int y0, int y1) { for (; y0 < y1; y0++) span(y0, 0, WIDTH, 0x77777777u, 0); }   // the colors of the fog
 static void redraw(int x0, int y0, int x1, int y1, uint8_t from = FromMap) {
   setClip(x0, y0, x1, y1);
   if (clipX0 >= clipX1 || clipY0 >= clipY1) return;
-  if (from == FromMap) fillMap(clipX0, clipY0, clipX1, clipY1);
-  if (from != FromThings) drawTiles(0, true, true);   // the fog
-  if (rangeOn) {
-    if (from != FromThings) drawTiles(0, false, true);
-    drawTiles(rangePhase, false, false);   // the outline
+  if (!loading) {
+    if (from == FromMap) fillMap(clipX0, clipY0, clipX1, clipY1);
+    if (from != FromThings) drawTiles(0, true, true);   // the fog
+    if (rangeOn) {
+      if (from != FromThings) drawTiles(0, false, true);
+      drawTiles(rangePhase, false, false);   // the outline
+    }
   }
   const AWRect all = { clipX0, clipY0, clipX1, clipY1 };
   uint8_t only = 0;   // the second round, on the dark map: this unit alone
@@ -557,24 +559,28 @@ again:
     AWDrawItem &d = drawItems[n];
     if (only && (d.pic < AWPic::Unit || d.unit + 1 != only)) continue;
     int x = d.x - camX, y = d.y - camY;
-    if (!(d.pic == AWPic::Cursor && arrowOn) && !inClip(x - 1, y - 20, x + 48, y + 48)) continue;   // the arrow reaches far from the cursor
+    if (!loading && !(d.pic == AWPic::Cursor && arrowOn) && !inClip(x - 1, y - 20, x + 48, y + 48)) continue;   // the arrow reaches far from the cursor
     if (d.pic >= AWPic::Unit) {
-      if (inClip(x - 1, y - unitRise(d.frame & 31), x + 25, y + 25)) drawUnit(d, x, y);
+      if (inClip(x - 1, y - (loading ? PlaneLift : unitRise(d.frame & 31)), x + 25, y + 25)) drawUnit(d, x, y);
       continue;
     }
     switch (d.pic) {
       case AWPic::Top:   // over the cursor only where the cursor is: on fog a top is brighter than the ground around it
-        if (n >= listCount) setClip(max(all.x0, cursorRect.x0 - camX), max(all.y0, cursorRect.y0 - camY), min(all.x1, cursorRect.x1 - camX), min(all.y1, cursorRect.y1 - camY));
+        if (n >= listCount && !loading) setClip(max(all.x0, cursorRect.x0 - camX), max(all.y0, cursorRect.y0 - camY), min(all.x1, cursorRect.x1 - camX), min(all.y1, cursorRect.y1 - camY));
         if (clipX0 < clipX1 && clipY0 < clipY1) drawTop(i, x, y, from);
         setClip(all.x0, all.y0, all.x1, all.y1);
         break;
       case AWPic::Cursor:
         drawPicture(PicCursor, x, y, cursorBlink ? DrawSwap : 0);
-        if (arrowOn) drawArrow();   // under the units, over the cursor
+        if (arrowOn && !loading) drawArrow();   // under the units, over the cursor
         break;
       case AWPic::Mark: drawPicture(PicMarks + d.frame, x, y); break;
       default: break;
     }
+  }
+  if (loading) {   // the arrow's tiles last
+    if (arrowOn) drawArrow();
+    return;
   }
   // A hurt unit shows its health at its bottom right, over everything, so a unit in front can not hide it.
   // A building under capture: a bar under its tile's unit, 1 pixel per point left.
@@ -598,28 +604,21 @@ static void redrawRect(const AWRect &r, uint8_t from = FromMap) { if (r.x0 < r.x
 
 static void redrawPart(const AWRect &r, uint8_t from = FromMap) { crowded = true; redrawRect(r, from); crowded = false; }   // after ready
 
-// All pictures in a rectangle on the map picture are in RAM. Reads the missing ones as far as the limit allows.
+// All pictures in a rectangle on the map picture are in RAM. Reads the missing ones as far as the limit allows: a dry run of its redraw.
 static bool ready(const AWRect &r, uint8_t from = FromMap) {
-  for (int i = 0; i < drawCount; i++) {
-    const AWDrawItem &d = drawItems[drawOrder[i]];
-    int piece;
-    AWPicture box = { 0, 1, -1, -PlaneLift, 25, 25 };
-    if (d.pic >= AWPic::Unit) piece = unitPiece(d) * 2;
-    else if (d.pic == AWPic::Bar) continue;
-    else {
-      if (d.pic == AWPic::Top) { const AWBox &b = topBoxes[d.frame]; box = { 0, 1, b.x0, b.y0, b.x1, b.y1 }; } else box = pictures[d.pic == AWPic::Mark ? PicMarks + d.frame : PicCursor];
-      piece = box.first;
-      if (d.pic == AWPic::Top) piece = topPiece(d);
-    }
-    if (!meets(r, d.x + box.x0, d.y + box.y0, d.x + box.x1, d.y + box.y1)) continue;
-    if (d.pic == AWPic::Top && !topNeeded(i, topRect(d, drawOrder[i] < listCount ? r : cursorRect), from)) continue;
-    for (; box.count; box.count--, piece++) {
-      if (noRead(piece, ReadyLimit)) return false;
-      const uint8_t *p = cached(piece);
-      if (d.pic == AWPic::Top || d.pic >= AWPic::Unit) box.count = (p[4] & 15) + 1;
-    }
-  }
-  return !arrowOn || drawArrow(&r);
+  loading = true;
+  missing = false;
+  redrawRect(r, from);
+  loading = false;
+  return !missing;
+}
+
+// Draws a rectangle of the map picture once all its pictures are in RAM, or at the try after `wait` ones. False: not yet.
+static __attribute__((noinline)) bool drawReady(const AWRect &r, uint8_t from, uint8_t &waited, int wait) {
+  if (!ready(r, from) && waited < wait) { waited++; return false; }
+  waited = 0;
+  redrawPart(r, from);
+  return true;
 }
 
 // The fog of some tiles changed: the draw list is made again, then the view is drawn again in 8 bands, one per picture.
@@ -649,9 +648,7 @@ static void idle(bool moving) {
     step = step & Missed ? step & 7 : want;
     int x = d.x - camX, y = top - camY;
     if (x > WIDTH || x <= -25 || y >= HEIGHT || bottom <= camY) continue;
-    if (!ready({ d.x - 1, top, d.x + 25, bottom, 0 }) && ++waited < 4) { step |= Missed; at += listCount - 1; return; }   // its pictures come first, the same unit goes on in the next picture
-    waited = 0;
-    redrawPart({ d.x - 1, top, d.x + 25, bottom, 0 });
+    if (!drawReady({ d.x - 1, top, d.x + 25, bottom, 0 }, FromMap, waited, 3)) { step |= Missed; at += listCount - 1; return; }   // its pictures come first, the same unit goes on in the next picture
     done++;
   }
 }
@@ -689,10 +686,8 @@ static bool drawParts(AWRect &r, uint8_t &waited, uint8_t wait, bool one) {
   AWRect p;
   bool drew = false;
   while (nextPart(r, p, waited > 1 ? 16 : waited || (one && rangeOn) ? 32 : 64, one) && (!drew || pictureReads < PartReads)) {
-    if (!ready(p) && waited < wait) { waited++; return drew; }
-    waited = 0;
+    if (!drawReady(p, FromMap, waited, wait)) return drew;
     partDone(r, p);
-    redrawPart(p);
     drew = true;
     if (one) break;
   }
@@ -801,17 +796,15 @@ static void drawMap() {
       wait = moving && (listMade || (late < MaxLate && pictureReads > 3 && dirty.x == dirty.x0));
       if (wait) late++; else wait = !drawParts(dirty, late, moving ? MaxLate : 4, moving);
     }
-    if (!some(dirty) && some(dirtyNext) && !(moving && rangeOn && drew && pictureReads > 5) && ((!(moving && listMade) && ready(dirtyNext, FromThings)) || ++late > MaxLate)) { redrawPart(dirtyNext, FromThings); none(dirtyNext); late = 0; }
+    if (!some(dirty) && some(dirtyNext) && !(moving && rangeOn && drew && pictureReads > 5) && !(moving && listMade && late++ < MaxLate) && drawReady(dirtyNext, FromThings, late, MaxLate)) none(dirtyNext);
     if (rangeOn && !moving && !some(later)) {   // the marching outline: a sixteenth of the view per picture
       static uint8_t at, waited;
       AWRect p = { camX + (at & 1) * 64, camY + (at >> 1 & 7) * 16, 0, 0, 0 };
       p.x1 = p.x0 + 64;
       p.y1 = p.y0 + 16;
-      if (ready(p, FromThings) || ++waited > 3) {   // else it goes on in the next picture
-        waited = 0;
-        rangePhase = at++ >> 2;
-        redrawPart(p, FromThings);
-      }
+      const uint8_t phase = rangePhase;
+      rangePhase = at >> 2;   // the dry run does not look at it
+      if (drawReady(p, FromThings, waited, 3)) at++; else rangePhase = phase;   // else it goes on in the next picture
     }
     if (listMade || wait || (moving && (rangeOn ? drew || pictureReads > 3 : pictureReads >= (walking ? 10 : PartReads)))) ;   // work enough
     else if (some(later) && !(moving && !walking && pictureCount & 1)) {   // moving: in turn with the units

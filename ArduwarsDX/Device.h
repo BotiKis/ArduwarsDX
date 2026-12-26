@@ -86,9 +86,8 @@ static uint8_t *scratch() {
   scratchBlock = NoBlock;
   return (uint8_t *)gfx_chunkScratch();
 }
-// Block n of the card file, in the scratch buffer until the next picture is sent.
-static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) {
-  if (n == scratchBlock) return (uint8_t *)gfx_chunkScratch();
+// Reads block n of the card file into the scratch buffer.
+static __attribute__((noinline)) const uint8_t *readBlock(uint32_t n) {
   uint8_t *b = scratch();
   while (!cardRunCount || !cardRead(n, cardRunCount, b)) {
     cardRunCount = cardOpen(b);
@@ -99,6 +98,11 @@ static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) {
   scratchBlock = n;
   return b;
 }
+// Block n of the card file, in the scratch buffer until the next picture is sent. Asked for all the time: a block that is there already
+// must not cost the work of a read's start (its saved registers), so the read is a function of its own. blockNow: the same inside
+// its caller, for the rows of a whole screen (rowsAt), which ask the most.
+static inline __attribute__((always_inline)) const uint8_t *blockNow(uint32_t n) { return n == scratchBlock ? (uint8_t *)gfx_chunkScratch() : readBlock(n); }
+static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) { return blockNow(n); }
 
 #include "Tables.h"
 
@@ -156,11 +160,20 @@ static void grow(AWRect &a, int x0, int y0, int x1, int y1) {
   a.x = a.x0;
 }
 static __attribute__((noinline)) void growRect(AWRect &a, const AWRect &r, int dx, int dy) { if (r.x0 < r.x1) grow(a, r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy); }   // r moved by dx, dy joins a
+// The dry run of the map's redraw (ready in MapView.h): `loading` only brings the pieces into RAM, `missing` says that one could not be read now.
+// It loads as it always did, a little more than the redraw draws: it looks past the screen's edge too.
+bool loading, missing;
 static __attribute__((noinline)) void setClip(int x0, int y0, int x1, int y1) {
-  clipX0 = max(x0, 0);
-  clipY0 = max(y0, 0);
-  clipX1 = min(x1, WIDTH);
-  clipY1 = min(y1, HEIGHT);
+  if (!loading) {
+    x0 = max(x0, 0);
+    y0 = max(y0, 0);
+    x1 = min(x1, WIDTH);
+    y1 = min(y1, HEIGHT);
+  }
+  clipX0 = x0;
+  clipY0 = y0;
+  clipX1 = x1;
+  clipY1 = y1;
 }
 // Any of the rectangle is inside the clip rectangle.
 static __attribute__((noinline)) bool inClip(int x0, int y0, int x1, int y1) { return x0 < clipX1 && x1 > clipX0 && y0 < clipY1 && y1 > clipY0; }
@@ -188,7 +201,7 @@ static __attribute__((noinline)) void span(int y, int x0, int x1, uint32_t keep,
   rowSpan(y, x0, x1, keep, set);
 }
 // How a piece is drawn, bits: mirrored in a box 24 wide, the dark colors of a unit that is done, black and white swapped, all white.
-enum : uint8_t { DrawMirror = 1, DrawDone = 2, DrawSwap = 4, DrawFlash = 8 };
+enum : uint8_t { DrawMirror = 1, DrawDone = 2, DrawSwap = 4, DrawFlash = 8, DrawWhole = 16 };   // DrawWhole: drawPicture does not look at the picture's box
 // Rows of a piece (tools/dxcard.py) at screen x, y, a cell of 8 pixels at a time: a word of the screen buffer holds 8.
 // The clip rectangle comes as numbers: from SRAM they are cheaper.
 RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, int how, int cx0, int cy0, int cx1, int cy1) {
@@ -226,22 +239,29 @@ RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, int how, 
     }
   }
 }
-static __attribute__((noinline)) void drawPiece(int piece, int x, int y, int how) {
+// The card reads of a picture have a limit while the camera moves, so it never comes late: at the new edge a unit that
+// needs one more read shows a picture later. The cursor's place is drawn once its units are in RAM (ready).
+constexpr uint8_t ReadLimit = 3, ReadyLimit = 6;
+static bool noRead(int piece, int limit);
+// Draws a piece. Returns how many pieces of its picture follow it.
+static __attribute__((noinline)) int drawPiece(int piece, int x, int y, int how) {
+  if (loading && (missing || noRead(piece, ReadyLimit))) { missing = true; return 0; }
   const uint8_t *p = cached(piece);
-  COUNT(pieces, 1);
-  COUNT(pixels, p[0] * 8 * p[1]);
-  pieceRows(p, x, y, how, clipX0, clipY0, clipX1, clipY1);
+  if (!loading) {
+    COUNT(pieces, 1);
+    COUNT(pixels, p[0] * 8 * p[1]);
+    pieceRows(p, x, y, how, clipX0, clipY0, clipX1, clipY1);
+  }
+  return p[4] & 15;
 }
 // Picture n of the units (tools/dxcard.py): 1 or 2 pieces in one block, the first one's unused nibble says if one follows.
 static __attribute__((noinline)) void drawUnitPic(int n, int x, int y, int how) {
   n *= 2;
-  const int more = cached(n)[4] & 15;
-  drawPiece(n, x, y, how);
-  if (more) drawPiece(n + 1, x, y, how);
+  if (drawPiece(n, x, y, how)) drawPiece(n + 1, x, y, how);
 }
 static __attribute__((noinline)) void drawPicture(int picture, int x, int y, int how = 0) {
   const AWPicture &p = pictures[picture];
-  if (!inClip(x + p.x0, y + p.y0, x + p.x1, y + p.y1)) return;   // not worth a read
+  if (!(how & DrawWhole) && !inClip(x + p.x0, y + p.y0, x + p.x1, y + p.y1)) return;   // not worth a read
   for (int i = 0; i < p.count; i++) drawPiece(p.first + i, x, y, how);
 }
 
