@@ -409,10 +409,10 @@ def main(names):
     const('missionThemes', len(data)); data += bytes(scenes)
     strip += bytes(-len(strip) % 512)
     # the colors by character, finished (leadSets): for newColors as ColorsChar, the map's own ones below in the data part
-    pairSets, sets = leadSets([[color.c565(v) for v in s] for s in color.OnCard.values()], [list(struct.unpack_from('<16H', charData, i * 32)) for i in range(11)], chars['tints'])
+    pairSets, sets = leadSets([[color.c565(v) for v in s] for s in color.OnCard.values()], [list(struct.unpack_from('<16H', charData, i * 32)) for i in range(15)], chars['tints'])
     at = (len(strip) // 512 - menuAt) * 16
-    for name, n in (('ColorsBand', 0), ('ColorsExplain', 648), ('ColorsPick', 810), ('ColorsVs', 818)): const(name, at + n)
-    strip += b''.join(struct.pack('<16H', *s) for s in sets); assert len(sets) == 899; strip += bytes(-len(strip) % 512)
+    for name, n in (('ColorsBand', 0), ('ColorsExplain', 900), ('ColorsPick', 1100), ('ColorsVs', 1109)): const(name, at + n)
+    strip += b''.join(struct.pack('<16H', *s) for s in sets); assert len(sets) == 1209; strip += bytes(-len(strip) % 512)
     # the nets of the main menu, the options and the results (nets.py): the pictures they need once more in another order here, the nets in the data part below
     net, again, netNumbers = nets.build(menu, menuData, len(strip) // 512 - menuAt - menu['bake']); strip += again
     assert len(data) < 65536
@@ -436,7 +436,7 @@ def main(names):
     for a in recordAt:   # the places on the card, now that they are known
         v = struct.unpack_from('<7I', data, a + 4); struct.pack_into('<7I', data, a + 4, *(x + len(data) // 512 + pieceBlocks for x in v[:5]), v[5], v[6] + routeStart)
     const('NewColors', (len(data) // 512 + pieceBlocks + menuAt) * 512); const('BakeBlock', len(data) // 512 + pieceBlocks + menuAt + menu['bake'])   # the menus' colors and pictures
-    const('ColorsChar', (charAt - menuAt) * 16)   # the 8 leaders on the dark map, the picker and VS screen, the dark battle: what leadSets starts from
+    const('ColorsChar', (charAt - menuAt) * 16)   # the 9 leaders on the dark map, the picker and VS screen, the dark battle: what leadSets starts from
     for name, n in chars['at'].items(): const(name, charAt - menuAt - menu['bake'] + n)   # from BakeBlock on, as the menus' pictures
     const('LeadStrip', charAt + chars['at']['CharScreen'])   # the picker's screens, from StripBlock on
     const('SableGray', chars['tints'][6][1])   # Sable's boxes (boxColor)
@@ -475,10 +475,10 @@ def rollStrip(scene, end):
 
 def leadSets(P, C, tints):
     """The finished sets of 16 colors that depend on the characters (Leads.h). P: the scenes' sets (the map, then the black screen),
-    C: the characters' sets (8 bands, the picker, a spare one, the VS screen), tints: each character's dark and light color.
-    -> the map's and the black screen's sets of each pair (who of player 1 * 9 + who of player 2, 0 no character: pairOf in Turn.h), then the
+    C: the characters' sets (9 bands, the picker, a spare one, the VS screen, then with Wicket: the picker, the VS screen, the one against Pip), tints: each character's dark and light color.
+    -> the map's and the black screen's sets of each pair (who of player 1 * 10 + who of player 2, 0 no character: pairOf in Turn.h), then the
     others in the order of ColorsBand, ColorsExplain, ColorsPick and ColorsVs. A set nobody asks for (no character there) is black."""
-    Mira, Pip, Sable = 1, 2, 7   # Match.h
+    Mira, Pip, Sable, Wicket = 1, 2, 7, 9   # Match.h
     dark = lambda w: tints[w - 1][0]
     light = lambda w: 0xFFFF if w == Sable else tints[w - 1][1]   # Sable's units have white accents
     def army(s, a, b, lit, band=0):   # 2: the accents of player 1's units (Mira's without a character), 7 and 15: player 2's army
@@ -494,12 +494,15 @@ def leadSets(P, C, tints):
         s = list(C[w - 1])
         if side: s[15], s[14], s[8] = s[14], s[8], P[0][8]
         return army(s, a, b, False, w)
-    def versus(a, b): return C[10][:3] + [tints[b - 1][1]] + C[10][4:11] + [tints[a - 1][1]] + C[10][12:] if a and b else [0] * 16
-    pairs = [army(P[scene], a, b, True) for a in range(9) for b in range(9) for scene in (0, 1)]
-    bands = [army(C[w - 1], a, b, False, w) for w in range(1, 9) for a in range(9) for b in range(9)]
-    explains = [explain(side, a, b) for side in (0, 1) for a in range(9) for b in range(9)]
-    picks = [C[8][:11] + [tints[w][1]] + C[8][12:] for w in range(8)]
-    vs = [versus(a, b) for a in range(9) for b in range(9)]
+    def versus(a, b):
+        if not (a and b): return [0] * 16
+        s = list(C[11 if Wicket not in (a, b) else 14 if Pip in (a, b) else 13]); s[3], s[11] = tints[b - 1][1], tints[a - 1][1]
+        return s
+    pairs = [army(P[scene], a, b, True) for a in range(10) for b in range(10) for scene in (0, 1)]
+    bands = [army(C[w - 1], a, b, False, w) for w in range(1, 10) for a in range(10) for b in range(10)]
+    explains = [explain(side, a, b) for side in (0, 1) for a in range(10) for b in range(10)]
+    picks = [C[i][:11] + [tints[w][1]] + C[i][12:] for w in range(9) for i in [12 if w == 8 else 9]]
+    vs = [versus(a, b) for a in range(10) for b in range(10)]
     return pairs, bands + explains + picks + vs
 
 def effects():   # Assets/Music/effects.txt in places of 72 bytes, 7 a block, for playSound (Music.h): where layer 2 starts (0: none), its steps, 255 after each layer

@@ -4,3 +4,4 @@
 // ./play.sh all plays the game with all of them on. One line each, as here:
 // constexpr bool Name = false;
 constexpr bool StoryUltimates = false;   // characters with their ultimates in the story, from mission 3 on: startMatch, the #StoryUltimates lines of story.txt
+constexpr bool SecretWicket = false;   // the secret ninth character, unlocked in the options: hasWicket (Match.h), dial, chooseLeads and optionLevels (Title.h), ZOOMIES in floodRange (Rules.h)

@@ -76,7 +76,8 @@ struct AWMatch {
 
 // The characters: who leads each side (0 none), the charge of the skill (full at 6), and until that side's next turn
 // the unit that gave SIGNAL (its number + 1, the enemy sees it) and if the skill is on. In the save behind the match.
-enum : uint8_t { NoLead, Mira, Pip, Branka, Vree, Twins, Orm, Sable, Tomas };
+enum : uint8_t { NoLead, Mira, Pip, Branka, Vree, Twins, Orm, Sable, Tomas, Wicket };
+constexpr int Leads = 9;   // Wicket is the secret one
 constexpr uint8_t SkillUsed = 128, SignalLost = 127;   // of signal: the unit is gone
 struct AWLeads { uint8_t who[2], charge[2], signal[2]; };
 struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWon; } kept;   // all that the save holds, as it is
@@ -85,6 +86,9 @@ struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWo
 #define leads kept.leads
 #define quiet kept.quiet
 #define storyWon kept.storyWon
+// The missions take the bits 0 to 14 (15 missions), the top one is Wicket, the secret character: the Konami code in the options finds him.
+constexpr uint16_t WicketFound = 0x8000;
+static bool hasWicket() { return SecretWicket && storyWon & WicketFound; }
 static __attribute__((noinline)) int skillOn(int side) { return leads.signal[side] & SkillUsed ? leads.who[side] : 0; }
 constexpr uint8_t Levels = 5;
 

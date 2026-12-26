@@ -10,7 +10,7 @@
 // All these sets come finished from the card, one for each pair of characters (leadSets in tools/dxcard.py): the game changes no single color.
 // The band of a turn, with a character. say: 0 PLAYER 1, 1 YOUR TURN, 2 PLAYER 2, 3 ENEMY TURN, 4 the skill's name, 5 that it is over, 6 ULTIMATE READY!
 static __attribute__((noinline)) void leadBand(int who, int say) {
-  newColors(ColorsBand + (who - 1) * 81 + pairOf());
+  newColors(ColorsBand + (who - 1) * PairCount + pairOf());
   band(30, 66, LeadFilm + ((who - 1) * 7 + say) * 76 * 9, 12, 2, -1);
 }
 // The side whose turn it is uses its skill: PATCH UP heals at once, the others work through skillOn.
@@ -28,10 +28,10 @@ static __attribute__((noinline)) void useSkill() {
 // and the bar, and the bar's gray: its pictures are numbered so (explainFace in bake.py).
 static void explainColors() {
   gfx_wait();
-  newColors(ColorsExplain + match.side * 81 + pairOf());
+  newColors(ColorsExplain + match.side * PairCount + pairOf());
 }
 static void explain() {
-  const int n = ExplainFace + (match.side * 8 + leads.who[match.side] - 1) * 9;
+  const int n = ExplainFace + (match.side * Leads + leads.who[match.side] - 1) * 9;
   stamp(n, 0, 45, 59);
   film(n + 6, 104, 24);
 }

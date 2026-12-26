@@ -24,7 +24,7 @@ constexpr uint8_t SkipTime = PicturesPerSecond * 5 / 2;
 static uint8_t held;
 static bool skipping;
 static __attribute__((noinline)) bool hurry() { return aiTurn && (skipping || buttonsNow & A_BUTTON); }
-constexpr int LinesOwn = 1 << Mira | 1 << Pip | 1 << Branka | 1 << Vree | 1 << Orm, LinesNext = 1 << Twins | 1 << Sable;   // the ultimates of the own turn, and those through the enemy's
+constexpr int LinesOwn = 1 << Mira | 1 << Pip | 1 << Branka | 1 << Vree | 1 << Orm | SecretWicket << Wicket, LinesNext = 1 << Twins | 1 << Sable;   // the ultimates of the own turn, and those through the enemy's
 static uint8_t patched;   // PATCH UP is over at once: so many pictures its lines still run
 static void nextPicture() {
   musicWork();
@@ -293,7 +293,8 @@ static __attribute__((noinline)) void wipe(bool in) {
 }
 
 // The two characters as one number: the colors that depend on them lie on the card for each pair (leadSets in tools/dxcard.py).
-static __attribute__((noinline)) int pairOf() { return leads.who[0] * 9 + leads.who[1]; }
+constexpr int PairCount = (Leads + 1) * (Leads + 1);
+static __attribute__((noinline)) int pairOf() { return leads.who[0] * (Leads + 1) + leads.who[1]; }
 // Another screen: closes to black, then takes the 16 colors of the new one from the card (tools/standin_colors.py, Sets). The map and the black
 // screen have a set for each pair of characters.
 // Every picture goes out in one set of colors, and the last ones in the old set are black: the change is never seen.

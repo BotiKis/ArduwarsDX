@@ -105,13 +105,19 @@ static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 25
 // Their own part: the levels' steps over the picture. A picture's 8 bytes: where they stand (-128: not there), how far the panel still is to the right,
 // the first row below the header, the option that is lit, and what belongs to the picture: the option whose level LEFT and RIGHT change while it
 // shows, OptionAsking in the question, or OptionDelete for the picture after YES: the battle and the story go, the levels stay.
+// The Konami code: UP UP DOWN DOWN LEFT RIGHT LEFT RIGHT B A. The last A also leaves the options, then Wicket shows up.
+static uint8_t codeStep;
+static void konami(int b) {
+  static const uint8_t code[] = { UP_BUTTON, UP_BUTTON, DOWN_BUTTON, DOWN_BUTTON, LEFT_BUTTON, RIGHT_BUTTON, LEFT_BUTTON, RIGHT_BUTTON, B_BUTTON, A_BUTTON };
+  if (b && codeStep < sizeof code) codeStep = b == code[codeStep] ? codeStep + 1 : b != UP_BUTTON ? 0 : codeStep == 2 ? 2 : 1;   // a third UP: the last two count
+}
 static void optionLevels(int a, int rows) {
   const int8_t *d = (const int8_t *)netAt(a);   // nothing below reads the card's data part: it stays
   const int row = d[7];
   if (rows == Came) {
     if (row == OptionDelete) {
       match.day = 0;
-      storyWon = 0;
+      storyWon &= SecretWicket ? WicketFound : 0;   // Wicket stays
       saveMatch();
       playSound(SoundDestroyed);
     }
@@ -119,6 +125,7 @@ static void optionLevels(int a, int rows) {
   }
   if (rows == Pressed) {
     const int b = buttonsNow & ~buttonsBefore;
+    if (SecretWicket) konami(b);
     if (row == OptionAsking && b & (UP_BUTTON | DOWN_BUTTON) && b & (A_BUTTON | B_BUTTON)) playSound(SoundCursor);   // in the question the cursor's beep starts first, also when B or A ends it at once
     if (unsigned(row) < 4 && !(b & A_BUTTON)) {   // A leaves and changes nothing
       const int to = quiet[row] + !!(b & LEFT_BUTTON) - !!(b & RIGHT_BUTTON);
@@ -135,29 +142,46 @@ static void optionLevels(int a, int rows) {
     }
   noClip();
 }
+// Wicket's half of the VS screen slides in, black around it, until B or A.
+static void wicketFound() {
+  storyWon |= WicketFound;
+  sent();
+  fillRect(0, 0, WIDTH, HEIGHT, Black);
+  newColors(ColorsVs + Wicket * (Leads + 1) + Mira);
+  playSound(SoundSkill);
+  int t = 0;
+  do {
+    sent();
+    film(VsFilm + ((Wicket - 1) * 2 * 84 + t) * 8, 32, 64);
+    if (++t == 84) t = 20;
+    nextPicture();
+  } while (!closed());
+}
 static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle is still saved
   if (saved) loadMatch(); else match.day = 0;
+  if (SecretWicket) codeStep = 0;
   walk(OptionNet + saved * OptionSaved, optionLevels);
+  if (SecretWicket && codeStep == 10) wicketFound();
   saveMatch();
   return match.day;
 }
 
 // The two dials, 4 screens from one place to the next. Up and down turn them, held they go on. The lines behind the name move: 24 rows of their own.
 // maps: all maps, left and right go to the next category. Else the characters. text: whose choice it is, taken: the other player's, passed over.
-// The map or the character (1 to 8), 255 on A.
+// The map or the character (1 to 8, 9 is Wicket once he is found: then the dial has its own pictures), 255 on A.
 static uint8_t dial(bool maps, int text, int taken) {
   menuBegin(AWScene::Picker);
-  const int count = (maps ? PickCount : 8) * 4, top = maps ? 88 : 77;
+  const int more = hasWicket(), all = 8 + more, count = (maps ? PickCount : all) * 4, top = maps ? 88 : 77;
   int at = taken == 1 ? 4 : 0, to = at, held = 0, near = -1, drawn = -1;   // the screen, the one to go to, pictures UP or DOWN is held
   if (maps) newColors(text ? ColorsPicker : ColorsPickerBlue);
   while (true) {
     sent();
-    const int next = (at + 2) / 4 % 8;
+    const int next = (at + 2) / 4 % all;
     if (!maps && next != near) newColors(ColorsPick + (near = next));
-    list.screen = (maps ? DialStrip : LeadStrip) + at * 16;
+    list.screen = (maps ? DialStrip : LeadStrip + more * 32 * 16) + at * 16;
     if (at != drawn) { menuRows(0, top); menuRows(top + 24, HEIGHT); }   // else only the lines move
     drawn = at;
-    film((maps ? PickFilm + at * 192 : CharLines + next * 192) + tick() * 3, top, 24);
+    film((maps ? PickFilm + at * 192 : CharLines + (more * 8 + next) * 192) + tick() * 3, top, 24);
     if (!maps) stamp(CharSides + text * 2, 32, 2, 15);
     nextPicture();
     if (backed()) return 255;
@@ -301,7 +325,8 @@ static bool chooseLeads(bool ai) {
     const int who = dial(false, ai * 2, 0);
     if (who == 255) return false;
     leads.who[0] = who;
-    leads.who[1] = ai ? (who + pictureCount % 7) % 8 + 1 : dial(false, 1, who);
+    const int all = 8 + hasWicket();
+    leads.who[1] = ai ? (who + pictureCount % (all - 1)) % all + 1 : dial(false, 1, who);
   } while (leads.who[1] == 255);
   int t = 0;
   do {
