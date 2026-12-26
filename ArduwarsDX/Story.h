@@ -177,31 +177,26 @@ static void storyCamera(uint8_t m, bool now) {
     to = cardByte();
   }
 }
-// The end credits: one tall finished picture on the card (rollStrip in tools/dxcard.py), panels and names, under them the end picture.
-// It rolls a row every 3 pictures, with A held 2 rows every picture. B leaves.
-// The end picture moves on in a loop: rows 54 to 101 from EndLoop, a step every 6 pictures, 8 rows (a block) a picture.
-// The screen is black when it starts, as the picture's first 124 rows: only the 9 rows from 119 on are drawn then.
+// The end credits: a finished picture on the card for each row they roll (rollFilm in tools/dxcard.py): in front the names, the panels are windows to drawings that
+// roll slower, under them the end picture, which moves all the time. A row every 3 pictures, with A held 4 rows every picture. B leaves.
+// Then the end picture moves on in a loop: rows 54 to 101 from EndLoop, a step every 6 pictures, 8 rows (a block) a picture.
 static void roll() {
   enter(AWScene::Roll);
-  const int end = (RollRows - HEIGHT) * 3;
+  const int end = RollLast * 3;
 #ifdef CHSIM
   bool looped = false;
 #endif
-  for (int t = 0, at = -LetterH;;) {
+  for (int t = 0, at = -1;;) {
     sent();
-    const int rows = min(t, end) / 3 - at;
+    const int row = min(t, end) / 3;
     auto loop = [&](int n) { rowsAt(StripBlock + EndLoop + n, 54 + n % 6 * 8, 8, 0, 64); };
-    if (rows) {
-      gfx_scroll(0, HEIGHT, 0, -rows);
-      setClip(0, HEIGHT - rows, WIDTH, HEIGHT);
-      rowsAt(StripBlock + RollStrip, -(at += rows), RollRows, 0, 64);
-      noClip();
-    } else if (t >= end) loop(t - end);
+    if (row != at) screenRows(RollFilm + (at = row) * 16, 0, WIDTH);
+    else if (t >= end) loop(t - end);
 #ifdef CHSIM
-    checkScreen(HEIGHT, [&] { rowsAt(StripBlock + RollStrip, -at, RollRows, 0, 64); if (t >= end) for (int i = 5; i >= 0; i--) loop((t - end - i + (looped ? EndSteps * 6 : max(0, i - t + end))) % (EndSteps * 6)); });
+    checkScreen(HEIGHT, [&] { screenRows(RollFilm + at * 16, 0, WIDTH); if (t >= end) for (int i = 5; i >= 0; i--) loop((t - end - i + (looped ? EndSteps * 6 : max(0, i - t + end))) % (EndSteps * 6)); });
 #endif
     nextPicture();
-    if (t < end) t = min(t + (buttonsNow & A_BUTTON ? 6 : 1), end);
+    if (t < end) t = min(t + (buttonsNow & A_BUTTON ? 12 : 1), end);
     else if (++t == end + EndSteps * 6) {
       t = end;
 #ifdef CHSIM
