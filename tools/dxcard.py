@@ -265,7 +265,7 @@ def main(names):
     C = lambda f: Image.open(os.path.join(ROOT, 'Assets/GamespritesColor/story', f)).convert('RGBA')
     for name, f, w in (('Face', 'portraits_56x80.png', (56, 80)), ('Flag', 'storyFlag_32x32.png', (32, 32)), ('Badge', 'victoryBadge_32x32.png', (32, 32)), ('Fog', 'continentFog_72x72.png', (72, 72))): cells(name, C(f), grid(C(f), *w), done=True)
     const('FlagFrames', C('storyFlag_32x32.png').width // 32)
-    screens.sprites(cells, color, ART, head)   # battle, menus, dust
+    screens.sprites(cells, color, ART, head, dict(texts()))   # battle, menus, dust
     if len(lines) % 2: lines.append(bytes(8))   # a map's pieces start a block
     const('MapPieces', len(lines))
 
@@ -334,8 +334,12 @@ def main(names):
     const('ContinentStrip', len(strip) // 512); const('ContinentWide', W // 256)
     head.append('const uint16_t continentPart[3] = { ' + ', '.join(str(sum(map(len, parts[:i])) // 512) for i in range(3)) + ' };')
     strip += b''.join(parts[:3])
+    src = features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()).replace('ARDUWARS FX', 'ARDUWARS DX')   # the FX game's script, with this game's name
     end = C('endCard_128x128.png'); assert end.size == (128, 128), 'the end picture is one screen'
-    const('EndStrip', len(strip) // 512); strip += screens.screen(Image.frombytes('L', end.size, bytes(sum(indexes(end, 'Roll'), []))))   # 8 rows a block
+    cast, _, credits, _ = story.parse(src)
+    rolls = [rollStrip(story.sceneBytes(credits, cast), e) for e in (indexes(end, 'Roll'), None)]   # the story's, then the menu's
+    const('RollStrip', len(strip) // 512); const('RollBlocks', -(-len(rolls[0]) // 512)); const('RollRows', len(rolls[0]) // 64)
+    strip += b''.join(r + bytes(-len(r) % 512) for r in rolls)
     const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
     strip += screens.strips(len(strip) // 512, const, color, ART)
     menu, menuData = menupics.load(); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
@@ -381,20 +385,21 @@ def main(names):
         if name: const(name, len(data))
         data += t.encode('latin-1') + b'\0'
 
-    src = features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()).replace('ARDUWARS FX', 'ARDUWARS DX')   # the FX game's script, with this game's name
     cast, blob, rec, credit, lostAt = story.build(src, MAPS)
     rec = bytearray(rec)
     everyMap = mapconv.mapFiles(MAPS)
-    for m in range(rec[0]):   # the map's number on this card, and the camera for 128 rows
-        r = 2 + m * 16
-        rec[r] = files.index(everyMap[rec[r]])
-        rec[r + 8] = min(max(rec[r + 6] - 60, 0), 128) // 2 * 2
+    wide = rec[:2]
+    for m in range(rec[0]):   # 18 bytes a mission (Match.h): the map's number on this card, and in the place of the FX game's camera this continent's part with the spot in it, 2 numbers of 16 bits (story.camX, camY)
+        r = rec[2 + m * 16:18 + m * 16]
+        wide += bytes([files.index(everyMap[r[0]])]) + r[1:7] + struct.pack('<2H', min(max(r[5] * 3 - 64, 0), 640) // 2, min(max(r[6] * 3 // 2 - 60, 0), 256) & ~1) + r[9:]
+    rec = wide
     for name, at in (('storyText', 0), ('storyScenes', credit), ('storyLost', lostAt), ('storyCredits', blob.rindex(story.sceneBytes(story.parse(src)[2], cast)))): const(name, len(data) + at)
     base = int(next(l for l in head if ' mapText = ' in l).split()[-1][:-1]) - 1   # TextBase in Turn.h
     place = {l.split()[2]: int(l.split()[-1][:-1]) - base for l in head if ' LOCA_' in l}
     lines2 = {t: number(i) for i, t in enumerate(text)}   # a map's own goal
     for name, n in menu['texts'].items(): i = menuAt + len(menuData) // 512; at = i * 512 + (place[name] if name in place else lines2[name]) * 2; strip[at:at + 2] = n.to_bytes(2, 'little')
     data += blob
+    data += bytes(-(len(data) + 2 + 23) % 128)   # a read of the card's data brings 128 bytes: so none cuts a mission's camera and scenes, or its map and goal, in two (15 missions)
     const('storyMissions', len(data)); const('MissionCount', rec[0]); data += rec
     # the songs: first piece of 32 bytes, pieces, tempo. Then the scene theme of each mission
     tracks, scenes = songs.build()
@@ -446,6 +451,22 @@ def main(names):
     old = [k for k in now if now[k] != menu['from'].get(k)] + [l for l in (goals[m][1] for m in pick) if l and l not in menu['texts']]
     if old: print('THE MENU PICTURES ARE OLD, run spikes/boxes/newcard.py of the workspace, then this again. Changed:', *old)
     print(f'card file: {len(out)} bytes: data {len(data)}, {len(lines)} pieces (biggest {max(map(len, lines))}), strips {len(strip)}')
+
+def rollStrip(scene, end):
+    """The end credits roll as one picture 128 wide, 8 rows a block (Story.h, roll): 119 black rows, the lines in white letters 9 rows apart from
+    column 4 on, then 4 rows below the last line the end picture. scene: the roll's step (story.sceneBytes: 0x23, half the lines' height, the
+    lines), end: the end picture's rows of palette numbers in the colors of 'Roll', None: black rows, for the credits from the menu."""
+    rows = [[0] * 128 for _ in range(123 + scene[1] * 2)] + (end or [[0] * 128] * 128)
+    for n, line in enumerate(scene[2:scene.index(0, 2)].decode().split('\n')):
+        x = 4
+        for c in line:
+            g = boxfont.Data[ord(c) * 16:ord(c) * 16 + 10]
+            for j in range(9):
+                for i in range(8):
+                    if g[1 + j] >> i & 1: rows[119 + n * 9 + j][x + i] = 9   # White (Device.h)
+            x += g[0]
+        assert x <= 128, 'the roll: a line is wider than the screen'
+    return screens.screen(Image.frombytes('L', (128, len(rows)), bytes(sum(rows, []))))
 
 def leadSets(P, C, tints):
     """The finished sets of 16 colors that depend on the characters (Leads.h). P: the scenes' sets (the map, then the black screen),

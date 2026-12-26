@@ -13,8 +13,9 @@
 #
 # A scene in storyText, step by step:
 #   0x10 + side, portrait     who stands on a side: (cast * 3 + face), 255 nobody. Side 0 left, 1 right.
-#   0x20 + side, tab, name, 0, text, 0   a box: the speaker on that side, 0 for a name on the left, 1 on the right,
-#                            lines split by 10. Side 2: a card (the intro), white letters on black, no name.
+#   0x20 + side, tag, text, 0   a box: the speaker on that side, tag: its name tag's number (tagOf: the name's first letter, on the
+#                            left or the right), lines split by 10. Side 2: a card (the intro), white letters on black, no name.
+#                            Side 3: the end credits roll, tag: half its lines' height. tools/dxcard.py draws it as one picture.
 #   0x40, mission             the camera jumps to that mission's spot (the intro).
 #   0                        the end.
 # Each mission's map comes from MAPS_DIR/Story (story maps come after the other maps, the map list of
@@ -163,6 +164,8 @@ def cardText(credits):
     if len(out) > 40: raise Fail(f'the credits card holds 40 lines, it would get {len(out)} (Title.h scrolls 255 rows at most)')
     return '\n'.join(' ' * ((CardLetters - len(l)) // 2) + l if l else '' for l in out).encode() + b'\0'
 
+def tagOf(who, side): return (ord(boxfont.title(who)[0]) - 65) * 2 + side   # the name tags lie on the card by the name's first letter, left and right (tools/prompts.py)
+
 def sceneBytes(steps, cast):
     out, standing = bytearray(), [None, None]
     for step in steps:
@@ -170,7 +173,7 @@ def sceneBytes(steps, cast):
             _, lines, where = step
             if len(lines) > RollLines or any(len(l) > LineLetters for l in lines): raise Fail(f'{where}: the roll holds {RollLines} lines of {LineLetters} letters, gaps count')
             for l in filter(None, lines): checkText(l, where)
-            out += bytes([0x23, (len(lines) * RollStep + 1) // 2, 0]) + '\n'.join(boxfont.center(boxfont.title(l).replace('And ', 'and ').replace('With ', 'with '), ScreenWide) if l else '' for l in lines).encode() + b'\0'
+            out += bytes([0x23, (len(lines) * RollStep + 1) // 2]) + '\n'.join(boxfont.center(boxfont.title(l).replace('And ', 'and ').replace('With ', 'with '), ScreenWide) if l else '' for l in lines).encode() + b'\0'
             continue
         if step[0] == 'look':
             out += bytes([0x40, step[1] - 1])
@@ -179,12 +182,12 @@ def sceneBytes(steps, cast):
             for box in boxes(step[2], step[3]):
                 lines = box.split('\n')
                 text = '\n' * ((BoxLines - len(lines)) // 2) + '\n'.join(boxfont.center(l, ScreenWide) for l in lines)
-                out += bytes([0x22, 0, 0]) + text.encode() + b'\0'
+                out += bytes([0x22, 0]) + text.encode() + b'\0'
             continue
         if step[0] == 'tell':   # the intro: no portraits, the tab on the left
             _, who, said, where = step
             checkText(who, where)
-            for box in boxes(said, where): out += bytes([0x20, 0]) + boxfont.title(who).encode() + b'\0' + box.encode() + b'\0'
+            for box in boxes(said, where): out += bytes([0x20, tagOf(who, 0)]) + box.encode() + b'\0'
             continue
         if step[0] == 'stand':
             _, side, args, where = step
@@ -201,9 +204,7 @@ def sceneBytes(steps, cast):
             if who[1] not in Faces: raise Fail(f'{where}: the face {who[1]} is none of {", ".join(Faces)}')
             out += bytes([0x10 + side, cast.index(who[0]) * PerRow + Faces.index(who[1]) % PerRow])
         elif len(who) != 1: raise Fail(f'{where}: NAME or NAME FACE before the colon')
-        for box in boxes(said, where):
-            tab = side
-            out += bytes([0x20 + side, tab]) + boxfont.title(who[0]).encode() + b'\0' + box.encode() + b'\0'
+        for box in boxes(said, where): out += bytes([0x20 + side, tagOf(who[0], side)]) + box.encode() + b'\0'
     return bytes(out) + b'\0'
 
 def readMap(path, goal, words=None):
@@ -312,7 +313,7 @@ def test():
     script = 'CAST A B\nMISSION 1 FIRST\nMAP x\nSPOT 1 2\nNEEDS -\nGOAL DAYS 5\nBEFORE\nLEFT A NORMAL\nRIGHT B ATTACK\nA: HI\nB EXCITED: YO\n'
     cast, missions, credits, intro = parse(script)
     s = sceneBytes(missions[0]['before'], cast)
-    assert s == bytes([0x10, 0, 0x11, 6, 0x20, 0]) + b'A\0Hi\0' + bytes([0x11, 5, 0x21, 1]) + b'B\0Yo\0\0', s
+    assert s == bytes([0x10, 0, 0x11, 6, 0x20, 0]) + b'Hi\0' + bytes([0x11, 5, 0x21, 3]) + b'Yo\0\0', s
     assert missions[0]['days'] == 5 and missions[0]['goalText'] == 'HOLD UNTIL DAY 5'
     assert parse('CAST A\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL TAKE SHIPYARD\n')[1][0]['goalText'] == 'TAKE THE SHIPYARD'
     assert parse('CAST A\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL ESCORT PIP TO PORT\n')[1][0]['goalText'] == 'ESCORT PIP TO PORT'
@@ -326,14 +327,14 @@ def test():
     parse('CAST A\nLOST\nCARD: LOST\nLEFT A NORMAL\nA: BACK\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL HQ\n', lost)
     assert [st[0] for st in lost] == ['tell', 'stand', 'say'] and sceneBytes(lost, ['A'])[-1] == 0
     roll = parse('CAST A\nCREDITS\nROLL: HI|YO\nROLL: END\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL HQ\nAFTER\nLEFT A NORMAL\nA: WON\nOUTRO\nCARD: END\n')
-    assert sceneBytes(roll[2], ['A']) == bytes([0x23, (4 * RollStep + 1) // 2, 0]) + '\n'.join(boxfont.center(l, ScreenWide) if l else '' for l in ('Hi', 'Yo', '', 'End')).encode() + b'\0\0'
+    assert sceneBytes(roll[2], ['A']) == bytes([0x23, (4 * RollStep + 1) // 2]) + '\n'.join(boxfont.center(l, ScreenWide) if l else '' for l in ('Hi', 'Yo', '', 'End')).encode() + b'\0\0'
     assert roll[1][0]['after'][-1][0] == 'roll'
     assert cardText(roll[2]) == (' ' * 6 + 'HI\n' + ' ' * 6 + 'YO\n\n' + ' ' * 5 + 'END').encode() + b'\0'
     assert cardText([('roll', ['FX LIBRARIES AND TOOLS'], '')]) == b' FX LIBRARIES\n  AND TOOLS\0'   # long lines wrap
     try: sceneBytes(parse('CAST A\nCREDITS\nROLL: ' + '|'.join(['A'] * 37) + '\n')[2], ['A']); assert False   # 37 lines: one too many
     except Fail: pass
     intro = parse('CAST A\nINTRO\nCARD: HI\nLOOK 1\nNEWS: HI\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL HQ\n')[3]
-    assert sceneBytes(intro, ['A']) == bytes([0x22, 0, 0]) + b'\n' + boxfont.center('Hi', ScreenWide).encode() + b'\0' + bytes([0x40, 0, 0x20, 0]) + b'News\0Hi\0\0'
+    assert sceneBytes(intro, ['A']) == bytes([0x22, 0]) + b'\n' + boxfont.center('Hi', ScreenWide).encode() + b'\0' + bytes([0x40, 0, 0x20, 26]) + b'Hi\0\0'
     try: parse('CAST A\nINTRO\nLOOK 2\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL HQ\n'); assert False
     except Fail: pass
     for bad in ('CAST A\nMISSION 2 X\n', 'CAST A\nMISSION 1 X\nMAP x\nSPOT 1 2\nGOAL HQ\nBEFORE\nC: HI\n', 'CAST A\nMISSION 1 X\nMAP x\nSPOT 600 2\n'):

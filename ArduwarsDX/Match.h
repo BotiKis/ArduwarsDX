@@ -89,5 +89,5 @@ static __attribute__((noinline)) int skillOn(int side) { return leads.signal[sid
 constexpr uint8_t Levels = 5;
 
 // A story mission's record on the card (storyMissions, tools/story.py).
-enum : uint8_t { MisMap, MisGoal, MisNeeds = 4, MisX, MisY, MisCam, MisName = 9, MisBefore = 11, MisAfter = 13, MisNeedsHigh = 15, MissionSize = 16 };
+enum : uint8_t { MisMap, MisGoal, MisNeeds = 4, MisX, MisY, MisCam, MisName = 11, MisBefore = 13, MisAfter = 15, MisNeedsHigh = 17, MissionSize = 18 };   // MisCam: the camera on its spot, x and y, 2 bytes each
 enum : uint8_t { GoalHQ, GoalDays, GoalTake, GoalEscort, GoalDestroy };   // as tools/story.py. Destroy: no code, every match ends so

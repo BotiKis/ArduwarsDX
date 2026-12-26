@@ -6,7 +6,7 @@
 // Only the rows that change are drawn again. The backgrounds come straight from the card (8 blocks a half), the figures through the cache.
 constexpr uint8_t ShotFrame = 2, SparkFrame = 3, NoFx = 255;
 const int8_t figureXY[3][2] = { { 15, 40 }, { -4, 56 }, { 14, 73 } };   // in the left half, back to front, on the ground. n figures use the last n. Planes fly AirUp rows higher
-constexpr uint8_t FightTop = 26, FightBottom = 122, PlateH = 25, ShotY = 62, AirUp = 16, NameBottom = 13;   // the rows of the figures, the plate with its shields, the shot
+constexpr uint8_t FightTop = 26, FightBottom = 122, PlateH = 25, ShotY = 62, AirUp = 16;   // the rows of the figures, the plate with its shields, the shot
 
 static __attribute__((noinline)) uint8_t figures(uint8_t health) { return uint8_t(health * 3 + 9) / 10; }   // 10-7: 3, 6-4: 2, 3-1: 1
 
@@ -29,14 +29,14 @@ static __attribute__((noinline)) void inHalf(int h, int x, int y, int w, int hig
 static __attribute__((noinline)) void effect(int h, int x, int y, int frame) { inHalf(h, x, y, 32, 32, EffectPieces + frame * EffectRoom); }
 static int idle(uint8_t h) { return (pictureCount + h * 4) >> 3; }   // the halves step in turn: never both in one picture
 static int boomStep(uint8_t h) { return arena.boomHalf == h ? (arena.boomTime + 7) >> 3 : 0; }   // a lost figure: 2 the explosion, 1 its smoke, 0 gone
-// halves: 1 left, 2 right, + 4 only the plate without its name, whose letters would be reads: from row 0 on the number, from NameBottom on all.
+// halves: 1 left, 2 right, + 4 only the plate. The side's name is in the plate's picture (tools/screens.py).
 static void battleRows(int y0, int y1, uint8_t halves) {
   gfx_wait();
   for (uint8_t h = 0; h < 2; h++) {
     if (!(halves & 1 << h)) continue;
     const AWFighter &f = arena.fighters[h];
     uint8_t x0 = h * 64;
-    setClip(halves & 4 && !y0 ? x0 + 46 : x0, y0, x0 + 64, y1);
+    setClip(x0, y0, x0 + 64, y1);
     if (clipY0 >= clipY1) break;
     if (!(halves & 4)) screenRows(BacksStrip + (f.back + h * 14) * 8, x0, 64);
     int first = 3 - figures(f.health), step = idle(h);
@@ -55,12 +55,9 @@ static void battleRows(int y0, int y1, uint8_t halves) {
       if (i >= first && arena.fxFrame != NoFx && arena.fxHalf == h) effect(h, x + (arena.fxFrame < SparkFrame ? 24 : 8), y + 16, arena.fxFrame);   // muzzle flash at the front, sparks in the middle
     }
     if (clipY0 < PlateH) {
-      drawCells(x0, 0, 64, PlateH, PlatePieces + ((f.side * 11 + f.health) * 8 + f.shields) * PlateRoom, 0);
+      drawCells(x0, 0, 64, PlateH, PlatePieces + (((f.side + (match.aiSide != NoAI) * 2) * 11 + f.health) * 8 + f.shields) * PlateRoom, 0);   // PLAYER 1, PLAYER 2, YOU, ENEMY
       for (int i = f.health; i < arena.was[h]; i++) fillRect(x0 + 6 + i * 4, 14, 3, 4, 7);   // the health lost in this fight, in yellow
-      textWhite = true;
-      if (!(halves & 4)) printAt(x0 + 6, 4, sideName(f.side, TX(LOCA_player1), TX(LOCA_player2)));
     }
-    textWhite = false;
   }
   setClip(0, y0, WIDTH, y1);
   if (arena.shotX != NoFx) effect(arena.fxHalf, arena.shotX, ShotY, ShotFrame);
@@ -128,7 +125,6 @@ static void battleShot(uint8_t h, uint8_t left) {
         if (!t.health || !bomb) playSound(t.health ? SoundHit : SoundDestroyed);
       }
       battleRows(0, PlateH, (2 >> h) + 4);
-      battleRows(NameBottom, PlateH, (2 >> h) + 4);
     }
     if (++k == 3) { k = 0; sp ^= 1; }
     battlePictures(1);

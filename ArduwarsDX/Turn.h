@@ -150,7 +150,7 @@ static void drawScene() {
   sent();   // the last picture is on the wire until here
   if (scene == AWScene::Map) drawMap();
   else if (scene == AWScene::Black) fillRect(0, 0, WIDTH, HEIGHT, Black);
-  else if (scene == AWScene::Story || scene == AWScene::Roll) drawStory();
+  else if (scene == AWScene::Story) drawStory();
   else if (scene >= AWScene::Menu) drawMenu();
   else drawBattle();
 }
@@ -344,13 +344,13 @@ struct AWList {          // the menu screen (Title.h)
 struct AWStory {
   int16_t camX, camY;     // the continent's part on screen: x in 2 pixel steps 0-320, y 0-256
   uint8_t faces[2];       // who stands left and right: cast * 4 + face, 255 nobody
-  uint8_t speaker;        // the side whose box shows, 2 a card, 3 the roll, 255 no box
+  uint8_t speaker;        // the side whose box shows, 2 a card, 255 no box
   uint8_t typed, drawn;   // letters of the box shown so far, and those in the picture
   bool full;              // all of them show
-  AWText box;             // the box: the speaker's name, then the text
+  AWText box;             // the box's text, in front of it who speaks (boxByte)
   uint16_t open;          // the missions to pick, a bit each
   uint8_t chosen, shown;  // the mission under the cursor, 255 none, and the one in the picture
-  uint8_t wave;           // the won flags' wave: pictures 0-95, see markBeat in Story.h
+  uint8_t wave;           // the won flags' wave: pictures 0-95, see markBeat in Story.h. In a scene: 1 the credits from the menu
 };
 static union {
   AWBattle arena;
@@ -360,12 +360,6 @@ static union {
 
 static __attribute__((noinline)) uint8_t missionByte(int m, int field) { return cardPeek(storyMissions + 2 + m * MissionSize + field); }
 static AWText missionText(uint8_t m, uint8_t field) { const int low = missionByte(m, field); return TX(storyText) + low + (cardByte() << 8); }
-
-// Who a side is: YOU and ENEMY against the AI, else p1 or p2.
-static AWText sideName(uint8_t side, AWText p1, AWText p2) {
-  if (match.aiSide == NoAI) return side ? p2 : p1;
-  return side == match.aiSide ? TX(LOCA_enemy) : TX(LOCA_you);
-}
 
 // A letter of the top bar at printX: its rows into `rows` of `words` words each (Bar.h).
 static __attribute__((noinline)) void barLetter(uint32_t *rows, int words, int c) {

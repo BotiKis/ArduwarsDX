@@ -8,12 +8,24 @@ S = lambda f: Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__))
 def titles(): return [S(os.path.basename(f)[:-4]) for f in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'standin/title-*.png')))]   # 8 layers, 144 high, the screen is their middle, then the drifting dust
 def big(im, n=2): return im.resize((int(im.width * n), int(im.height * n)), Image.NEAREST)
 
-def sprites(cells, color, ART, head):
+def sprites(cells, color, ART, head, text):
     # the battle scene: stand-ins in tools/standin/, already in the battle's colors, made by spikes/battle/make.py of the workspace.
-    # the figures: army, kind, 4 idle steps, facing right (the game mirrors them). The ships: army, kind, 4 steps, large. The plates: army, health 0-10, 0-7 shields
+    # the figures: army, kind, 4 idle steps, facing right (the game mirrors them). The ships: army, kind, 4 steps, large. The plates: army, health 0-10, 0-7 shields.
+    # The card has them twice, with the side's name in white letters on each: PLAYER 1 and PLAYER 2, then YOU and ENEMY (Battle.h)
     def painted(*a): keep = color.paint; color.paint = lambda im, c, water=(): im; cells(*a); color.paint = keep   # cells() paints: these are painted
     def sheet(name, f, w, h): im = S('battle-' + f); painted(name, im, [(x, y, x + w, y + h) for y in range(0, im.height, h) for x in range(0, im.width, w)], 'Battle')
-    sheet('Fighter', 'units', 48, 48); sheet('Ship', 'ships', 64, 96); sheet('Effect', 'fx', 32, 32); sheet('Boom', 'boom', 48, 48); sheet('Plate', 'plates', 64, 25)
+    sheet('Fighter', 'units', 48, 48); sheet('Ship', 'ships', 64, 96); sheet('Effect', 'fx', 32, 32); sheet('Boom', 'boom', 48, 48)
+    plates = S('battle-plates'); named = Image.new('RGBA', (64, plates.height * 2)); white = color.rgb(color.Sets['Battle'][9]); assert color.Index['Battle'][white] == 9
+    for half in (0, 1): named.paste(plates, (0, half * plates.height))
+    for n in range(named.height // 25):
+        x = 6
+        for c in text['LOCA_' + 'player1 player2 you enemy'.split()[n * 100 // named.height]]:
+            g = boxfont.Data[ord(c) * 16:ord(c) * 16 + 10]
+            for j in range(9):
+                for i in range(8):
+                    if g[1 + j] >> i & 1: named.putpixel((x + i, n * 25 + 4 + j), white + (255,))
+            x += g[0]
+    painted('Plate', named, [(0, y, 64, y + 25) for y in range(0, named.height, 25)], 'Battle')
     heads = color.paintIn('Menu', G(ART, 'menus/headings_80x16.png'), (0, 3, 1, 9)); painted('Head', heads, [(0, y, 80, y + 16) for y in range(48, 96, 16)], 'Menu')   # VICTORY, DEFEAT, DRAW
     _, y0, _, y1 = titles()[8].getbbox()   # the dust in front drifts: the game draws it over the picture
     head.append(f'constexpr uint8_t DustY = {y0}, DustH = {y1 - y0};   // the drifting layer: first row, height')

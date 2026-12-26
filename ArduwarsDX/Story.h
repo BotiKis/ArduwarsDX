@@ -1,7 +1,7 @@
 #pragma once
 // Story mode, carried over from Arduwars FX (see Story.h there): the continent with its missions, the scenes, the end credits.
 // New for this device: the picture is changed in small steps, because everything comes from the card. The continent lies there
-// like a map (V, H, S blocks), flags, portraits, fog and the end picture as pieces. No map is loaded meanwhile: the whole pool is cache.
+// like a map (V, H, S blocks), flags, portraits and fog as pieces, the end credits as one tall picture. No map is loaded meanwhile: the whole pool is cache.
 // The speakers stand on their box, head to hips. The end credits have their own 16 colors, those of the end picture.
 constexpr uint8_t FogMission = 10, SnapDistance = 32;
 constexpr uint8_t DPad = UP_BUTTON | DOWN_BUTTON | LEFT_BUTTON | RIGHT_BUTTON;
@@ -35,21 +35,20 @@ static void drawMark(uint8_t m) {
     fillRect(x - 2, y - 2, 4, 4, Black);
   }
 }
-// The letters of the box or the roll, number `from` up to `to`. Sets story.full when the last one is among them.
+// The letters of the box, number `from` up to `to`. Sets story.full when the last one is among them.
 static void storyLetters(uint8_t top, uint8_t from, uint8_t to) {
-  bool roll = story.speaker == 3;
-  int y = roll ? 119 - (story.open >> 2) : top + 2;
+  int y = top + 2;
   const uint8_t left = 4;
   printX = left;
-  seekText(story.box + textLength(story.box) + 1);
+  seekText(story.box);
   int n = 0;
   for (char c; ; n++) {
     c = cardByte();
-    if (!c || (roll && y >= clipY1)) { story.full = true; return; }
-    if (!roll && n >= to) return;
+    if (!c) { story.full = true; return; }
+    if (n >= to) return;
     if (c == '\n') { printX = left; y += LetterH; }
-    else if (roll ? y > clipY0 - LetterH && y < clipY1 && y >= 0 : n >= from) { printY = y; printChar(c); }
-    else if (!roll) printX += *letter(c);
+    else if (n >= from) { printY = y; printChar(c); }
+    else printX += *letter(c);
   }
 }
 // The fog over the last missions: 6 clouds drift 0 to 3 pixels to the right and back, each its own beat. The time stands still while the camera moves.
@@ -63,15 +62,10 @@ static void storyPrompt() { hint(PromptStamp, isWon(story.shown) ? PromptReplay 
 static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1) {
   setClip(x0, y0, x1, y1);
   if (clipX0 >= clipX1 || clipY0 >= clipY1) return noClip();   // the prompt is drawn after it
-  bool card = (story.speaker | 1) == 3, roll = story.speaker == 3;
+  bool card = story.speaker == 2;
   if (card) {
     fillRect(0, 0, WIDTH, HEIGHT, Black);
     textWhite = true;
-    if (roll) {
-      int top = max(123 + boxByte() * 2 - (story.open >> 2), 0);   // the end picture's, it stays at 0. The menu's roll has none (wave)
-      if (!story.wave) rowsAt(StripBlock + EndStrip, top, HEIGHT, 0, 64);
-      if (top > clipY0) storyLetters(0, 0, 255);   // below the end picture's first row is no text
-    }
   } else {
     fillMap(clipX0, clipY0, clipX1, clipY1);
     if (!isWon(FogMission)) {
@@ -88,12 +82,12 @@ static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1
       if (story.faces[side] != 255) drawCells(side * 72, FaceTop, 56, 80, FacePieces + story.faces[side] * FaceRoom, side * DrawMirror | (side == story.speaker ? 0 : DrawDone));
     if (!card) {   // black below, the name on a tag on the speaker's side
       fillRect(0, SceneTop, WIDTH, HEIGHT - SceneTop, Black);
-      const bool right = boxByte();
-      stamp(TagStamp + (cardPeek(TextBase + story.box) - 'A') * 4 + right * 2, right ? 32 : 0, SceneTop - 5, 13);   // the name's first letter tells who
+      const int tag = boxByte();   // who speaks, and on which side (tools/story.py)
+      stamp(TagStamp + tag * 2, tag & 1 ? 32 : 0, SceneTop - 5, 13);
       textWhite = true;
     }
     storyLetters(card ? CardTop : SceneTop + 10, 0, story.typed);
-  } else if (!card && story.shown < 16 && clipY1 > BadgeTop) {
+  } else if (story.shown < 16 && clipY1 > BadgeTop) {
     noClip();   // the finished bar (tools/prompts.py) is as wide as the screen
     film(BarFilm + story.shown * 5, BarTop, 36);
     if (!story.box) {   // no list over it
@@ -127,15 +121,6 @@ static __attribute__((noinline)) void drawStory() {
     drawAll = false;
     storyRedraw(0, 0, WIDTH, HEIGHT);
     story.drawn = story.typed;
-    return;
-  }
-  if (story.speaker == 3) {   // the roll: a row every 4 pictures, with A held 2 rows every picture
-    uint8_t rows = (story.open >> 2) - story.drawn;
-    if (rows) { gfx_scroll(0, HEIGHT, 0, -rows); storyRedraw(0, HEIGHT - rows, WIDTH, HEIGHT); }
-    story.drawn += rows;
-#ifdef CHSIM
-    checkScreen(HEIGHT, [] { storyRedraw(0, 0, WIDTH, HEIGHT); });
-#endif
     return;
   }
   if (story.speaker < 3) {   // a scene: the next letters
@@ -182,11 +167,38 @@ static void storyBegin() {   // no map from here on: all of the pool is cache
   clearCache(0);
   drawAll = true;
 }
+// The camera goes to mission m's place (MisCam: x, then y, as story.camX and camY), at once or a quarter of the way.
 static void storyCamera(uint8_t m, bool now) {
-  for (uint8_t i = 0; i < 2; i++) {
+  int to = missionByte(m, MisCam);
+  for (int i = 0; i < 2; i++) {
     int16_t &cam = (&story.camX)[i];
-    int to = i ? within(missionByte(m, MisY) * 3 / 2 - 60, 0, 256) & ~1 : within(missionByte(m, MisX) * 3 - 64, 0, 640) / 2;
+    to |= cardByte() << 8;
     cam = now ? to : cam + ((to - cam) >> 2);
+    to = cardByte();
+  }
+}
+// The end credits: one tall finished picture on the card (rollStrip in tools/dxcard.py), the names and under them the end picture, the menu's
+// (wave) with black rows instead. It rolls a row every 4 pictures, with A held 2 rows every picture. B leaves, the menu's also ends by itself.
+// The screen is black when it starts, as the picture's first 119 rows: only the 9 rows below them are drawn then.
+static void roll() {
+  enter(AWScene::Roll);
+  const int end = (RollRows - HEIGHT) * 4;
+  for (int t = 0, at = -LetterH;;) {
+    sent();
+    const int rows = (t >> 2) - at;
+    if (rows) {
+      gfx_scroll(0, HEIGHT, 0, -rows);
+      setClip(0, HEIGHT - rows, WIDTH, HEIGHT);
+      rowsAt(StripBlock + RollStrip + story.wave * RollBlocks, -(at += rows), RollRows, 0, 64);
+      noClip();
+    }
+#ifdef CHSIM
+    checkScreen(HEIGHT, [&] { rowsAt(StripBlock + RollStrip + story.wave * RollBlocks, -at, RollRows, 0, 64); });
+#endif
+    nextPicture();
+    if (story.wave && t >= end) return;
+    t = min(t + (buttonsNow & A_BUTTON ? 8 : 1), end);
+    if (confirmed()) return;
   }
 }
 static void playScene(AWText at) {
@@ -202,29 +214,23 @@ static void playScene(AWText at) {
     if (step & 0x40) { storyCamera(arg, true); at += 2; continue; }
     uint8_t side = step & 3;
     if (step & 0x10) { story.faces[side] = arg; at += 2; continue; }
+    if (side == 3) { roll(); break; }
     story.speaker = side;
     story.box = at + 2;
     story.typed = 0;
     story.full = false;
-    if (side == 3) enter(AWScene::Roll);
     drawAll = true;
     while (true) {
       drawScene();
       nextPicture();
       if (story.typed < 250) story.typed += 2;
-      if (side == 3) {   // the roll: A held makes it 8 times as fast, 2 rows every picture
-        const int end = (123 + boxByte() * 2) * 4;
-        if (story.wave && story.open >= end) break;
-        story.open = min(story.open + (buttonsNow & A_BUTTON ? 8 : 1), end);
-      } else if (backed()) goto skip;
+      if (backed()) goto skip;
       if (confirmed()) {
         if (story.full) break;
         story.typed = 250;
       }
     }
-    if (side == 3) break;
     at = story.box + textLength(story.box) + 1;
-    at += textLength(at) + 1;
   }
 skip:
   story.speaker = 255;
