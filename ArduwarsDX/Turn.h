@@ -554,8 +554,8 @@ static void startTurn() {
   skipping = false;
   viewer = shown;
   const bool over = !aiTurn && LinesNext >> skillOn(side) & 1;
-  leads.signal[side] = 0;   // the own skill of the last turn is over, a new unit may signal
-  if (FreeSignals) for (int i = 0; i < match.unitCount[side]; i++) unitOf(side, i).signaled = 0;
+  leads.signal[side] = 0;   // the own skill of the last turn is over, the enemy no longer sees the units that signaled
+  for (int i = 0; i < match.unitCount[side]; i++) unitOf(side, i).signaled = 0;
   saveMatch();   // the match as the turn starts
   upkeep();
   labCheck();
@@ -695,11 +695,6 @@ static void removeUnit(uint8_t side, uint8_t i) {
   uint8_t last = --match.unitCount[side];
   unitOf(side, i) = unitOf(side, last);
   moveBit(match.cargo[side], i, last);
-  if (FreeSignals) return;
-  uint8_t &s = leads.signal[side];   // the one that signaled moves along, or is gone
-  const int n = s & SignalLost;
-  if (n == i + 1) s |= SignalLost;
-  else if (n == last + 1) s = (s & SkillUsed) | (i + 1);
 }
 static void destroyUnit(uint8_t side, uint8_t i) {
   AWUnit &u = unitOf(side, i);
