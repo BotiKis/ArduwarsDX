@@ -19,6 +19,7 @@ static __attribute__((noinline)) uint8_t aimFirst() {
     AWUnit &e = enemy(foes[chosen]);
     cursorC = e.c;
     cursorR = e.r;
+    if (was != chosen) { face(selected(), e.c, e.r); mapChanged = true; }   // the unit looks at the enemy under the sight
     const int cx = fx(chosen), cy = fy(chosen);
     const bool moved = glideTo(within(camX, cx - WIDTH + 28, cx - 28), within(camY, cy - HEIGHT + 44, cy - BarH - 24));   // only as far as the enemy needs
     if (was != chosen) prepareCursor();
