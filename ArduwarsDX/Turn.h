@@ -187,7 +187,6 @@ static __attribute__((noinline)) void shopAgain(int x, int y0, int y1) { redrawP
 static void viewAgain() { shopAgain(0, 0, HEIGHT); }
 const AWCard WholeView = { 1, 7, WIDTH - 2, HEIGHT - 14, 0, 0 };
 enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OSignal, OReturn };   // the orders and their places
-extern const AWText orders[];
 // A list of strips to pick from. The options are the texts of `list` whose bit is set in `shown`, `number` goes in front of the first one.
 // B picks: returns the text's place in the list. A: -1. title 0: none.
 static void sceneColors();
@@ -240,7 +239,6 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
 // The answers of every question, and the orders (unitMenu).
 const AWText noYes[] = { TX(LOCA_no), TX(LOCA_yes), TX(LOCA_no) };   // noYes + 1: YES, NO (the buy box)
 static __attribute__((noinline)) bool isYes(AWText text) { return showBox(text, noYes, 3) == 1; }
-extern const AWText orders[] = { TX(LOCA_load), TX(LOCA_attack), TX(LOCA_capture), TX(LOCA_unload), TX(LOCA_fortify), TX(LOCA_skipTurn), TX(LOCA_moveOrder), 0, TX(LOCA_return) };
 
 // One line on a band across the screen, B or A closes it. unit: with the selected unit on it, away from where it stands. A map's goal has nobody.
 static void newColors(int n);
@@ -878,7 +876,7 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
     if (!boarding) {
       shown = canFortify ? 1 << OFortify : u.fortified ? 1 << OSkip : 1 << OMove;   // a walk clears Fortify
       if (!unloading) {
-        if (markTargets()) shown |= 1 << OAttack;
+        if (hasTarget()) shown |= 1 << OAttack;
         if (canCapture) shown |= 1 << OCapture;
         if (!ambushed && !dist(u.c, u.r, startC, startR) && canSignal()) shown |= 1 << OSignal;   // it has not moved
         if (loadOf(selSide, u.c, u.r)) shown |= 1 << OUnload;
@@ -1134,15 +1132,14 @@ static void endTurnMenu() {
   }
 }
 
-// The arrow's tiles from step `from` on are drawn again.
-static void arrowRect(uint8_t from, AWRect &to = dirty) {
-  if (!arrowOn) return;
+// The tiles of an arrow from step `from` on are drawn again.
+static __attribute__((noinline)) void arrowRect(const uint8_t *path, int length, int from, AWRect &to) {
   uint8_t c = startC, r = startR;
-  for (int i = 0; i <= pathLength; i++) {
+  for (int i = 0; i <= length; i++) {
     if (i >= from) growTile(to, c, r);
-    if (i == pathLength) break;
-    c += dirCR[pathDir[i]][0];
-    r += dirCR[pathDir[i]][1];
+    if (i == length) break;
+    c += dirCR[path[i]][0];
+    r += dirCR[path[i]][1];
   }
 }
 // The arrow goes to the cursor's tile now. Only the tiles from the first other step on are drawn again.
@@ -1153,19 +1150,9 @@ static void newPath() {
   buildPath(cursorC, cursorR);
   if (was && arrowOn) while (same < length && same < pathLength && old[same] == pathDir[same]) same++;
   none(arrowBox);
-  arrowRect(0, arrowBox);
-  arrowRect(same);
+  if (arrowOn) { arrowRect(pathDir, pathLength, 0, arrowBox); arrowRect(pathDir, pathLength, same, dirty); }
   arrowShown = arrowOn;   // its tiles are all in the dirty rectangle
-  if (!was) return;
-  for (int i = 0; i < MaxPath; i++) { uint8_t d = pathDir[i]; pathDir[i] = old[i]; old[i] = d; }   // the old one's tiles too
-  uint8_t now = pathLength;
-  bool on = arrowOn;
-  pathLength = length;
-  arrowOn = true;
-  arrowRect(same);
-  arrowOn = on;
-  pathLength = now;
-  memcpy(pathDir, old, MaxPath);
+  if (was) arrowRect(old, length, same, dirty);   // the old one's tiles too
 }
 
 // Once per picture on the map.

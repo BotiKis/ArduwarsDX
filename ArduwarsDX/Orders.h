@@ -64,14 +64,11 @@ static uint8_t orderList(int shown, int backX, int backY) {
   const int ux = unitX(u) + 12, uy = unitTop(u) + 12, span = (mapW + mapH) * 12;
   uint8_t list[8];
   AWStrips s = {};
-  for (int o = 0; o <= OReturn; o++) if (shown >> o & 1) { list[s.count] = o; s.add(o == OSignal ? SignalLabel + army() * LabelSize : label(orders[o])); }
+  for (int o = 0; o <= OReturn; o++) if (shown >> o & 1) { list[s.count] = o; s.add(OrderLabel + (army() * 18 + o) * LabelSize); }
   if (list[0] == OAttack) s.chosen = 1;   // that is where it comes from
   glideCam(within(ux - 38, -48, 2 * span - WIDTH + 48), within(uy - 66, -24, span + 48 - HEIGHT));
   s.x = within(ux - camX + 14, 57, shown >> OSkip & 1 ? 63 : 69) | 1;   // clear of the unit, SKIP TURN and CAPTURE still fit
-  if (s.x > 57) for (int i = 0; i < s.count; i++) {   // smaller words
-    if (list[i] == OSignal) s.text[i] += 2 * LabelSize;
-    else s.text[i] = LabelStamp + army() * LabelLook + TightLabel + (list[i] - (list[i] == OReturn)) * LabelSize;   // SIGNAL is not among them
-  }
+  if (s.x > 57) for (int i = 0; i < s.count; i++) s.text[i] += 9 * LabelSize;   // smaller words
   const int y = within(uy - camY - s.height() / 2, leads.who[0] ? BarH + 1 : BarDay + 2, HEIGHT - 4 - s.height());   // under the strips on the right
   openCard(true);
   uint8_t result;

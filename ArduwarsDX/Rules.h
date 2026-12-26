@@ -300,23 +300,13 @@ static bool isTarget(uint8_t i) {
   return d <= unitReach(u.kind()) && !inside(selSide ^ 1, i) && (d == 1 || !hidden(i)) && damage(u, e);
 }
 
-// Marks the targets in the range bits, on a window around the unit (reach 4 fits). Returns how many.
+// The selected unit has a target.
 // A unit with reach over 1 can not move and attack in the same turn.
-static uint8_t markTargets() {
+static bool hasTarget() {
   AWUnit &u = selected();
-  rangeC = int8_t(u.c) - RangeHalf;
-  rangeR = int8_t(u.r) - RangeHalf;
-  memset(way, 0, sizeof way);
-  uint8_t c = u.c, r = u.r;
-  if (unitReach(u.kind()) > 1 && (c != startC || r != startR)) return 0;
-  uint8_t n = 0;
-  for (uint8_t i = 0; i < enemyCount(); i++) {
-    if (!isTarget(i)) continue;
-    AWUnit &e = enemy(i);
-    way[wayAt(e.c, e.r)] = 16;
-    n++;
-  }
-  return n;
+  if (unitReach(u.kind()) > 1 && (u.c != startC || u.r != startR)) return 0;
+  for (int i = 0; i < enemyCount(); i++) if (isTarget(i)) return 1;
+  return 0;
 }
 
 // The path to a reached tile (c, r), walked back.

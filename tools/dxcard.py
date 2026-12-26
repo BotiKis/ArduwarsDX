@@ -342,6 +342,17 @@ def main(names):
     chars, charData = charpics.load(); charAt = len(strip) // 512; strip += charData
     const('PromptStamp', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.data(dict(texts()))   # from BakeBlock on, as the menus' pictures
     const('BarFilm', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.bars(story.parse(features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()))[1])
+    # The orders' strips once more, in the order of the orders (Turn.h, OLoad to OReturn): for each army the 9 with the usual words, then the 9
+    # with smaller words. Orders.h works their places out. SIGNAL's four come from the characters' pictures, the others from the menus'.
+    bake = menuAt + menu['bake']; num = menu['numbers']; L = 194   # LabelSize in Strips.h
+    labelAt = lambda n: bytes(strip[(bake + n) * 512:(bake + n + L) * 512])
+    usual = [menu['texts'].get('LOCA_' + n, 0) for n in 'load attack capture unload fortify skipTurn moveOrder'.split()] + [None, menu['texts']['LOCA_return']]
+    const('OrderLabel', len(strip) // 512 - bake)
+    for a in (0, 1):
+        for tight in (0, 1):
+            for o in range(9):
+                if o == 7: strip += labelAt(charAt - bake + chars['at']['SignalLabel'] + (tight * 2 + a) * L)
+                else: strip += labelAt(num['LabelStamp'] + a * num['LabelLook'] + (num['TightLabel'] + (o - (o == 8)) * L if tight else usual[o]))
     for name, n in menu['strips'].items(): const(name, menuAt + n)
     for name, n in menu['numbers'].items(): const(name, n)
     pieceBlocks = (len(lines) + 1) // 2
