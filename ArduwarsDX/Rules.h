@@ -423,7 +423,7 @@ static union {
   struct { uint8_t c[2], r[2], jobs, next, row; } fog;   // next, row: column and row in the box
   struct {
     uint8_t goalC, goalR, goalB;   // the goal of the unit that thinks: a tile, and its building or 255
-    int16_t best;                  // the best tile so far while scoring: its score, place, the enemy to attack
+    int best;                      // the best tile so far while scoring: its score, place, the enemy to attack
     uint8_t bestC, bestR, target;
   } ai;
 } work;

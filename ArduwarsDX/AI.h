@@ -18,6 +18,39 @@
 
 constexpr uint8_t FarAway = 127;
 
+// How well it thinks: a number per skill (tools/ai in the workspace finds them), all 0 plays as Arduwars 1.1. Money, dice and sight never differ.
+enum Dial : uint8_t {
+  DOn,      // 1: the skills below count
+  DWorth,   // an attack counts the cash it destroys (16ths)
+  DBack,    // less the cash the hit back costs (16ths)
+  DKill,    // more for a unit destroyed (16ths of its price for full health)
+  DEager,   // any attack, 8 each
+  DDanger,  // less for a tile where the enemies it knows can hit it next turn (16ths of the cash)
+  DTeam,    // each own unit within 3 tiles makes that danger count less (8ths)
+  DHealAt,  // with this health or less it goes back to a building that heals
+  DHeal,    // standing on such a building (16ths of the cash that heals)
+  DOrder,   // 1: guns and the RAM attack first, then the others that can, then the rest moves
+  DClaim,   // steps a building counts farther when another unit goes there already
+  DBuyBack, // buying: less for what the enemies it knows do to the new unit (16ths)
+  DBuyCost, // buying: low buys for the best price, high the strongest unit (units of 1000)
+  DFoot,    // buying: foot units at most (16ths of the army)
+  DGrab,    // buying: Soldiers first while there are fewer foot units than this part (16ths) of the buildings that are not its own
+  DPush,    // a step closer to the goal (4 in Arduwars 1.1)
+  DGun,     // buying: more for units that shoot far (16ths)
+  DFleet,   // buying: that many ships and that many planes at most (5 in Arduwars 1.1)
+  DBold,    // a big army minds danger less (16ths off with a full one)
+  DUlt,     // the ultimate waits until it brings this much cash (320 each)
+  DSlip,    // chance on top of every tile's score: with more it often takes a move that is only nearly the best
+  DialCount
+};
+#ifdef AWDIALS
+static uint8_t dials[2][DialCount];   // the test tool sets them per side
+static int mind(Dial d) { return dials[selSide][DOn] ? dials[selSide][d] : 0; }
+#else
+static constexpr uint8_t dials[DialCount] = {};
+static constexpr int mind(Dial d) { return SmartComputer ? dials[d] : 0; }
+#endif
+
 // The AI's view: marks the enemy units it sees now. Seen stays seen for the rest of its turn.
 static void aiLook() {
   labCheck();
@@ -45,6 +78,33 @@ static uint8_t aiValue(AWUnit &e) {
   if (b != 255 && mine(b)) v += bldKind ? 20 : 40;
   return v;
 }
+
+// The cash in units of 10 that a hit of `hit` on unit d destroys.
+static int cash(const AWUnit &d, int hit) { return min(hit, int(d.health)) * unitPrice[d.kind()]; }
+
+// The cash the enemies it knows can destroy next turn when unit u stands on its tile, as the crow flies. Enemy `gone` will not be there.
+static __attribute__((noinline)) int dangerAt(const AWUnit &u, int gone) {
+  int sum = 0;
+  for (int i = 0; i < enemyCount(); i++) {
+    if (hidden(i) || i == gone) continue;
+    const AWUnit &e = enemy(i);
+    const int reach = unitReach(e.kind());
+    if (distance(u, e) <= (reach > 1 ? reach : unitMove[e.kind()] + 1)) sum += damage(e, u, true);
+  }
+  if (!sum) return 0;
+  sum = 8 * cash(u, sum);
+  int friends = 0;
+  if (mind(DTeam)) for (int i = 0; i < match.unitCount[selSide]; i++) {
+    const AWUnit &o = unitOf(selSide, i);
+    if (i != selUnit && !inside(selSide, i) && unitStat(o.kind(), 0) && distance(u, o) <= 3) friends++;
+  }
+  return sum / (8 + friends * mind(DTeam));
+}
+
+// Building kind b heals a unit of kind k (upkeep in Turn.h).
+static bool heals(int b, int k) { return moveClass(k) < 2 ? b != 3 && b != 4 : b == (k < FirstShip ? 3 : 4); }
+
+static uint8_t claimed[MaxBuildings / 8];   // buildings that foot units go to this turn
 
 // The goal: the closest of the enemy units it knows, the enemy HQ, and for infantry the buildings it can
 // capture. Buildings, and enemy units standing on one, by route. Other enemy units by straight distance, for land
@@ -83,6 +143,7 @@ static __attribute__((noinline)) void aiGoal() {
         closeness = routeAt(u.c, u.r, u.kind(), b);
         if (mine(b) && closeness > near) closeness += 128;
       }
+      if (mind(DOn) && !damage(u, e)) continue;   // it can not hit that one
       if (closeness && isEscort(e)) closeness = 255;   // the escort first, if it knows a way
     } else {
       // the enemy HQ, for infantry a building to take, for ships a shipyard
@@ -100,9 +161,21 @@ static __attribute__((noinline)) void aiGoal() {
       if (closeness) {
         if (role == 1) role = 0;
         if (bldKind == 2) closeness += 12;   // a workshop to take counts 12 steps (4 soldier turns) closer
+        if (mind(DClaim) && foot && bitAt(claimed, b)) closeness = max(closeness - mind(DClaim), 1);
       }
     }
     if (closeness > best) { best = closeness; work.ai.goalC = c; work.ai.goalR = r; work.ai.goalB = b; }
+  }
+  // Hurt: back to the closest free building that heals it.
+  if (u.health <= mind(DHealAt)) {
+    int back = 0;
+    for (int b = 0; b < buildingCount; b++) {
+      readBuilding(b);
+      const int on = unitAt(selSide, bldC, bldR);
+      if (!mine(b) || !heals(bldKind, u.kind()) || (isShop(bldKind) && moveClass(u.kind()) < 2) || (on != 255 && on != selUnit)) continue;
+      const int way = routeAt(u.c, u.r, u.kind(), b);
+      if (way > back) { back = way; best = way; work.ai.goalC = bldC; work.ai.goalR = bldR; work.ai.goalB = b; }
+    }
   }
   if (role == 1) stranded++;
   // An empty AIRLIFT flies to the closest soldier that stands still.
@@ -143,20 +216,27 @@ static __attribute__((noinline)) void aiScoreTile(int c, int r) {
   // get closer to the goal along a real route (enemy units: straight), prefer cover
   int closeness = work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, u.kind(), work.ai.goalB);
   uint8_t cover = isPlane(u.kind()) ? 0 : coverAt(c, r);   // planes get no cover
-  score += 4 * closeness;
+  score += (mind(DOn) ? mind(DPush) : 4) * closeness;
   // Capture, the enemy HQ most of all. New in Arduwars FX: a unit that can not capture stands next to a
   // building that is not the AI's, not on it (in 1.1 a tank parked on the HQ and blocked the infantry),
   // and no unit stays on the AI's own shops (they blocked the buying on ISLANDS). A unit on its own lab stays
   // there: the AI sees the whole map (step 10).
   uint8_t b = buildingAt(c, r);
-  if (b != 255 && (!mine(b) ? !foot : isShop(bldKind))) score -= 16;
+  if (b != 255 && (!mine(b) ? !foot : isShop(bldKind))) score -= mind(DOn) && mine(b) ? 250 : 16;
   else if (b != 255) score += !mine(b) ? (bldKind ? 200 : 1000) : bldKind == Lab ? 64 : 0;
   // Infantry on a building it can take captures it, an enemy next to it or not (it fought instead), and finishes
   // what it started: leaving the building starts the capture over.
   bool take = b != 255 && !mine(b) && foot;
+  const bool shop = isShop(bldKind) && moveClass(u.kind()) < 2;   // no land unit heals on a shop, it is in the way there
+  if (mind(DHeal) && !shop && u.health < FullHealth && b != 255 && mine(b) && heals(bldKind, u.kind())) score += mind(DHeal) * cash(u, min(FullHealth - u.health, 2)) / 16;
+  AWUnit there = u;   // as it would stand on this tile
+  there.c = c;
+  there.r = r;
+  if (c != startC || r != startR) there.fortified = 0;
   if (take && c == startC && r == startR) score += 200;
   // attack (units with reach over 1 only without moving), and how close the nearest enemy it knows is
   int tileTarget = 255, hit = 0, near = 255;
+  bool kills = false;
   int shot = !unloading && (reach == 1 || (c == startC && r == startR)) ? reach : 0;   // how far it hits from this tile
   for (uint8_t i = 0; i < enemyCount(); i++) {
     AWUnit &e = enemy(i);
@@ -164,15 +244,28 @@ static __attribute__((noinline)) void aiScoreTile(int c, int r) {
     uint8_t d = dist(e.c, e.r, c, r);
     if (d < near) near = d;
     if (d > shot || take) continue;
-    uint8_t v = aiValue(e);
+    int v = aiValue(e);
+    if (mind(DOn) && v) {
+      const int plan = damage(u, e), won = cash(e, plan);
+      const bool dead = plan >= e.health;
+      v = 10 * (v - plan) + (mind(DWorth) * won + mind(DKill) * dead * 10 * unitPrice[e.kind()]) / 16 + 8 * mind(DEager) + 1;
+      if (!dead && d == 1 && reach == 1 && unitReach(e.kind()) == 1) {
+        AWUnit left = e;
+        left.health -= plan;
+        v -= mind(DBack) * cash(u, damage(left, there, true)) / 16;
+      }
+      if (v > hit) kills = dead;
+    }
     if (v > hit) { hit = v; tileTarget = i; }
   }
   // Movement (new in Arduwars FX): with an enemy within 3 tiles cover counts double. No hit from this tile:
   // 4 off within 2 tiles of an enemy (no free hits), and 20 off next to one for a unit with reach over 1.
   score += near <= 3 ? 2 * cover : cover;
-  if (hit) score += 100 + 10 * hit;
+  if (mind(DDanger)) score -= mind(DDanger) * (384 - mind(DBold) * match.unitCount[selSide]) * (dangerAt(there, kills ? tileTarget : 255) / 8) / (16 * 48);
+  if (hit) score += mind(DOn) ? hit : 100 + 10 * hit;
   else score -= (role == 2 && near <= 10 ? 100 : 0) + (near <= 2 ? 4 : 0) + (reach > 1 && near <= 1 ? 20 : 0);
   // a random 0-3 on top only decides between tiles that tie
+  if (mind(DSlip)) score += nextRandom() * mind(DSlip) / 16;
   score = 4 * score + (nextRandom() >> 6);
   if (score > work.ai.best) { work.ai.best = score; work.ai.bestC = c; work.ai.bestR = r; work.ai.target = tileTarget; }
 }
@@ -201,7 +294,8 @@ static void aiStay() {
 }
 
 // One unit's move: plan in pieces, walk (hidden in the player's fog), then attack, capture or fortify.
-static void aiMove() {
+// only: a unit without a target waits for a later round, false.
+static bool aiMove(bool only) {
   AWUnit &u = selected();
   mapPicture();   // the last unit's draw list rebuild and the range flood each get their own picture
   floodRange();
@@ -216,6 +310,8 @@ static void aiMove() {
     if (work.ai.target == 255) { aiStay(); aiScore(); }
     else u.seen = 0;
   }
+  if (only && work.ai.target == 255) return false;
+  if (mind(DClaim) && isFoot(u.kind()) && work.ai.goalB != 255) setBit(claimed, work.ai.goalB);
   uint8_t target = work.ai.target, bestC = work.ai.bestC, bestR = work.ai.bestR, carrier = unitAt(selSide, bestC, bestR);
   tracePath(bestC, bestR);
   mapPicture();
@@ -246,12 +342,12 @@ static void aiMove() {
     unloading = false;
     if (!pathLength) setBit(match.cargo[selSide], selUnit);
     refreshMap();
-    return;
+    return true;
   }
   if (!ambushed && carrier != 255 && carrier != selUnit) {   // it walked onto a ferry
     setBit(match.cargo[selSide], selUnit);
     refreshMap();
-    return;
+    return true;
   }
   // Ambushed: the plan is off. It attacks from where it stands (reach 1 only, it has moved), no capture.
   if (ambushed) {
@@ -265,13 +361,13 @@ static void aiMove() {
     AWUnit &e = enemy(target);
     aiShow(e.c, e.r);
     fight(target);   // the unit may be gone after this
-    return;
+    return true;
   }
   int b = toTake(u);
   if (!ambushed && b != 255) {
     aiShow(u.c, u.r);
     capture(b);
-    return;
+    return true;
   }
   // a ferry next to the building it goes to: the first soldier inside moves next (aiPlay), out onto the building
   uint8_t k = cargoAt(selSide, u.c, u.r, 0);
@@ -280,16 +376,17 @@ static void aiMove() {
     unitOf(selSide, k).moved = 0;
     selUnit = k;
     unloading = true;
-    return;
+    return true;
   }
   // it stayed with nothing to attack or capture: it signals, land units with an enemy near and all with a full bar fortify
   if (!pathLength && !ambushed && !inside(selSide, selUnit) && canSignal() && (moveClass(u.kind()) > 1 || !enemyNear())) {
     aiShow(u.c, u.r);
     signalNow();
-    return;
+    return true;
   }
   if (!pathLength && moveClass(u.kind()) < 2) u.fortified = 1;
   if (!pathLength) refreshMap();
+  return true;
 }
 
 // What a unit of kind k is worth against the enemy units it saw: the cash one attack on each of them would destroy.
@@ -308,6 +405,27 @@ static __attribute__((noinline)) uint16_t shopValue(uint8_t k) {
   return v;
 }
 
+// The same with all it thinks of: the cash of its attack less that of theirs, per cash it costs. A small army of every sort counts too, so that it
+// buys well before it sees anybody.
+static __attribute__((noinline)) int shopWorth(int k) {
+  AWUnit u = {}, e = {};
+  u.type = k;
+  u.health = e.health = FullHealth;
+  u.c = e.c = bldC;   // at the shop: the same cover for both
+  u.r = e.r = bldR;
+  static const uint8_t usual[6] = { 0, 0, 3, 5, 7, 10 };   // Soldiers, Scout, Tank, Artillery, Heli
+  int v = 0;
+  for (int i = -6; i < enemyCount(); i++) {
+    if (i >= 0) {
+      if (hidden(i)) continue;
+      e = enemy(i);
+    } else e.type = usual[i + 6];
+    v += (cash(e, damage(u, e)) - mind(DBuyBack) * cash(u, damage(e, u, true)) / 16) * (i < 0 ? 1 : 2);
+  }
+  if (unitReach(k) > 1 && v > 0) v = v * (16 + mind(DGun)) / 16;
+  return max(64 * v / (unitPrice[k] + 10 * mind(DBuyCost)), 1);
+}
+
 // The AI's turn: its units one by one, then it buys, then it ends the turn.
 // Buying: the shipyards first, the airports next, the workshops last, each free shop one unit: the one that is worth the most
 // against the enemy units it saw (shopValue). Nothing seen: the cheapest, a ship only when the player can have ships.
@@ -320,9 +438,32 @@ static __attribute__((noinline)) uint16_t shopValue(uint8_t k) {
 // Saving: with 8 or more units and less than 220 (enough for any unit) a coin decides each turn: buy nothing, or buy as usual.
 // The skill, once it is charged and helps now: 6 health missing for NEVER GIVE UP and PATCH UP, a building under capture for FORECLOSURE, FUNNEL
 // FUNDS always, SPARE PARTS when a hurt unit can destroy an enemy near it, the others with 2 enemy units in sight.
+// The cash its units can destroy this turn, each its best attack as the crow flies.
+static int aiStrike() {
+  int sum = 0;
+  for (int i = 0; i < match.unitCount[selSide]; i++) {
+    const AWUnit &u = unitOf(selSide, i);
+    const int reach = unitReach(u.kind());
+    int most = 0;
+    if (!inside(selSide, i)) for (int k = 0; k < enemyCount(); k++)
+      if (!hidden(k) && distance(u, enemy(k)) <= (reach > 1 ? reach : unitMove[u.kind()] + 1)) most = max(most, cash(enemy(k), damage(u, enemy(k))));
+    sum += most;
+  }
+  return sum;
+}
 static bool aiSkill() {
   int hurt = 0, take = 0, foes = 0, parts = 0;
   const int who = leads.who[selSide];
+  if (mind(DUlt) && (who == Mira || who == Branka || who == Orm || who == Tomas)) {
+    int gain = -aiStrike();
+    if (who == Tomas) { gain = 0; for (int i = 0; i < match.unitCount[selSide]; i++) { const AWUnit &u = unitOf(selSide, i); gain += min(FullHealth - u.health, 2) * unitPrice[u.kind()]; } }
+    else {
+      leads.signal[selSide] |= SkillUsed;
+      gain += aiStrike();
+      leads.signal[selSide] &= ~SkillUsed;
+    }
+    return gain >= 32 * mind(DUlt);
+  }
   for (int i = 0; i < match.unitCount[selSide]; i++) {
     AWUnit &u = unitOf(selSide, i);
     hurt += FullHealth - u.health;
@@ -338,16 +479,15 @@ static __attribute__((noinline)) void aiPlay() {
   selSide = match.side;
   if (leads.charge[selSide] == FullCharge && aiSkill()) useSkill();
   stranded <<= 4;
-  for (selUnit = 0; selUnit < match.unitCount[selSide] && !winner;)
-    if (selected().moved) selUnit++;
-    else {
-      aiMove();
-      if (!unloading) selUnit = 0;   // a unit may be gone: the last one took its place
-    }
+  if (mind(DClaim)) memset(claimed, 0, sizeof claimed);
+  for (int round = mind(DOrder) ? 0 : 2; round < 3; round++)   // guns and the RAM with a target, all with a target, all
+  for (stranded &= 0xF0, selUnit = 0; selUnit < match.unitCount[selSide] && !winner;)
+    if (selected().moved || (!round && unitReach(selected().kind()) < 2 && selected().kind() != Ram) || !aiMove(round < 2 && !unloading)) selUnit++;
+    else if (!unloading) selUnit = 0;   // a unit may be gone: the last one took its place
   if (winner) return;
   bool yard = false;   // the player can have ships
   int ferries = 0, planes = 0, ships = 0, infantry = 0, units = match.unitCount[selSide], i;
-  for (i = buildingCount; i--;) { readBuilding(i); yard |= bldKind == 4 && ownerOf(i) == uint8_t(2 - selSide); }
+  for (i = buildingCount; i--;) { readBuilding(i); yard |= bldKind == 4 && ownerOf(i) == uint8_t(2 - selSide) && (!mind(DOn) || seenBy(selSide, bldC, bldR)); }
   AWUnit *own = &unitOf(selSide, 0);
   for (i = units; i; i--, own++) {
     int k = own->kind();
@@ -357,23 +497,28 @@ static __attribute__((noinline)) void aiPlay() {
     if (cls == 3) ships++;
     else if (cls == 2) planes++;
   }
+  int free = 0;   // buildings to take
+  if (mind(DGrab)) for (i = 0; i < buildingCount; i++) free += !mine(i);
   uint8_t hq = enemyHQ(selSide);
-  for (int top = 4; top > 1; top--) if (top == 2 || (top == 4 ? ships : planes) < 5)   // the building kind of this round: shipyards, airports, workshops
+  for (int top = 4; top > 1; top--) if (top == 2 || (top == 4 ? ships : planes) < (mind(DOn) ? mind(DFleet) : 5))   // the building kind of this round: shipyards, airports, workshops
   for (uint8_t b = 0; b < buildingCount && match.unitCount[selSide] < MaxUnits; b++) {
     readBuilding(b);
     if (!mine(b) || bldKind != top || unitOn(bldC, bldR)) continue;
     uint8_t choice = 255;
     bool foot = top == 2 && (infantry < 3 || infantry < units / 4);
-    uint16_t best = 0;
+    int best = 0;
     for (uint8_t k = 0; k < KindCount; k++) {
       int cls = moveClass(k), sold = cls + 1;   // where it is sold, the building kinds 2 to 4
       if (!cls) sold = 2;
       if (sold != top) continue;
       if (!canPay(k) || (foot && cls)) continue;
+      const bool grab = infantry < free * mind(DGrab) / 16;
+      if (top == 2 && grab && k) continue;
+      if (!grab && mind(DFoot) && !cls && infantry >= max(4, units * mind(DFoot) / 16) && canPay(4)) continue;   // enough of them
       if (top < 4 && (cls || infantry >= 3) && hq < buildingCount && !routeAt(bldC, bldR, k, hq)) continue;   // no enemy HQ: any. Ships have no route to a land HQ
       mapPicture();
-      uint16_t v = shopValue(k) >> (nextRandom() >> 6);
-      if (isFerry(k) && !ferries && stranded & 15) v = 65535;   // one at a time
+      int v = mind(DOn) ? shopWorth(k) * (256 - (nextRandom() >> 2)) / 256 : shopValue(k) >> (nextRandom() >> 6);
+      if (isFerry(k) && (mind(DOn) ? 3 * ferries < (stranded & 15) : !ferries && stranded & 15)) v = 1 << 30;   // one at a time
       if (v > best || (choice == 255 && !isFerry(k) && (top < 4 || yard))) { best = v; choice = k; }
     }
     if (choice == 255) continue;
