@@ -19,6 +19,7 @@ def load(): head, data = lzma.decompress(open(File, 'rb').read()).split(b'\n', 1
 # Player 1's menus, messages and prompts in a match have the color of its units' marks, number 2: its character's (user, 2026-12-27). The baker draws them in 14, which stays light blue.
 Mine = bytes((2 if v & 15 == 14 else v & 15) | (2 if v >> 4 == 14 else v >> 4) << 4 for v in range(256))
 def own(head, data):   # -> the pictures so, and NO and YES as they were: the main menu asks with them, there 14 is the entry's color
+    faces = head['numbers']['ColorsFace']; assert not any(faces <= v < faces + 7 for k, v in head['numbers'].items() if k.startswith('Colors') and k != 'ColorsFace'), 'the turn bands\' colors are painted over'
     n, data = head['numbers'], bytearray(data); at = lambda i: (head['bake'] + i) * 512
     answers = b''.join(bytes(data[at(head['texts'][t]):at(head['texts'][t] + 194)]) for t in ('LOCA_no', 'LOCA_yes'))
     kinds = (n['NearStamp'] - n['ShopStamp']) // 1920
