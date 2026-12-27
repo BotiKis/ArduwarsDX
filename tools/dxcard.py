@@ -542,7 +542,7 @@ def leadSets(P, C, tints):
         s = list(C[w - 1])
         if side: s[15], s[14], s[8] = s[14], s[8], P[0][8]
         s = army(s, a, b, False, w)
-        if not side: s[2], s[14] = tints[a - 1][1], P[0][14]   # side 1 has it in 2, the top bar stays light blue
+        if not side: s[2], s[14] = tints[a - 1][1], P[0][14]   # side 1 has it in 2, its flags and units stay light blue
         return s
     def versus(a, b):
         if not (a and b): return [0] * 16

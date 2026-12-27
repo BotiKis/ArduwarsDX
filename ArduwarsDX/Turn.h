@@ -341,11 +341,9 @@ static AWText missionText(uint8_t m, uint8_t field) { const int low = missionByt
 
 // The top bar into the screen buffer. Every 2 rows its strips lean 1 pixel to the left.
 static __attribute__((noinline)) void paintBar() {
-  // the strip, its letters, its edge and lines, the units' strip, its letters. Numbers of the map's colors:
-  // Aldren light steel with white and steel, the enemy dark gray with red and black
-  static const uint8_t looks[2][5] = { { 14, 0, 9, 6, 9 }, { 8, 9, 15, 0, 9 } };
+  // the strip in the light color of the side's character with black letters, its edge and lines white, the strips under it black with white letters (user, 2026-12-27)
   const int side = aiTurn ? match.side : viewer, cash = match.money[viewer] * 100, ready = aiTurn ? 0 : readyUnits(side);
-  const uint8_t *look = looks[side];
+  const uint8_t color = leads.who[side] == Sable ? 1 : side ? 15 : 2;   // Sable's is the gray of its menus, 2 and 15 are white on the map (boxColor)
   const AWText under = aiTurn ? TX(LOCA_enemyTurn) : TX(LOCA_ready);
   textWhite = false;
   bar.units = aiTurn || ready ? textWidth(under, ready ? 13 + numberWidth(ready) : 13) : 0;
@@ -359,24 +357,24 @@ static __attribute__((noinline)) void paintBar() {
     const uint32_t all = y == BarDay - 1 || y == BarH - 1 ? 0 : 0x11111111;   // a black line below
     const int j = (y - BarDay) >> 1;
     if (y < BarDay) {
-      barStrip(w, bar.day - 6 - (y >> 1), look[0] * all, look[2] * all & 0xFFFFF, false);
-      barStrip(w, bar.cash - (y >> 1), look[0] * all, look[2] * all & 0xFFFFF0, true);
+      barStrip(w, bar.day - 6 - (y >> 1), color * all, White * all & 0xFFFFF, false);
+      barStrip(w, bar.cash - (y >> 1), color * all, White * all & 0xFFFFF0, true);
       continue;
     }
-    if (bar.units) barStrip(w, bar.units - 6 - j, look[3] * all, look[3] * all & 0xFFFFF, false);
-    const uint32_t fill = (full ? White : look[3]) * all;
+    if (bar.units) barStrip(w, bar.units - 6 - j, 0, 0, false);
+    const uint32_t fill = full ? White * all : 0;
     if (bar.charge <= FullCharge) barStrip(w, 86 - j, fill, fill & 0xFFFFF0, true);
   }
-  printGray = look[1];
+  printGray = Black;
   printAt(4, 4, TX(LOCA_day));
   printNumber(printX, 4, match.day);
   printNumber(bar.cash + 5, 4, cash);
-  fillRect(bar.day - 29, 1, 15, 1, look[2]);
-  fillRect(3, 13, 16, 1, look[2]);
-  fillRect(108, 13, 17, 1, look[2]);
+  fillRect(bar.day - 29, 1, 15, 1, White);
+  fillRect(3, 13, 16, 1, White);
+  fillRect(108, 13, 17, 1, White);
   if (full) { printGray = Black; printAt(96, 18, TX(LOCA_charged)); }
   textBold = false;
-  printGray = look[4];
+  printGray = White;
   printX = 4;
   if (ready) printNumber(4, 18, ready);
   if (bar.units) printAt(printX, 18, under);
@@ -385,12 +383,12 @@ static __attribute__((noinline)) void paintBar() {
   static const uint8_t bolt[] = { 12, 6, 15, 12, 6, 2 };
   for (int i = 0; i < 6; i++) {
     uint32_t *w = (uint32_t *)gfx_fb + (i + 19) * 16 + 11;
-    barBits(w, bolt[i], full ? Black : look[4]);
+    barBits(w, bolt[i], full ? Black : White);
     if (full) continue;
     const int lean = (5 - i) >> 1;
     const uint32_t all = 0x1EF7BDEF, lit = all & ((1u << bar.charge * 30 / FullCharge) - 1);   // 4 pixels each, 1 between
-    barBits(w + 1, (all ^ lit) << lean, side ? 8 : 0);
-    barBits(w + 1, lit << lean, look[4]);
+    barBits(w + 1, (all ^ lit) << lean, 8);
+    barBits(w + 1, lit << lean, White);
   }
 }
 
