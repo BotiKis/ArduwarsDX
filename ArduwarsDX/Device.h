@@ -53,7 +53,7 @@ struct AWCount { uint32_t reads, map, restored, spans, pieces, pixels; } count;
 // ---- The card ----
 
 constexpr uint8_t MaxSlots = 24, NoSlot = 255;
-constexpr uint16_t PoolSize = 4356;     // the map in play in front (at most 1206 bytes), then the cache. From the end on down the list of what the view shows (AWThing in MapDraw.h)
+constexpr uint16_t PoolSize = 4352;     // the map in play in front (at most 1206 bytes), then the cache. From the end on down the list of what the view shows (AWThing in MapDraw.h)
 alignas(4) AW_LAST uint8_t pool[PoolSize];
 uint16_t slotTag[MaxSlots], slotUsed[MaxSlots], slotClock;
 bool crowded;   // the start screen needs more windows than there is room for: a new one takes the place of the one used last, not of the one used the longest time ago (the next one needed)
@@ -191,12 +191,15 @@ static __attribute__((noinline)) void unpackBlock(uint32_t n, uint8_t *to) {
   const uint32_t at = ((const uint32_t *)cached(DataTag | (PackList + n / 32)))[n % 32];
   unpackSteps(cardBlock(at >> 9) + (at & 511), to);
 }
-// The block of such a picture that is in use.
-struct AWPicture {
-  uint32_t shown = 0;
-  alignas(4) uint8_t room[512];
-  const uint8_t *block(uint32_t n) { if (n != shown) unpackBlock(shown = n, room); return room; }
-};
+// The block of such a picture that is in use, one for all. It lies behind all variables, where the stack ends: the stack never comes that far.
+#ifdef CHSIM
+alignas(4) static uint8_t _end[512];
+#else
+extern "C" uint8_t _end[];
+#endif
+static uint32_t roomBlock;
+static __attribute__((noinline)) const uint8_t *pictureBlock(uint32_t n) { if (n != roomBlock) unpackBlock(roomBlock = n, _end); return _end; }
+struct AWPicture { static const uint8_t *block(uint32_t n) { return pictureBlock(n); } };
 
 // Reading the data part byte by byte: cardSeek, then cardByte.
 static uint32_t cardAt;  // the next byte
@@ -231,8 +234,8 @@ static __attribute__((noinline)) bool inClip(int x0, int y0, int x1, int y1) { r
 static void noClip() { setClip(0, 0, WIDTH, HEIGHT); }
 
 // Row y from x0 up to x1: every pixel becomes (pixel & keep) | set. keep and set hold
-// 8 pixels, the first of an 8 pixel word in the low 4 bits. From SRAM: the fog and the boxes are made of it. Darkened grass is the dark pine.
-RAMFUNC(awSpan) static void rowSpan(int y, int x0, int x1, uint32_t keep, uint32_t set) {
+// 8 pixels, the first of an 8 pixel word in the low 4 bits. The boxes are made of it. Darkened grass is the dark pine.
+static __attribute__((noinline)) void rowSpan(int y, int x0, int x1, uint32_t keep, uint32_t set) {
   uint32_t *w = (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE) + (x0 >> 3), *last = (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE) + ((x1 - 1) >> 3);
   uint32_t m = 0xFFFFFFFFu << (x0 & 7) * 4, end = 0xFFFFFFFFu >> (7 - ((x1 - 1) & 7)) * 4;
   for (;; m = 0xFFFFFFFFu) {

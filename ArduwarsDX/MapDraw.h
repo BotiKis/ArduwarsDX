@@ -7,6 +7,7 @@
 // With them a tree, a mountain or a building is dark in the fog as a whole and hides what stands behind it.
 constexpr int TopRows = 44;                         // black rows over the map (SlabTop in tools/dxcard.py), 2 black columns left of it
 constexpr uint8_t MaxThings = 120, MaxLive = 28;    // ponytail: more things than that in one view or on one row are left out. 46 units side by side, all hurt and dug in: 76 and 20
+constexpr int Cover = 35, LineRoom = Cover + 24;   // a row's buffer: a word that is free, the row, a free one, what clouds cover in each of its 22 words and one more
 enum : uint8_t { HowMirror = 1, HowDone = 2, HowSwap = 4, HowFlash = 8 };   // the dark colors of a unit that is done, black and white swapped, all white
 // A picture over the map. p: its next row, in its slot. x: its left edge in the slab, in pixels, then in bytes. y: its first row on the map picture.
 // sum: the diagonal it stands on, from the view's first one on: what stands more in front hides it.
@@ -16,13 +17,14 @@ static_assert(sizeof(AWThing) == 16, "poolTop in Device.h");
 static inline __attribute__((always_inline)) AWThing &thing(int i) { return ((AWThing *)(pool + PoolSize))[~i]; }   // the first one at the pool's end
 static uint8_t live[MaxLive], thingCount;
 static int slabX;                                   // the slab's first column on the map picture
-static struct { uint32_t from; uint16_t at[10], first; } rowPlaces;   // where the rows of the view lie on the card, in steps of 16 bytes: each 16th row, from group `first` on, counted from `from` on
+static struct { uint32_t from; uint16_t at[10], first; } rowPlaces;   // where the rows of the view lie on the card, in words: each 16th row, from group `first` on, counted from `from` on
 static const uint32_t *rowAt;                       // the next packed row in the scratch buffer, 0: no block of the map comes in
 static bool cardLost;                               // the card stopped in the middle of a picture
 static struct {
   uint32_t edge[2], tall, glass;    // this row: the pixels of the next diagonal's tile, for even and odd columns. The columns with something that stands up, those a unit shows through
   uint32_t march;                   // the outline of the range: 4 pixels of each color
   uint32_t m0, m1;                  // the top bar stays in the picture: what the map leaves alone in its first and its last word of a row
+  uint8_t drift[2];                 // how many pixels the two layers of clouds stand to the right
   uint8_t i0, i1, shift, right, odd, runs, mixed, lines;   // those words. right: the border of the two tiles in column 0 runs down to the right
   bool bar, dim;                    // dim: the dark map under a card
   uint8_t run[8], col[8], fog[8], at[8], kind[8];   // this band: words that lie in the fog from, to. The columns with some fog, and which diagonals. The columns with the range's lines
@@ -44,8 +46,8 @@ static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int 
   view.edge[0] = view.right ? low : high;
   view.edge[1] = view.right ? high : low;
   const uint32_t tall = line[33] >> 16 & 255;
-  view.tall = tall | line[33] >> 24;    // glass alone: a fog that hovers over the units, each tile's ground is dark in it for itself
-  view.glass = tall & line[33] >> 24;
+  view.tall = tall | (line[33] & 3) << 8;   // bit 8 and 9: clouds in this row
+  view.glass = line[33] >> 24;
   for (const uint8_t *r = view.run, *end = r + view.runs * 2; r != end; r += 2)
     for (uint32_t *o = line + r[0], *last = line + r[1]; o != last; o++) *o = dark(*o) & checker;
   for (int i = 0; i < view.mixed; i++) {
@@ -101,6 +103,7 @@ RAMFUNC(awThings) static void rowThings(uint32_t *line, int size, int y, int ban
     if (view.tall) {   // something stands up in this row
       const int front = t.sum - band;
       if (front < 4) for (int i = 0; i < words; i++) {
+        if (view.tall >> 8) allow[i] = ~line[Cover + at + i];
         const int col = (at + i) * 11 >> 5;
         if (!(view.tall >> col & 1)) continue;
         const int w = at + i - col * 3;
@@ -110,8 +113,9 @@ RAMFUNC(awThings) static void rowThings(uint32_t *line, int size, int y, int ban
         uint32_t here = any, next = any;   // from 1 on, from 2 on, 3
         if (front >= 1) here = front == 1 ? b1 : front == 2 ? b0 & b1 : 0;
         if (front >= 2) next = front == 2 ? b1 : b0 & b1;
-        allow[i] = ~wide(((here & ~e) | (next & e)) & 255);
-        if (view.glass >> col & 1) allow[i] |= y & 1 ? 0xF0F0F0F0 : 0x0F0F0F0F;   // an HQ's top: every other pixel
+        uint32_t hide = wide(((here & ~e) | (next & e)) & 255);
+        if (view.glass >> col & 1) hide &= y & 1 ? 0x0F0F0F0F : 0xF0F0F0F0;   // an HQ's top: every other pixel
+        allow[i] &= ~hide;
       }
     }
     allow[0] &= ~0u << in * 8;
@@ -152,13 +156,52 @@ static __attribute__((noinline)) void moreRows() {
   if (runNext != runLast && card::blockNext(b)) runNext++;
   else cardLost = !blockComes(runNext, cardRunCount, b);
 }
-// The next row of the slab, unpacked. In front of it a bit for each word, 1: it is there, 0: it is the same as the one left of it. The last two are always there.
-// No row goes on in the next block: BlockOver, or the block's end. Then the next one comes while this row is made.
+// A row lies on the card in up to 3 parts, none goes on in the next block: BlockOver, or the block's end. Then the next one comes while this part is used.
 constexpr int BlockOver = -2;
-RAMFUNC(awUnpack) static void unpackRow(uint32_t *to) {
-  const uint32_t *at = rowAt, *const last = (uint32_t *)rowsOut + 128;
-  const int more = (last - 36 - at) * 4;
+RAMFUNC(awPart) static __attribute__((noinline)) const uint32_t *partComes() {   // waits until all of the next part is there (35 words at most, and what comes behind it)
+  const uint32_t *at = rowAt;
+  const int more = ((uint32_t *)rowsOut + 128 - 36 - at) * 4;
   while (int(card::missing()) > more && card::missing()) {}
+  return at;
+}
+RAMFUNC(awOver) static __attribute__((noinline)) void partOver(const uint32_t *at) { rowAt = at; if (at >= (uint32_t *)rowsOut + 128 || int(*at) == BlockOver) moreRows(); }
+// The clouds over a row, from its parts of up to two layers. A part: a word with 2 bits for each 16 pixels and in its low 8 bits how many words the part has, then for each a word,
+// or half a one, or nothing (packRow in tools/dxcard.py, layers in tools/mapfog.py): a color for every second pixel, those of the first 8 in the even places, those of the next 8 in
+// the odd ones. 0: no cloud. What they cover is noted behind the row. last: bit 0, 1: which layers have a part. odd: the row's last bit, -1: only past them.
+#ifndef CHSIM
+// The program for it lies on the card as a block of a picture (tools/rowclouds.S), drawMap has it brought to where these are unpacked (pictureBlock in Device.h).
+static_assert(offsetof(decltype(view), shift) - offsetof(decltype(view), drift) == 4, "tools/rowclouds.S");
+#define rowClouds ((void (*)(uint32_t *, int, int, const uint8_t *, const uint32_t *(*)(), void (*)(const uint32_t *)))_end)
+#else
+static void rowClouds(uint32_t *line, int last, int odd, const uint8_t *drift, const uint32_t *(*comes)(), void (*over)(const uint32_t *)) {
+  if (odd >= 0) memset(line + Cover, 0, 22 * 4);
+  for (int k = 0; k < 2; k++) if (last >> k & 1) {
+    const uint32_t *part = comes(), *first = line + (view.shift >> 3) - 1;
+    uint32_t bits = *part, before = 0, *o = line - 2 + (drift[k] >> 3);
+    const uint16_t *half = (const uint16_t *)(part + 1);
+    const int a = ((drift[k] & 7) + odd) * 4, back = 31 - a;
+    if (odd >= 0) for (int i = 0; i < 12; i++, bits <<= 2) {
+      uint32_t w = 0;
+      if (bits >> 31) {
+        w = *half++;
+        if (bits >> 30 & 1) { w = (w | w << 14) & 0x33333333; w = (w << 2) + (w & 0x11111111) + 0x11111111; }   // 0 to 3: colors 1, 6, 9, 14
+        else w |= *half++ << 16;
+      }
+      for (int j = 0; j < 2; j++, o++, w >>= 4) {
+        const uint32_t p = w & 0x0F0F0F0F, v = p << a | before >> 1 >> back, m = ((v | v >> 1) & 0x11111111) * 15;
+        before = p;
+        if (o < first || o > first + 17) continue;
+        *o = (*o & ~m) | v;
+        o[Cover] |= m;
+      }
+    }
+    over(part + (*part & 255));
+  }
+}
+#endif
+// The next row of the slab, unpacked. In front of it a bit for each word, 1: it is there, 0: it is the same as the one left of it. The last two are always there.
+RAMFUNC(awUnpack) static void unpackRow(uint32_t *to, int odd) {   // odd: the row's last bit, -1: a row above the view, without its clouds
+  const uint32_t *at = partComes();
   uint32_t bits = *at++, v = 0;
   uint32_t *const end = to + 32;
   do {
@@ -174,10 +217,11 @@ RAMFUNC(awUnpack) static void unpackRow(uint32_t *to) {
     to += 4;
   } while (to != end);
   to[0] = at[0];
-  to[1] = at[1];
-  rowAt = at += 2;
-  if (at >= last || int(*at) == BlockOver) moreRows();
+  uint32_t last = to[1] = at[1];
+  partOver(at + 2);
+  if (last &= 3) rowClouds(end - 32, last, odd, view.drift, partComes, partOver);
 }
+static __attribute__((noinline)) void skipRow() { uint32_t none[34]; unpackRow(none, -1); }   // its room is not on the stack while the others are drawn
 static __attribute__((noinline)) void barEdge(int y) {   // between the strips in row y of the screen
   int l, r;
   if (y < BarDay) { l = bar.day - (y >> 1); r = bar.cash - (y >> 1); }
@@ -187,9 +231,9 @@ static __attribute__((noinline)) void barEdge(int y) {   // between the strips i
 }
 // The next n rows of the slab, to `to` in the screen buffer. y: the first one on the map picture, dy rows below the band's start.
 RAMFUNC(awBlock) static void blockRows(int n, uint32_t *to, int y, int band, int dy, int count) {
-  uint32_t line[34];
+  uint32_t room[1 + LineRoom], *const line = room + 1;
   for (; n; n--, y++, dy++, to += 16) {
-    unpackRow(line);
+    unpackRow(line, y & 1);
     rowGround(line, dy, y & 1 ? 0x0F0F0F0F : 0xF0F0F0F0);
     if (count) rowThings(line, 88, y, band, count);
     int i0 = 0, i1 = 16;
@@ -309,17 +353,11 @@ static __attribute__((noinline)) bool drawRows(int y, int end) {
   bool fresh = true;
   int count = 0, next = 0;   // live: the things that began and are not over, from the back to the front
   while (y < end && !cardLost) {
-    if (!rowAt || !(row & 15)) {   // the next 16 rows: they come next, or they lie elsewhere (the clouds)
+    if (!rowAt) {   // from the 16 rows that hold this one on they come one behind the other
       const uint32_t to = rowPlace(row);
-      const int at = (rowAt - b + 3) >> 2;
-      if (rowAt && to == (runNext - 1) * 32 + at) rowAt = b + at * 4;
-      else {
-        if (rowAt) card::blockEnd();
-        cardLost = !blockComes(to >> 5, cardRunCount, (uint8_t *)b);
-        rowAt = b + (to & 31) * 4;
-        uint32_t none[34];
-        for (int k = row & 15; k; k--) unpackRow(none);
-      }
+      cardLost = !blockComes(to >> 7, cardRunCount, (uint8_t *)b);
+      rowAt = b + (to & 127);
+      for (int k = row & 15; k; k--) skipRow();
     }
     const int stop = (row | 3) + 1 - TopRows, n = min(min(end, stop) - y, 12 - dy);
     if (fresh) bandOf(band);
@@ -448,13 +486,15 @@ static void drawMap() {
 #ifdef CHSIM
   barIn(false);
 #endif
-  const int turns = mapHdr.fogs * 2 + 1;
-  int t = (pictureCount >> 5 | cloudsBack << 3) & turns;   // where the clouds are on their way, back and forth
-  if (t > mapHdr.fogs) t ^= turns;
-  openRows(mapHdr.slabs + slab * (mapHdr.fogs + 1) + t, camY);
+  int t = pictureCount >> 5 | cloudsBack << 3;   // where the clouds are on their way, back and forth
+  if (t > 7) t ^= 15;
+  view.drift[0] = 14 - 2 * t;
+  view.drift[1] = 2 * t;
+  if (mapHdr.fogs) pictureBlock(StripBlock + CloudProgram);
+  openRows(mapHdr.slabs + slab, camY);
   litGone();
   stepLook(moving);
-  runBegin(rowPlace(camY + clipY0 + TopRows) >> 5, cardRunCount);
+  runBegin(rowPlace(camY + clipY0 + TopRows) >> 7, cardRunCount);
   for (int y = camY + clipY0; y < camY + clipY1;) {   // the clip's rows
     const int end = bringThings(y, camY + clipY1);
     if (drawRows(y, end)) { y = end; continue; }

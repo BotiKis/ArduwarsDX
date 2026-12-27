@@ -16,7 +16,7 @@
 #   U: one block per tile, the 26 x 39 pixels a unit on it can cover. C: two blocks per tile, the 48 x 24 of the cursor.
 # - the nets of the screens made of finished pictures (nets.py), in the data part: where each button leads.
 # - the songs (block MusicBlock on), made by songs.py from Assets/Music/tunes.txt, 16 pieces of 32 bytes a block.
-import multiprocessing, os, re, struct, subprocess, sys, tempfile
+import glob, multiprocessing, os, re, struct, subprocess, sys, tempfile
 from PIL import Image, ImageChops, ImageOps
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -108,19 +108,19 @@ def paint(parts, w, h, x0=0, y0=0):   # the check: pieces back to rows
 
 Clouds = ((520, 82), (568, 84), (612, 84), (487, 42), (535, 42), (583, 42))   # the clouds of the overworld
 SlabLeft, SlabTop = 48, 44   # black columns left of and rows above the map picture: the camera goes no further (updateMapView in MapView.h)
-def slabs(pic, depth, w, h, s='Map', over=None):
+def slabs(pic, depth, w, h, s='Map', clouds=()):
     """The map picture as the game reads it (MapDraw.h): a slab every 48 pixels, 176 wide: 7 columns of 24 pixels and 8 more. A row is 136 bytes:
     88 bytes of colors, 2 pixels each, then for each column 2 x 3 bytes, bit 0 and bit 1 of a number for each pixel: how many diagonals in front of the
     tile whose ground is there the tile stands that the thing on the pixel belongs to (0: the ground, 3: 3 and more). Of the last column only the first
     8 pixels count: its other 2 bytes at the end are a byte that says which columns have such things and one for those a unit shows through.
-    over(picture, depth): paints over the whole of it, the black around the map too. -> the slabs one behind the other, the rows of one."""
+    clouds: what mapfog.load gives. Behind each row then lie, for packRow, 88 bytes that say which of its pixels clouds always
+    cover, and the two layers of clouds (mapfog.layers), a byte for every second pixel, 96 each, from 16 pixels left of the slab on. -> the slabs one behind the other, the rows of one."""
     wide, rows = (w + h) * 24, (SlabTop + (w + h) * 12 + 63 + 3) // 4 * 4
     count = (wide + 16) // 48
     W = count * 48 + 144
     known = {**color.Index[s], (0, 0, 0): 0}
     def frame(im, mode): out = Image.new(mode, (W, rows)); out.paste(im, (SlabLeft, SlabTop)); return out
     pic, depth = (im and frame(im.crop((0, 0, wide, min(im.height, rows - SlabTop))), im.mode) for im in (pic, depth))
-    if over: over(pic, depth)
     idx = bytes(known[v] for v in pic.convert('RGB').getdata())
     either = lambda a, b: (int.from_bytes(a, 'little') | int.from_bytes(b, 'little')).to_bytes(len(a), 'little')
     colors = either(idx[::2], idx[1::2].translate(bytes(v << 4 & 255 for v in range(256))))
@@ -148,58 +148,88 @@ def slabs(pic, depth, w, h, s='Map', over=None):
         out = bytes(n)
         for i in range(8): out = either(out, (one[i:] + bytes(i)).translate(bytes(1) + bytes([1 << i]) * 255))
         return out
-    air = flags(depth.point(lambda v: 255 * (v == 127)).convert('1', dither=0).tobytes())   # what hovers over all, units too (mapfog.py): the columns are glass and hold nothing that stands
-    has, glass = bytes(a & ~b for a, b in zip(flags(bytes(bits)), air)), either(flags(seen), air)
+    has, glass = flags(bytes(bits)), flags(seen)
+    if clouds:
+        under, top, always = mapfog.layers(clouds, W, rows, SlabLeft, SlabTop); n2 = W // 2; edge8 = bytes(8)
+        free = b''.join(always[y * n2:(y + 1) * n2].translate(bytes((0, 0xF0 if y & 1 else 15)) + bytes(254)) for y in range(rows))   # as the colors: 15 for a pixel that is always under clouds
     W2 = W // 2
     def row(k, y):
         a, b = y * W2 + k * 24, y * cols + k * 2; c = b * 6
-        return colors[a:a + 88] + bits[c:c + 43] + bytes(2) + bits[c + 45:c + 46] + has[b:b + 1] + glass[b:b + 1]
+        out = colors[a:a + 88] + bits[c:c + 43] + bytes(2) + bits[c + 45:c + 46] + has[b:b + 1] + glass[b:b + 1]
+        if not clouds: return out + bytes(RowBytes - 136)
+        part = lambda q: (edge8 + q[a:a + 88] if not k else q[a - 8:a + 88])   # from 16 pixels left of the slab on
+        return out + free[a:a + 88] + part(under) + part(top)
     return b''.join(row(k, y) for k in range(count) for y in range(rows)), rows
 
-RowBytes, Group, ListBytes = 136, 16, 128
+RowBytes, Group, ListBytes = 136 + 88 + 2 * 96, 16, 128
 BlockOver = b'\xFE\xFF\xFF\xFF'   # for the bits of a row: it lies in the next block. No row has these
-def packRow(row, known={}):   # a word of bits, the first word's highest: 1 it follows, 0 it is the same as the one left of it. The last 2 always follow. All bits set: the row as it is, for few words less it is not worth the work
+def packRow(row, known={}):
+    """A row as the card has it (unpackRow in MapDraw.h), up to 3 parts, no part goes on in the next block: the map, then the lower and the upper clouds where there are any.
+    The map: a word of bits, the first word's highest: 1 it follows, 0 it is the same as the one left of it. The last 2 always follow, bit 0 and 1 of the last one: a part with clouds comes.
+    All bits set: the row as it is, for few words less it is not worth the work.
+    Clouds: a word with 2 bits for each 8 numbers, the first ones highest: 0 none there, 3 half a word, all 8 are there with 2 bits each, 2 a word with 4 bits each, a half may be left over. In its low 8 bits the words of the part."""
     if (out := known.get(row)) is None:
-        w = struct.unpack('<34I', row); last = bits = 0; keep = []
-        for v in w[:32]:
-            bits <<= 1
-            if v != last: bits |= 1; keep.append(v); last = v
-        out = known[row] = struct.pack('<I34I', 0xFFFFFFFF, *w) if len(keep) > 27 else struct.pack(f'<{len(keep) + 3}I', bits, *keep, *w[32:])
+        w = list(struct.unpack('<34I', row[:136])); assert not w[33] & 255; parts = []
+        for k in 0, 1:
+            q = row[224 + k * 96:][:96]
+            if not any(0 < v < 16 for v in q): continue
+            head = 0; b = b''
+            for i in range(0, 96, 8):
+                e = q[i:i + 8]; head <<= 2; e = [e[j >> 1 | (j & 1) << 2] for j in range(8)]   # in the order of the word: the first 4 in the even places
+                if not any(0 < v < 16 for v in e): continue
+                if all(e): head |= 3; b += struct.pack('<H', sum(((v & 15) >> 2) << (j // 2 * 8 % 16 + j // 4 * 2 + j % 2 * 4) for j, v in enumerate(e)))   # 1, 6, 9, 14: 0 to 3
+                else: head |= 2; b += struct.pack('<I', sum((v & 15) << 4 * j for j, v in enumerate(e)))
+            b += bytes(-len(b) % 4); w[33] |= 1 << k; parts.append(struct.pack('<I', head << 8 | 1 + len(b) // 4) + b)
+        free = struct.unpack('<22I', row[136:224]) + (0,) * 10; bits = 0; keep = [0]; fixed = 0xFFFFFFFF
+        for v, f in zip(w[:32], free):   # what clouds always cover may have any color
+            bits <<= 1; f ^= 0xFFFFFFFF
+            if (v ^ keep[-1]) & f & fixed: bits |= 1; keep.append(v); fixed = f
+            else: keep[-1] = keep[-1] & fixed | v & f & ~fixed; fixed |= f
+        out = known[row] = [struct.pack('<I34I', 0xFFFFFFFF, *w) if len(keep) > 28 else struct.pack(f'<{len(keep) + 2}I', bits, *keep[1:], *w[32:])] + parts
     return out
-def unpackRow(b, at):   # the check, as unpackRow in MapDraw.h -> the row, where the next one begins
-    bits, = struct.unpack_from('<I', b, at); at += 4; v = 0; out = []
+def unpackRow(b, at):   # the check, as unpackRow in MapDraw.h -> the map's 34 words, the two layers as 96 numbers, where the next row begins
+    def begin(at): return -(-at // 512) * 512 if not at % 512 or b[at:at + 4] == BlockOver else at
+    at = begin(at); bits, = struct.unpack_from('<I', b, at); at += 4; v = 0; out = []; sky = []
     for i in range(34):
         if i > 31 or bits >> (31 - i) & 1: v, = struct.unpack_from('<I', b, at); at += 4
         out.append(v)
-    return struct.pack('<34I', *out), at
+    for k in 0, 1:
+        q = []; sky.append(q)
+        if not out[33] >> k & 1: q += [0] * 96; continue
+        at = begin(at); bits, = struct.unpack_from('<I', b, at); end = at + (bits & 255) * 4; at += 4
+        for i in range(12):
+            c = bits >> 30 - 2 * i & 3; v = 0
+            if c == 3: v, = struct.unpack_from('<H', b, at); at += 2; v = (v | v << 14) & 0x33333333; v = (v << 2) + (v & 0x11111111) + 0x11111111
+            elif c: v, = struct.unpack_from('<I', b, at); at += 4
+            e = [v >> 4 * j & 15 for j in range(8)]; q += e[::2] + e[1::2]
+        at = (at + 3) & ~3; assert at == end
+    out[33] &= ~3
+    return out, sky, at
+def isRow(row, out, sky):   # what is seen of it is right
+    q = row[224:]
+    return all(not (a ^ b) & ~f for a, b, f in zip(struct.unpack('<34I', row[:136]), out, struct.unpack('<22I', row[136:224]) + (0,) * 12)) and all(a == b or a > 15 for a, b in zip(q, sky[0] + sky[1]))
 def mapStrip(steps, rows):
     """A map picture on the card. steps: its slabs (`rows` rows each) for each step of its clouds, one without clouds. -> the packed rows, and for each slab and each step of it
-    a list of ListBytes: where the picture begins (4 bytes, filled in at the end) and where every 16th row lies from there on, all in steps of 16 bytes. Of the
-    further steps only the groups of 16 rows from the first to the last one that changes are there."""
+    a list of ListBytes: where the picture begins (4 bytes, filled in at the end) and where every 16th row lies from there on, all in words."""
     size = rows * RowBytes; out, lists = bytearray(), []; groups = -(-rows // Group); assert groups <= 62, 'a map with too many rows'
     def put(p, a, b):   # groups a to b of a slab -> where each lies
         at = []
         for y in range(a * Group, min(b * Group, rows)):
-            q = packRow(bytes(p[y * RowBytes:(y + 1) * RowBytes])); begins = not y % Group
-            if (len(out) + begins * (-len(out) % 16)) % 512 + len(q) > 512 or begins and len(out) % 512 > 496:   # no row goes on in the next block
-                if len(out) % 512: out.extend(BlockOver); out.extend(bytes(-len(out) % 512))
-            if begins: out.extend(bytes(-len(out) % 16)); at.append(len(out) // 16)
-            out.extend(q)
+            for i, q in enumerate(packRow(bytes(p[y * RowBytes:(y + 1) * RowBytes]))):
+                if len(out) % 512 + len(q) > 512: out.extend(BlockOver); out.extend(bytes(-len(out) % 512))   # it does not fit into the block
+                if not i and not y % Group: at.append(len(out) // 4)
+                out.extend(q)
         for g, q in enumerate(at):   # the check, as the game reads it
-            q *= 16
+            q *= 4
             for y in range((a + g) * Group, min((a + g + 1) * Group, rows)):
-                if not q % 512 or out[q:q + 4] == BlockOver: q = -(-q // 512) * 512
-                got, q = unpackRow(out, q); assert got == p[y * RowBytes:(y + 1) * RowBytes], 'a row is not what it was'
+                got, sky, q = unpackRow(out, q); assert isRow(p[y * RowBytes:(y + 1) * RowBytes], got, sky), 'a row is not what it was'
         return at
     for s in range(len(steps[0]) // size):
-        P = [p[s * size:(s + 1) * size] for p in steps]; base = len(out) // 16; still = put(P[0], 0, groups)
-        moved = [g for g in range(groups) if any(p[g * Group * RowBytes:(g + 1) * Group * RowBytes] != P[0][g * Group * RowBytes:(g + 1) * Group * RowBytes] for p in P[1:])] or [0, -1]
-        a, b = moved[0], moved[-1] + 1; done = {}   # the overworld's clouds stand still for some steps
-        for i, p in enumerate(P):
-            at = still[:]
-            if i:
-                if p not in done: done[p] = put(p, a, b)
-                at[a:b] = done[p]
+        P = [p[s * size:(s + 1) * size] for p in steps]; base = len(out) // 4; still = put(P[0], 0, groups)
+        done = {P[0]: still}   # the overworld's clouds stand still for some steps
+        for p in P:
+            if p not in done: base = len(out) // 4; done[p] = put(p, 0, groups)
+            at = done[p]; base = at[0]
             lists.append(struct.pack(f'<I{groups}H', base, *(v - base for v in at)).ljust(ListBytes, b'\0'))
     return bytes(out), b''.join(lists)
 
@@ -245,6 +275,15 @@ def texts():   # loca.txt: (name or None, text)
     return out
 
 def runJob(f): return job(f)
+
+def rowclouds():   # tools/rowclouds.S, assembled. Linked for two places it has to be the same: then it runs anywhere
+    gcc = sorted(glob.glob(os.path.expanduser('~/Library/Arduino15/packages/CHGame/tools/riscv-none-embed-gcc/*/bin/riscv-none-embed-gcc')))[-1]; out = []
+    with tempfile.TemporaryDirectory() as d:
+        for at in '0', '0x20004800':
+            subprocess.run([gcc, '-march=rv32imacxw', '-mabi=ilp32', '-nostdlib', '-Wl,--no-relax,-e0,-Ttext=' + at, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rowclouds.S'), '-o', d + '/a'], check=True)
+            subprocess.run([gcc[:-3] + 'objcopy', '-O', 'binary', '-j', '.text', d + '/a', d + '/a.bin'], check=True); out.append(open(d + '/a.bin', 'rb').read())
+    b = out[0]; assert b == out[1], 'rowclouds.S has to run anywhere'
+    assert len(b) <= 512, 'rowclouds.S has to fit into a block'; return b.ljust(512, b'\0')
 
 def main(names):
     head = ['// Made by tools/dxcard.py. Do not edit. The places of everything in AWDATA.BIN on the SD card.', '#pragma once', '#include <stdint.h>']
@@ -297,18 +336,18 @@ def main(names):
         pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts, depth, mapconv.hillColors(path))
         grid = [mapconv.terrainKind(t) for t in tiles]
         for c, r, d in decks: grid[r * w + c] = mapconv.Road | mapconv.Bridge
-        return w, h, tiles, blds, grid, None if step or f.startswith('Story/') else pickmaps.sizes(pic), slabs(pic, depth, w, h, over=lambda *to: mapfog.paint(*to, mapfog.load(path, h), step, SlabLeft, SlabTop))
+        return w, h, tiles, blds, grid, None if step or f.startswith('Story/') else pickmaps.sizes(pic), slabs(pic, depth, w, h, clouds=mapfog.load(path, h))
     global job
     job = draw
-    with multiprocessing.get_context('fork').Pool() as pool: done = iter(pool.map(runJob, [(f, step) for f in files for step in range(mapfog.steps(os.path.join(MAPS, f)))], 1))   # all maps side by side
-    drawn = [[next(done) for _ in range(mapfog.steps(os.path.join(MAPS, f)))] for f in files]
+    with multiprocessing.get_context('fork').Pool() as pool: done = iter(pool.map(runJob, [(f, 0) for f in files], 1))   # all maps side by side
+    drawn = [[next(done)] for f in files]
     pickPics = [copies[0][5] for copies in drawn]   # each map once more in the picker's sizes
     job = lambda copies: mapStrip([c[-1][0] for c in copies], copies[0][-1][1])
     with multiprocessing.get_context('fork').Pool() as pool: packs = pool.map(runJob, drawn, 1)
     lists = bytearray()   # of all maps, then the overworld
     def place(picture, its):   # a packed picture goes on the card -> its first list, in windows of 128 bytes
         at = len(lists) // ListBytes; strip.extend(bytes(-len(strip) % 512))
-        for i in range(0, len(its), ListBytes): lists.extend((int.from_bytes(its[i:i + 4], 'little') + len(strip) // 16).to_bytes(4, 'little') + its[i + 4:i + ListBytes])
+        for i in range(0, len(its), ListBytes): lists.extend((int.from_bytes(its[i:i + 4], 'little') + len(strip) // 4).to_bytes(4, 'little') + its[i + 4:i + ListBytes])
         strip.extend(picture); return at
     for f, (goal, line), copies, (picture, its) in zip(files, goals, drawn, packs):
         path = os.path.join(MAPS, f); w, h, tiles, blds, grid, *_ = copies[0]
@@ -332,7 +371,7 @@ def main(names):
         for b in blds:
             if b[2] == 4: kinds[b[1] * w + b[0]] = 7   # as mapconv.main
         routeData += mapconv.routes(w, h, kinds, blds)
-        records.append(struct.pack('<4B2IH2x', w, h, len(blds), len(copies) - 1, sb, routeAt, len(ram))   # AWMapHeader
+        records.append(struct.pack('<4B2IH2x', w, h, len(blds), bool(mapfog.objects(path)), sb, routeAt, len(ram))   # AWMapHeader
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
         print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, {len(picture) >> 10} KB')
     # ---- what lies over the map: every unit in 16 pictures (the front, then the back, 8 steps each), a block each, its last 2 bytes say how long it is. Then the small things and the arrow ----
@@ -382,7 +421,7 @@ def main(names):
     loop = indexes(C('endLoop_128x48.png'), 'Roll'); assert loop[:48] == indexes(end, 'Roll')[54:102], 'endLoop_128x48.png does not start with the end picture'
     film = rollFilm(*roll, indexes(C('rollArt_128x102.png'), 'Roll'), loop)
     const('RollFilm', len(strip) // 512); const('RollLast', len(film) // 8192 - 1); strip += film   # 16 blocks for each row the roll moves
-    const('EndLoop', len(strip) // 512); const('EndSteps', len(loop) // 48); strip += screens.screen(Image.frombytes('L', (128, len(loop)), bytes(sum(loop, []))))   # the end picture's rows that move, 6 blocks a step
+    const('EndLoop', len(strip) // 512); const('EndSteps', len(loop) // 48); strip += screens.screen(Image.frombytes('L', (128, len(loop)), bytes(sum(loop, [])))); const('CloudProgram', len(strip) // 512); strip += rowclouds()   # the end picture's rows that move, 6 blocks a step
     const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
     strip += screens.strips(len(strip) // 512, const, color, ART)
     menu, menuData = menupics.load(); menuData = pickmaps.data(menu, menuData, [pickPics[m] for m in listLines[0][1] if m != 255]); menuData, answers = menupics.own(menu, menuData); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
@@ -497,7 +536,7 @@ def main(names):
     data[listed:listed + blocks * 4] = b''.join((base + v).to_bytes(4, 'little') for v in struct.unpack_from(f'<{blocks}I', small, len(small) - 4 - blocks * 4))
     strip[first * 512:] = small[:-4 - blocks * 4]
     const('PackFrom', len(data) // 512 + pieceBlocks + first)
-    for i in range(listStart, listStart + len(lists), ListBytes): data[i:i + 4] = (int.from_bytes(data[i:i + 4], 'little') + (len(data) // 512 + pieceBlocks) * 32).to_bytes(4, 'little')
+    for i in range(listStart, listStart + len(lists), ListBytes): data[i:i + 4] = (int.from_bytes(data[i:i + 4], 'little') + (len(data) // 512 + pieceBlocks) * 128).to_bytes(4, 'little')
     const('PieceBlock', len(data) // 512)
     const('StripBlock', len(data) // 512 + pieceBlocks)
     for a in recordAt:   # the places on the card, now that they are known

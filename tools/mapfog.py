@@ -43,6 +43,42 @@ def paint(pic, depth, clouds, step, left=0, top=0):   # draws them into the map 
         l = lit[n] / seen[n] + (B8[(v >> 1) + 3 & 7][(u >> 1) + 5 & 7] / 64 - .5) * .16   # a little rough between two shades
         p[x, y] = Shades[sum(l < q for q in Lights)] + (255,); d[x, y] = Over
 
+Out = [color.INDEX[c] for c in Shades]   # their numbers on the map: of each exactly one of the two low bits is set (rowClouds in MapDraw.h)
+def layers(clouds, W, H, left, top):
+    """The clouds as the game lays them over the map while it draws (rowClouds in MapDraw.h): two layers that slide against each other, every second cloud in each, the second one
+    on top. A row has a number for every second pixel, 0: no cloud. Pixel 2 * i + (row & 1), as if the layer stood 7 pixels left of its middle: the game moves it 0 to 14 pixels
+    to the right. + 16: never seen, the other layer covers it all the way. -> the two, and for every second pixel of the map 1 where clouds cover it all the way."""
+    out = []; n = W // 2
+    for k in 0, 1:
+        thick, lit, seen = [0.0] * (n * H), [0.0] * (n * H), [0.0] * (n * H)
+        for im, x, y in clouds[k::2]:
+            x += left - 7; y += top; p = im.load()
+            for v in range(max(0, -y), min(im.height, H - y)):
+                odd = y + v & 1; first = max(0, -x); first += (x + first ^ odd) & 1
+                for u in range(first, min(im.width, W - x), 2):
+                    l, a = p[u, v]; at = (y + v) * n + (x + u >> 1)
+                    if not a: continue
+                    a = (a + 8) // 17; q = .8 * a / 15
+                    thick[at] += a / 15; lit[at] = lit[at] * (1 - q) + q * ((l + 8) // 17 * 17 - 100) / 135; seen[at] = seen[at] * (1 - q) + q
+        rows = bytearray(n * H)
+        for at, r in enumerate(thick):
+            if not r: continue
+            y = at // n; u, v = at % n * 2 + (y & 1) - left, y - top
+            if min(r, 1) * 32 <= B8[v & 7][u & 7] + .5: continue
+            l = lit[at] / seen[at] + (B8[(v >> 1) + 3 & 7][(u >> 1) + 5 & 7] / 64 - .5) * .16
+            rows[at] = Out[sum(l < q for q in Lights)]
+        out.append(rows)
+    under, over = out; always = bytearray(n * H); there = bytes(1) + b'\1' * 255
+    for y in range(H):   # a row as one number, a byte each: moved by whole bytes
+        a, b = (int.from_bytes(q[y * n:y * n + n].translate(there), 'little') for q in out); hid = both = (1 << 8 * n) - 1
+        if not a | b: continue
+        for t in range(8):
+            d = (7 - 2 * t) * 8; hid &= b >> d if d > 0 else b << -d
+            both &= a << (7 - t) * 8 | b << t * 8
+        hid = (hid & a).to_bytes(n, 'little'); always[y * n:y * n + n] = both.to_bytes(n, 'little')
+        if any(hid): under[y * n:y * n + n] = bytes(v + 16 * h for v, h in zip(under[y * n:y * n + n], hid))
+    return bytes(under), bytes(over), bytes(always)
+
 def test():
     cloud = Image.new('LA', (40, 30)); cloud.putdata([(min(15, (x + y) // 4) * 17, max(0, 15 - ((x - 20) ** 2 + (y - 15) ** 2) // 14) * 17) for y in range(30) for x in range(40)])
     clouds = [(cloud, -9, 3), (ImageOps.mirror(cloud), 14, -6), (cloud, 22, 2), (cloud, 30, 21)]
