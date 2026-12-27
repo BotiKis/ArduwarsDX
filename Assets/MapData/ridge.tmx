@@ -1161,15 +1161,4 @@
    </properties>
   </object>
  </objectgroup>
- <objectgroup id="7" name="Clouds">
-  <object id="673" name="3" x="305" y="39">
-   <point/>
-  </object>
-  <object id="674" name="4" x="30" y="330">
-   <properties>
-    <property name="mirror" type="bool" value="true"/>
-   </properties>
-   <point/>
-  </object>
- </objectgroup>
 </map>
