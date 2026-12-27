@@ -2,7 +2,7 @@
 
 <p align="center"><img src="Assets/ReadmeAssets/header.png" width="828" alt="Arduwars DX, tactical strategy operations. Commander Mira points the way from the hatch of a leaping tank. Soldiers run on both sides, four fighter planes fly above."></p>
 
-**Arduwars DX** is a turn-based strategy game for the CHGame. It brings [Arduwars FX](https://github.com/BotiKis/ArduwarsFX) to color and adds characters with ultimates, a new unit, a smarter computer player and three difficulty levels.
+**Arduwars DX** is a turn-based strategy game for the CHGame. It brings [Arduwars FX](https://github.com/BotiKis/ArduwarsFX) to color and adds characters with ultimates, two new units, a smarter computer player and three difficulty levels.
 
 Raise an army, hold the cities and take the enemy headquarters. Play the story, fight the computer, or share one CHGame with a friend.
 
@@ -14,7 +14,7 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 
 * A story with 15 missions
 * 20 maps, against the computer or a friend
-* 20 units and 8 characters
+* 21 units and 8 characters
 * A [Map Builder](MapBuilder/README.md) for your own maps
 
 <p align="center"><img src="Assets/ReadmeAssets/report-2.png" width="828" alt="Report 02, the fog, 10 years ago: A gray fog rises in the far north. It never leaves. Boats that sail in come out fast. What hides there?"></p>
@@ -30,7 +30,8 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 * **Changed your mind about a unit?** Press B on its own tile, then choose **Return**.
 * **Attacking:** with an enemy in range, the sight is on it at once. The D-pad picks another target, B attacks, A opens the other orders.
 * **Enemy turn:** hold A to speed it up. After a moment, B skips the rest of it. Holding A also speeds up your own battles.
-* **Picking a map or a character:** UP and DOWN turn the dial, B picks. For maps, LEFT and RIGHT jump to the next category.
+* **Picking a map or a character:** UP and DOWN turn the dial, B picks. For maps, LEFT and RIGHT slide to the next group.
+* **Shop:** UP and DOWN choose a unit, LEFT and RIGHT slide to the next group, B buys.
 * **Options:** UP and DOWN choose, LEFT and RIGHT change the value.
 * **Story map:** the D-pad scrolls (faster with A held), B opens the mission box.
 * **Story scenes:** B shows the next box, A skips the scene.
@@ -45,8 +46,8 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 2. Move the cursor. An arrow shows the way. Press B to move.
 3. Give an order:
    * **Attack** when an enemy is in range.
-   * **Capture** with a foot unit (Soldier, Mech, Specops or Bulwark) on a building that is not yours.
-   * **Fortify** when a land unit stayed where it was. It digs in for more defense.
+   * **Capture** with a foot unit (Soldier, Mech, Specops, Bulwark or Mortar) on a building that is not yours.
+   * **Fortify** when a land unit stayed where it was. It digs in for more defense, until the first hit.
    * **Signal** when a unit has not moved. It charges your [ultimate](#characters-and-ultimates).
    * **Load** and **Unload** to carry units. The Assist and the Airlift take 1 foot unit, the Lander takes 2 foot units or vehicles over water.
    * **Move** or **Skip turn** to end the unit's turn.
@@ -54,9 +55,9 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 
 <p align="center"><img src="Assets/ReadmeAssets/battle.gif" width="560" alt="The battle scene: Bigtanks fire at Rams in a city, one Ram blows up, the others hit back"></p>
 
-* **Fights:** a hurt unit hits weaker. Cover from hills, forests, mountains and buildings helps, but not aircraft. Close range units strike back.
+* **Fights:** a hurt unit hits weaker. Cover from hills, forests, mountains and buildings helps a little, but not aircraft. If the attacker stands in cover too, only the difference counts. Close range units strike back.
 * **Money:** every city you own pays you at the start of your turn. Spend it at your workshop, airport or shipyard.
-* **Healing:** units rest on your own buildings. Planes need an airport, ships a shipyard.
+* **Healing:** a unit on one of your buildings gets 1 health back each turn. Aircraft need an airport, ships a shipyard.
 * **Fog:** you only see what your units and buildings see. Walk into a hidden enemy and it is an ambush.
 
 <p align="center"><img src="Assets/ReadmeAssets/report-4.png" width="828" alt="Report 04, Varenza, last spring. Nil: We are neutral. Noll: And busy. Our shipyards work day and night. Every buyer is a friend of ours."></p>
@@ -64,6 +65,8 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 ## Characters and ultimates
 
 In VS AI and VS PLAYER each side has a character with an ultimate. You pick yours, the computer gets one by chance. One of the 8 is locked for both of you until you finish the story.
+
+In the story, the third mission brings the first ultimate. From then on, you have the ultimate of the mission's main character. Later, the enemy has one too.
 
 | Character | Ultimate | What it does |
 |---|---|---|
@@ -107,7 +110,8 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 * **Soldier:** cheap. Takes buildings.
 * **Mech:** slow, but made to break Tanks and Bulwarks.
 * **Specops:** the elite on foot. Fast and deadly.
-* **Bulwark:** a slow foot unit with a lot of armor. Takes buildings and digs in.
+* **Bulwark:** a foot unit with a lot of armor. Takes buildings.
+* **Mortar:** New in DX. Weak hits on land units and ships, but from up to 4 tiles away. Takes buildings.
 
 ### Vehicles
 
@@ -115,14 +119,14 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 
 <p align="center"><img src="Assets/ReadmeAssets/units/vehicles-2.gif" width="828" alt="Four units on the map: Bigtank, Artillery, Rocket, Missiles. Each one twice, yours on the left, the enemy's on the right."></p>
 
-* **Scout:** a quick car that sees far.
+* **Scout:** a very quick car that sees far.
 * **Ram:** New in DX. Armor and cover do not help against it.
 * **Assist:** carries 1 foot unit and heals its neighbors.
 * **Tank:** the backbone of a land army.
 * **Bigtank:** heavy armor and a very big gun.
 * **Artillery:** shells land units and ships from afar.
 * **Rocket:** long range against everything: land, air and sea.
-* **Missiles:** hits what the Rocket hits, but harder.
+* **Missiles:** hits everything the Rocket hits, most of it harder.
 
 ### Aircraft
 
@@ -139,10 +143,10 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 
 * **Gunboat:** a small boat. Hits land units and ships.
 * **Lander:** carries 2 foot units or vehicles over water. No weapons.
-* **Cruiser:** hits ships and land units hard. Can not hit Fighters and Bombers.
+* **Cruiser:** strong against ships and Helis. Can not hit Fighters and Bombers.
 * **Battleship:** huge guns that reach far.
 
-Artillery, Rocket, Missiles and Battleship can not move and attack in the same turn.
+Mortar, Artillery, Rocket, Missiles and Battleship can not move and attack in the same turn.
 
 <p align="center"><img src="Assets/ReadmeAssets/report-6.png" width="828" alt="Report 06, Aldren, last night. Pip, radio log: The treaty ends at midnight. All quiet. Wait. Engines? In our valley? Commander! Wake up!"></p>
 
