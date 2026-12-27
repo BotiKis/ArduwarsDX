@@ -86,6 +86,7 @@ In VS AI and VS PLAYER each side has a character with an ultimate. You pick your
 * **Sound:** separate levels for the volume, the music, the effects and the menus.
 * **Delete save:** removes your saved match and your story progress.
 * **Credits:** who made the game.
+* **At night:** something barks in here. Pip took notes, see the manual.
 
 ## How to win
 
