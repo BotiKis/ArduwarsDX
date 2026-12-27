@@ -39,7 +39,7 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 
 ## How a turn works
 
-<p align="center"><img src="Assets/ReadmeAssets/move.gif" width="828" alt="How to move: pick a unit, choose the way, give an order. A Tank is selected, an arrow shows the way and the Tank drives there."></p>
+<p align="center"><img src="Assets/ReadmeAssets/move.gif" width="560" alt="A Tank is selected, an arrow shows the way and the Tank drives there."></p>
 
 1. Select one of your units with B. The tiles it can reach light up.
 2. Move the cursor. An arrow shows the way. Press B to move.
@@ -52,7 +52,7 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
    * **Move** or **Skip turn** to end the unit's turn.
 4. When you are done, press B on an empty tile and choose **End turn**.
 
-<p align="center"><img src="Assets/ReadmeAssets/battle.gif" width="828" alt="How to fight: you attack, they hit back. Bigtanks fire at Rams in a city, one Ram blows up, the others hit back"></p>
+<p align="center"><img src="Assets/ReadmeAssets/battle.gif" width="560" alt="The battle scene: Bigtanks fire at Rams in a city, one Ram blows up, the others hit back"></p>
 
 * **Fights:** a hurt unit hits weaker. Cover from hills, forests, mountains and buildings helps, but not aircraft. Close range units strike back.
 * **Money:** every city you own pays you at the start of your turn. Spend it at your workshop, airport or shipyard.
@@ -223,6 +223,6 @@ Anyhow I would appreciate any little donation if you think this game was worth p
 
 ## Gameplay & Screenshots
 
-<p align="center"><img src="Assets/ReadmeAssets/title.gif" width="828" alt="The moving start screen of Arduwars DX. Three ways to play: Story, VS AI, VS player."></p>
+<p align="center"><img src="Assets/ReadmeAssets/title.gif" width="560" alt="The moving start screen of Arduwars DX"></p>
 
-<p align="center"><img src="Assets/ReadmeAssets/screens.png" width="828" alt="Twelve game screens: 1 the start screen, 2 the main menu, 3 the map list, 4 the character picker, 5 a story scene, 6 the story map, 7 a match, 8 the orders of a unit, 9 the workshop, 10 the battle scene, 11 an ultimate, 12 the options"></p>
+<p align="center"><img src="Assets/ReadmeAssets/screens.png" width="648" alt="Twelve game screens: the start screen, the main menu, the map list, the character picker, a story scene, the story map, a match, the orders of a unit, the workshop, the battle scene, an ultimate, the options"></p>
