@@ -875,7 +875,7 @@ function fromTmx(text, name) {
 
 // ---- Art ----
 const art = {};
-function loadImg(k, src) { return new Promise(res => { const i = new Image(); i.onload = () => { art[k] = i; res(); }; i.onerror = res; i.src = src; }); }
+function loadImg(k, src) { return new Promise(res => { const i = new Image(); i.onload = () => { art[k] = i; res(); }; i.onerror = res; i.src = src + (location.protocol === 'file:' ? '' : '?' + Date.now()); }); }   // never an older picture the browser kept
 // tiles.png: the game's one sheet, 5 slots of 48x64 a row, bottom aligned. 0-39 terrain, 40-48 buildings and bridges, 49 empty
 const artReady = Promise.all([loadImg('tiles', 'tiles.png'), loadImg('units', 'units.png'), loadImg('enemy', 'unitsEnemy.png')]);
 const slot = i => [(i % 5) * 48, Math.floor(i / 5) * 64];
