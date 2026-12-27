@@ -77,7 +77,6 @@ static uint8_t aiValue(AWUnit &e) {
   uint8_t v = damage(selected(), e);
   if (!v) return 0;
   if (isEscort(e)) v += 60;
-  if (selected().kind() == Ram && e.fortified) v += 6;   // it breaks the sandbags
   uint8_t b = buildingAt(e.c, e.r);
   if (b != 255 && mine(b)) v += bldKind ? 20 : 40;
   return v;
@@ -232,7 +231,7 @@ static __attribute__((noinline)) void aiScoreTile(int c, int r) {
   // what it started: leaving the building starts the capture over.
   bool take = b != 255 && !mine(b) && foot;
   const bool shop = isShop(bldKind) && moveClass(u.kind()) < 2;   // no land unit heals on a shop, it is in the way there
-  if (mind(DHeal) && !shop && u.health < FullHealth && b != 255 && mine(b) && heals(bldKind, u.kind())) score += mind(DHeal) * cash(u, min(FullHealth - u.health, 2)) / 16;
+  if (mind(DHeal) && !shop && u.health < FullHealth && b != 255 && mine(b) && heals(bldKind, u.kind())) score += mind(DHeal) * cash(u, 1) / 16;
   AWUnit there = u;   // as it would stand on this tile
   there.c = c;
   there.r = r;

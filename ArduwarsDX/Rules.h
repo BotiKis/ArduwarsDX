@@ -5,7 +5,7 @@
 // Unit kinds: see Match.h. Move distance per kind, from the old game.
 // Planes fly: 1 more than the old game, and the ground under them costs nothing (flood). The AIRLIFT stays at 8, the move window's limit.
 static_assert(KindCount == Kinds, "Tables.h");
-const uint8_t unitMove[KindCount] = { 3, 2, 5,  6, 7, 4, 4, 3, 3, 4,  6, 8, 5, 8,  5, 6, 6, 6, 3, 5, 3 };
+const uint8_t unitMove[KindCount] = { 3, 2, 5,  7, 7, 4, 4, 3, 3, 4,  6, 8, 5, 8,  5, 6, 6, 6, 3, 5, 3 };
 #define unitMove tables.unitMove
 // The sounds of a kind (Music.h): how it moves, from SoundFoot on (foot, wheels and tracks, helicopter, plane, ship), * 16 + its weapon, from SoundGun on
 // (machine gun, cannon, big gun, rocket, bomb).
@@ -59,9 +59,9 @@ static uint8_t buildingAt(uint8_t c, uint8_t r) {
 // defense (each point takes 10% off a hit).
 const uint8_t unitStats[KindCount][3] = {
   {2,1,1}, {4,1,1}, {6,1,1},
-  {4,1,2}, {1,1,2}, {6,1,3}, {10,1,4}, {5,3,2}, {5,4,2}, {9,4,2},
-  {4,1,0}, {6,1,1}, {10,1,1}, {0,0,2},
-  {8,1,2}, {10,3,3}, {0,0,4}, {4,1,1}, {2,1,4}, {4,1,3}, {2,4,0},
+  {4,1,2}, {1,1,2}, {6,1,3}, {9,1,5}, {4,3,2}, {4,4,2}, {5,4,2},
+  {4,1,0}, {6,1,1}, {9,1,1}, {0,0,2},
+  {6,1,2}, {7,3,3}, {0,0,4}, {3,1,1}, {2,1,4}, {5,1,3}, {2,4,0},
 };
 #define unitStats tables.unitStats
 static __attribute__((noinline)) uint8_t unitStat(uint8_t kind, uint8_t i) { return unitStats[kind][i]; }
@@ -73,32 +73,32 @@ static uint8_t unitReach(uint8_t kind) { return unitStat(kind, 1); }
 #define ROW(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t) { a << 4 | b, c << 4 | d, e << 4 | f, g << 4 | h, i << 4 | j, k << 4 | l, m << 4 | n, o << 4 | p, q << 4 | r, s << 4 | t }
 const uint8_t attackTable[KindCount][10] = {
   ROW(6, 6, 6, 4, 4, 4, 4, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4, 6, 4),   // SOLDIER
-  ROW(4, 4, 4, 6, 6, 8, 8, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4, 12, 6),   // MECH
-  ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4, 4, 4),   // SPECOPS
-  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4, 4, 4),   // SCOUT
+  ROW(4, 4, 4, 6, 6, 7, 8, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4, 10, 6),   // MECH
+  ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 2, 0, 0, 4, 2, 2, 2, 2, 4, 4),   // SPECOPS
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 2, 0, 0, 4, 2, 4, 4, 2, 4, 4),   // SCOUT
   ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4, 4, 4),   // ASSIST
-  ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 0, 0, 4, 4, 4, 4, 4, 6, 4),   // TANK
-  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 0, 0, 4, 4, 4, 4, 4, 6, 4),   // BIGTANK
-  ROW(5, 5, 5, 4, 4, 4, 3, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4, 6, 4),   // ARTILLERY
-  ROW(5, 5, 5, 4, 4, 4, 3, 4, 4, 4, 6, 7, 7, 6, 6, 7, 7, 5, 6, 4),   // ROCKET
-  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 6, 4, 6, 4),   // MISSILES
-  ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 2, 4, 4, 4, 4, 4, 4, 4, 4),   // HELI
-  ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 6, 6, 4, 0, 0, 0, 0, 0, 0),   // FIGHTER
-  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 5, 6, 4, 6, 5),   // BOMBER
+  ROW(4, 4, 4, 5, 4, 4, 4, 6, 6, 6, 2, 0, 0, 4, 3, 4, 4, 2, 4, 4),   // TANK
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 0, 0, 4, 4, 4, 4, 4, 4, 4),   // BIGTANK
+  ROW(3, 3, 3, 4, 4, 3, 4, 4, 4, 4, 3, 0, 0, 4, 4, 4, 4, 4, 4, 4),   // ARTILLERY
+  ROW(3, 3, 3, 4, 4, 3, 4, 4, 4, 4, 6, 6, 6, 6, 5, 5, 5, 4, 4, 4),   // ROCKET
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 4, 4, 5, 6, 4, 4, 4),   // MISSILES
+  ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 2, 3, 4, 4, 4, 4, 4, 4, 4),   // HELI
+  ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 5, 5, 4, 0, 0, 0, 0, 0, 0),   // FIGHTER
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 1, 1, 2, 4, 5, 6, 4, 4, 5),   // BOMBER
   ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),   // AIRLIFT
-  ROW(4, 4, 4, 5, 5, 6, 6, 5, 5, 5, 4, 0, 0, 4, 4, 4, 4, 4, 6, 6),   // CRUISER
-  ROW(4, 4, 4, 4, 4, 5, 6, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4, 6, 5),   // BATTLESHIP
+  ROW(3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 0, 0, 4, 5, 5, 5, 5, 3, 3),   // CRUISER
+  ROW(3, 3, 3, 3, 3, 3, 4, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 3, 3),   // BATTLESHIP
   ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),   // LANDER
-  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4, 4, 4),   // GUNBOAT
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 4, 6, 6, 6, 6, 4, 4),   // GUNBOAT
   ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4, 4, 4),   // BULWARK
-  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 2, 2, 2, 2, 4, 4),   // RAM
+  ROW(3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 2, 2, 2, 2, 4, 4),   // RAM
   ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 4, 4, 4, 4, 4, 4),   // MORTAR. It has no column: it is hit like a SOLDIER (damage), the tables fill their card block
 };
 #define attackTable tables.attackTable
 
 constexpr uint8_t FullHealth = 10;
-// How much of its attack a unit keeps at 0 to 10 health, in %. Soft at both ends (user, 2026-12-25).
-const uint8_t healthPart[FullHealth + 1] = { 0, 20, 25, 33, 43, 54, 66, 77, 87, 95, 100 };
+// How much of its attack a unit keeps at 0 to 10 health, in %. It drops late and then fast, never below half (user, 2026-12-27).
+const uint8_t healthPart[FullHealth + 1] = { 0, 54, 67, 76, 83, 88, 92, 95, 97, 99, 100 };
 constexpr uint8_t FortifyBonus = 1;   // extra defense behind sandbags, the same as a hill
 
 // The terrain kind of tile (c, r).
@@ -112,8 +112,12 @@ static uint8_t coverAt(uint8_t c, uint8_t r) {
   return 0x1000210 >> terrainAt(c, r) * 4 & 3;
 }
 
-// The planned damage of `a` on `d`: attack times attackTable (rounded down), scaled by healthPart (rounded up), less 10% per point of defense,
-// cover and Fortify (to the nearest), at least 1. 0 when `a` can not hit `d`. Planes get no cover.
+static bool noCover(int kind) { return kind >= FirstPlane && kind < FirstShip; }
+static int coverOf(const AWUnit &u) { return noCover(u.kind()) ? 0 : coverAt(u.c, u.r) + (u.fortified ? FortifyBonus : 0); }
+
+// The planned damage of `a` on `d`: attack times attackTable (rounded down), scaled by healthPart (rounded up), less 10% per point of defense
+// and 5% per point of cover and Fortify (to the nearest), at least 1. Of the cover only what `d` has more than `a` counts (user, 2026-12-27).
+// 0 when `a` can not hit `d`. Planes get no cover.
 // The skill of the side whose turn it is counts for its attacks, not for the hit back (back): Mira hits as if at full health, Orm leaves
 // 1 of the cover and hits 1 harder, Branka hits 2 harder on 8 or more health.
 static uint8_t damage(const AWUnit &a, const AWUnit &d, bool back = false) {
@@ -122,10 +126,10 @@ static uint8_t damage(const AWUnit &a, const AWUnit &d, bool back = false) {
   if (!part) return 0;
   const int skill = back ? 0 : skillOn(match.side);
   int num = (unitStat(ak, 0) * part >> 2) * healthPart[skill == Mira ? FullHealth : a.health] + 99, hit = num / 100;
-  int cover = d.fortified && (back || ak != Ram) ? FortifyBonus : 0;   // the RAM breaks the sandbags first (fight)
-  if (dk < FirstPlane || dk >= FirstShip) cover += coverAt(d.c, d.r);
+  int cover = 0;
+  if (!noCover(dk)) cover = -coverOf(a), cover = max(cover + coverOf(d), 0);
   if (skill == Orm && cover > 1) cover = 1;
-  hit = max(hit - (hit * (unitStat(dk, 2) + cover) + 5) / 10, 1);
+  if (ak != Ram) hit = max(hit - (hit * (unitStat(dk, 2) * 2 + cover) + 10) / 20, 1);   // no armor or cover helps against the RAM
   if (skill == Orm) hit++;
   if (skill == Branka && d.health > 7) hit += 2;
   return hit;

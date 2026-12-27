@@ -400,7 +400,7 @@ static __attribute__((noinline)) void heal(AWUnit &u, int hp) {
 }
 
 // At the start of a turn, from Arduwars 1.1: a capture with nobody on the building starts over,
-// each own city pays 2000, a unit on an own building of its kind heals 2 (planes at airports, ships at
+// each own city pays 2000, a unit on an own building of its kind heals 1 (planes at airports, ships at
 // shipyards, land units at the others), each own Assist heals the own units next to it by 1.
 static __attribute__((noinline)) void earn(int side, int n) { n += match.money[side]; match.money[side] = min(n, 999); }
 static void upkeep() {
@@ -416,7 +416,7 @@ static void upkeep() {
     AWUnit &on = unitOf(side, u);
     uint8_t kind = on.kind();
     uint8_t port = kind < FirstShip ? 3 : 4;   // planes heal at airports, ships at shipyards
-    if (moveClass(kind) < 2 ? bldKind != 3 && bldKind != 4 : bldKind == port) heal(on, 2);
+    if (moveClass(kind) < 2 ? bldKind != 3 && bldKind != 4 : bldKind == port) heal(on, 1);
   }
   if (skillOn(side ^ 1) == Twins) {   // FUNNEL FUNDS: half of it, 4000 at most
     const int part = min(pay / 2, 40);
@@ -724,7 +724,6 @@ static void fight(uint8_t t) {
   face(a, d.c, d.r);
   d.facing = a.facing ^ 2;   // the other way
   a.moved = 1;
-  if (a.kind() == Ram) d.fortified = 0;   // it breaks the sandbags
   rangeOn = cursorShown = false;
   setFighter(0, selSide, a);
   setFighter(1, enemy, d);
@@ -733,6 +732,8 @@ static void fight(uint8_t t) {
   hurt(d, hit);
   if (d.health && distance(a, d) == 1 && unitReach(a.kind()) == 1 && unitReach(d.kind()) == 1 && (hit = damage(d, a, true)))
     hurt(a, rollDamage(hit));
+  d.fortified = 0;   // the first hit breaks the sandbags
+  if (a.health < arena.fighters[0].health) a.fortified = 0;
   if (!battle(a.health, d.health)) {
     mapHit(1, d);
     mapHit(0, a);

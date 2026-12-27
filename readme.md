@@ -116,7 +116,7 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 <p align="center"><img src="Assets/ReadmeAssets/units/vehicles-2.gif" width="828" alt="Four units on the map: Bigtank, Artillery, Rocket, Missiles. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Scout:** a quick car that sees far.
-* **Ram:** New in DX. Breaks sandbags before it hits.
+* **Ram:** New in DX. Armor and cover do not help against it.
 * **Assist:** carries 1 foot unit and heals its neighbors.
 * **Tank:** the backbone of a land army.
 * **Bigtank:** heavy armor and a very big gun.
