@@ -177,7 +177,10 @@ static void soundPicture() {
 static void soundBegin() {}
 #elif defined(ARDUINO_CHGAME_REV1)
 static uint8_t pinRing[32];   // 2 ms: DMA reads one half while the interrupt fills the other
-extern "C" void osSystickHandler() { mixMs(pinRing + (DMA1_Channel5->CNTR > 16 ? 16 : 0)); }   // CNTR: values to go. More than 16: the first half plays
+#define pinAt TIM1->CH4CVR   // a spare register counts, no working memory. The CHGame Emulator has no DMA for a timer: the count stays at 32. Then TIM1 interrupts and the value goes to the pin by hand
+extern "C" void TIM1_UP_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
+extern "C" void TIM1_UP_IRQHandler(void) { TIM1->INTFR = 0; const uint32_t n = pinAt; TIM2->CH2CVR = pinRing[n & 31]; pinAt = n + 1; }
+extern "C" void osSystickHandler() { mixMs(pinRing + (((TIM1->DMAINTENR & 1) ? 32 - (pinAt & 31) : DMA1_Channel5->CNTR) > 16 ? 16 : 0)); }   // CNTR: values to go. More than 16: the first half plays
 static void soundBegin() {
   RCC->APB2PCENR |= RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOA | RCC_APB2Periph_TIM1;
   RCC->APB1PCENR |= RCC_APB1Periph_TIM2;
@@ -205,6 +208,8 @@ static void soundBegin() {
   TIM1->ATRLR = 2999;                         // from the second period on: 16,000 a second
   TIM1->DMAINTENR = 0x0100;                   // each update asks for the next value
   TIM1->CTLR1 = 0x81;
+  delay(3);
+  if (DMA1_Channel5->CNTR == 32) { TIM1->DMAINTENR = 1; NVIC_EnableIRQ(TIM1_UP_IRQn); }
 }
 #else
 static void soundBegin() {}   // ponytail: Rev0 stays silent, its sound pin is on TIM1. The port is built for Rev1.
