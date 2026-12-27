@@ -283,7 +283,7 @@ static __attribute__((noinline)) void sceneColors() {
   cardBytes((uint8_t *)gfx_pal, 32);
   gfx_setPalette(gfx_pal, 16);
 }
-static void newColors(int n) { memcpy(gfx_pal, cardBlock(NewColors / 512 + n / 16) + n % 16 * 32, 32); gfx_setPalette(gfx_pal, 16); }
+static void newColors(int n) { AWPicture colors; memcpy(gfx_pal, colors.block(NewColors / 512 + n / 16) + n % 16 * 32, 32); gfx_setPalette(gfx_pal, 16); }
 static __attribute__((noinline)) void enter(AWScene s) {
   if (s == scene) return;
   if (scene != AWScene::Black) wipe(false);
@@ -943,10 +943,11 @@ static int shopPicture(int k) { return ShopStamp + (((k * 2 + army()) * 3 + (mat
 // The texts of unit k's strips go, those of the new one come: to the left (way 1) or to the right (-1), `left` to go. The strips stay.
 static void slideStrips(int now, int old, int way, int left) {
   for (int pass = 0; pass < 2; pass++) {   // one card picture after the other
+    AWPicture rows;
     const int picture = BakeBlock + shopPicture(pass ? now : old), move = way * (SlideFar * !pass - left) / 2;
     for (int j = 3; j < 47; j++) {
       if (j == 20 || j == 21) continue;   // between the white strip and the black one
-      const uint8_t *row = cardBlock(picture + j / 10) + j % 10 * StampWide;
+      const uint8_t *row = rows.block(picture + j / 10) + j % 10 * StampWide;
       uint8_t *p = (uint8_t *)gfx_fb + (50 + j) * GFX_FB_STRIDE;
       const int from = j < 8 ? 32 : j < 28 ? 30 : 28;
       for (int i = from; i < 64; i++) {

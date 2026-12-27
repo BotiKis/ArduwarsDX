@@ -58,16 +58,15 @@ constexpr uint8_t CardTop = 48, SceneTop = 81, FaceTop = SceneTop - 80, BarTop =
 static void storyPrompt() { hint(PromptStamp, isWon(story.shown) ? PromptReplay : PromptStart); }
 // The continent and its marks down to row `end` of the screen.
 static __attribute__((noinline)) void drawContinent(int end) {
-  int slab = camX / 24;
-  view.shift = camX - slab * 24;
+  const int slab = camX / 48;
+  view.shift = camX - slab * 48;
   view.dim = view.bar = false;
-  if (slab >= 27 - CloudSlabs && !isWon(FogMission)) slab += (cloudCopy() + 1) * CloudSlabs;
-  viewBlock = StripBlock + ContinentStrip + slab * 96 - TopRows / 4;
+  openRows(ContinentLists + slab * 25 + (isWon(FogMission) ? 0 : cloudCopy() + 1), camY);
   thingCount = 0;
   memset(fogOf, 0, sizeof fogOf);
   memset(rangeOf, 0, sizeof rangeOf);
   litGone();
-  while (!drawRows(camY, camY + end)) readBlock(viewBlock);
+  while (!drawRows(camY, camY + end)) readBlock(0);
   setClip(0, 0, WIDTH, end);
   for (uint8_t m = 0, n = MissionCount; m < n; m++) if (isShown(m)) drawMark(m);
   noClip();

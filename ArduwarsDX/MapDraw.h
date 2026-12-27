@@ -1,8 +1,9 @@
 #pragma once
 // The match map on the screen. Every picture is made fresh, row by row, in one run from the card: while a block comes in, the rows of the one before are made.
 // Nothing scrolls and nothing is patched, so every picture takes the same time.
-// The card holds the map as slabs, one every 24 pixels, each 7 columns of 24 pixels (slabs in tools/dxcard.py). A row is 128 bytes: 21 words of colors,
-// then 7 x 6 bytes that say for each pixel how many diagonals in front of the ground there the thing stands that it shows (0: the ground itself).
+// The card holds the map as slabs, one every 48 pixels, each 176 pixels wide (slabs in tools/dxcard.py). A row is 34 words: 22 of colors,
+// then 6 bytes for each column of 24 pixels that say for each pixel how many diagonals in front of the ground there the thing stands that it shows (0: the ground itself).
+// The rows lie packed on the card (packRow there, unpackRow here), a list says where every 16th begins.
 // With them a tree, a mountain or a building is dark in the fog as a whole and hides what stands behind it.
 constexpr int TopRows = 44;                         // black rows over the map (SlabTop in tools/dxcard.py), 2 black columns left of it
 constexpr uint8_t MaxThings = 120, MaxLive = 28;    // ponytail: more things than that in one view or on one row are left out. 46 units side by side, all hurt and dug in: 76 and 20
@@ -15,10 +16,8 @@ static_assert(sizeof(AWThing) == 16, "poolTop in Device.h");
 static inline __attribute__((always_inline)) AWThing &thing(int i) { return ((AWThing *)(pool + PoolSize))[~i]; }   // the first one at the pool's end
 static uint8_t live[MaxLive], thingCount;
 static int slabX;                                   // the slab's first column on the map picture
-static uint32_t viewBlock;                          // its first block on the card
-// Where a slab lies, a block full of them at the start of each map picture (mapStrip in tools/dxcard.py), in blocks from there on. Its blocks from
-// `from` on, `count` of them, have clouds: they lie at `clouds` once more for each further step of the clouds.
-static struct AWSlab { uint16_t at, clouds; uint8_t from, count; } slab;
+static struct { uint32_t from; uint16_t at[10], first; } rowPlaces;   // where the rows of the view lie on the card, in steps of 16 bytes: each 16th row, from group `first` on, counted from `from` on
+static const uint32_t *rowAt;                       // the next packed row in the scratch buffer, 0: no block of the map comes in
 static bool cardLost;                               // the card stopped in the middle of a picture
 static struct {
   uint32_t edge[2], tall, glass;    // this row: the pixels of the next diagonal's tile, for even and odd columns. The columns with something that stands up, those a unit shows through
@@ -26,9 +25,9 @@ static struct {
   uint32_t m0, m1;                  // the top bar stays in the picture: what the map leaves alone in its first and its last word of a row
   uint8_t i0, i1, shift, right, odd, runs, mixed, lines;   // those words. right: the border of the two tiles in column 0 runs down to the right
   bool bar, dim;                    // dim: the dark map under a card
-  uint8_t run[8], col[7], fog[7], at[7], kind[7];   // this band: words that lie in the fog from, to. The columns with some fog, and which diagonals. The columns with the range's lines
+  uint8_t run[8], col[8], fog[8], at[8], kind[8];   // this band: words that lie in the fog from, to. The columns with some fog, and which diagonals. The columns with the range's lines
 } view;
-static uint32_t fogOf[7], rangeOf[7];               // of each column of the slab: a bit for each diagonal, from the view's first one on
+static uint32_t fogOf[8], rangeOf[8];               // of each column of the slab: a bit for each diagonal, from the view's first one on
 
 #pragma GCC push_options
 #pragma GCC optimize ("Os", "move-loop-invariants", "tree-loop-im", "tree-loop-optimize", "caller-saves")
@@ -44,16 +43,16 @@ static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int 
   const uint32_t low = (1u << 2 * dy) - 1, high = 0xFFFFFF & ~(0xFFFFFFu >> 2 * dy);
   view.edge[0] = view.right ? low : high;
   view.edge[1] = view.right ? high : low;
-  const uint32_t tall = line[31] >> 16 & 127;
-  view.tall = tall | line[31] >> 24;    // glass alone: a fog that hovers over the units, each tile's ground is dark in it for itself
-  view.glass = tall & line[31] >> 24;
+  const uint32_t tall = line[33] >> 16 & 255;
+  view.tall = tall | line[33] >> 24;    // glass alone: a fog that hovers over the units, each tile's ground is dark in it for itself
+  view.glass = tall & line[33] >> 24;
   for (const uint8_t *r = view.run, *end = r + view.runs * 2; r != end; r += 2)
     for (uint32_t *o = line + r[0], *last = line + r[1]; o != last; o++) *o = dark(*o) & checker;
   for (int i = 0; i < view.mixed; i++) {
     const int col = view.col[i];
     uint32_t f = view.fog[i], m = view.edge[col & 1];
     if (tall >> col & 1) {   // the fog of the tile that the pixel belongs to
-      const uint16_t *k = (const uint16_t *)(line + 21) + col * 3;
+      const uint16_t *k = (const uint16_t *)(line + 22) + col * 3;
       const uint32_t e = m, h1 = k[1], b0 = k[0] | (h1 & 255) << 16, b1 = h1 >> 8 | k[2] << 8;
       m = 0;
       for (int j = 0; j < 2; j++, f >>= 1) {
@@ -65,7 +64,7 @@ static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int 
       if (!f) continue;
       if (f == 3) m = ~0u; else if (f == 1) m = ~m;
     }
-    m &= 0xFFFFFF;
+    m &= col == 7 ? 255 : 0xFFFFFF;   // the last column has 8 pixels
     for (uint32_t *o = line + col * 3; m; o++, m >>= 8) if (m & 255) *o ^= (*o ^ (dark(*o) & checker)) & wide(m & 255);
   }
   for (int i = 0; i < view.lines; i++) {   // the outline is 4 pixels wide in a row, the dots between two tiles 1
@@ -77,7 +76,7 @@ static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int 
     uint32_t *at = line + (u >> 3);
     const int s = (u & 7) * 4;
     *at ^= (*at ^ set) & n << s;
-    if (s > 16 && at < line + 20) at[1] ^= (at[1] ^ set) & n >> (32 - s);
+    if (s > 16 && at < line + 21) at[1] ^= (at[1] ^ set) & n >> (32 - s);
   }
 }
 // The things of a row into a row of `size` bytes. Their bytes (packed in tools/dxcard.py) are read as a stream of words, moved to where the row's words begin.
@@ -105,7 +104,7 @@ RAMFUNC(awThings) static void rowThings(uint32_t *line, int size, int y, int ban
         const int col = (at + i) * 11 >> 5;
         if (!(view.tall >> col & 1)) continue;
         const int w = at + i - col * 3;
-        const uint8_t *z = (const uint8_t *)(line + 21) + col * 6 + w;
+        const uint8_t *z = (const uint8_t *)(line + 22) + col * 6 + w;
         const uint32_t b0 = z[0], b1 = z[3], any = b0 | b1, e = view.edge[col & 1] >> w * 8;
         if (!any) continue;
         uint32_t here = any, next = any;   // from 1 on, from 2 on, 3
@@ -143,7 +142,42 @@ RAMFUNC(awThings) static void rowThings(uint32_t *line, int size, int y, int ban
     } while (h != hEnd);
   }
 }
-static __attribute__((noinline)) void slowBlock(uint8_t *b) { cardLost |= !blockComes(runNext, cardRunCount, b); }   // the file goes on elsewhere on the card, or the card takes its time
+// The next block of the run begins to come into the scratch buffer, the one before is used up. The file goes on elsewhere on the card, or the card takes its time: blockComes.
+static __attribute__((noinline)) void moreRows() {
+  uint8_t *b = (uint8_t *)rowsOut;
+  rowAt = (uint32_t *)b;
+  if (cardLost) return;   // the picture is made anew
+  while (card::missing()) {}   // what fills the block up
+  if (runNext == runLast) card::blockEnd();
+  if (runNext != runLast && card::blockNext(b)) runNext++;
+  else cardLost = !blockComes(runNext, cardRunCount, b);
+}
+// The next row of the slab, unpacked. In front of it a bit for each word, 1: it is there, 0: it is the same as the one left of it. The last two are always there.
+// No row goes on in the next block: BlockOver, or the block's end. Then the next one comes while this row is made.
+constexpr int BlockOver = -2;
+RAMFUNC(awUnpack) static void unpackRow(uint32_t *to) {
+  const uint32_t *at = rowAt, *const last = (uint32_t *)rowsOut + 128;
+  const int more = (last - 36 - at) * 4;
+  while (int(card::missing()) > more && card::missing()) {}
+  uint32_t bits = *at++, v = 0;
+  uint32_t *const end = to + 32;
+  do {
+    if (int(bits) < 0) v = *at++;
+    to[0] = v;
+    if (int(bits << 1) < 0) v = *at++;
+    to[1] = v;
+    if (int(bits << 2) < 0) v = *at++;
+    to[2] = v;
+    if (int(bits << 3) < 0) v = *at++;
+    to[3] = v;
+    bits <<= 4;
+    to += 4;
+  } while (to != end);
+  to[0] = at[0];
+  to[1] = at[1];
+  rowAt = at += 2;
+  if (at >= last || int(*at) == BlockOver) moreRows();
+}
 static __attribute__((noinline)) void barEdge(int y) {   // between the strips in row y of the screen
   int l, r;
   if (y < BarDay) { l = bar.day - (y >> 1); r = bar.cash - (y >> 1); }
@@ -151,22 +185,13 @@ static __attribute__((noinline)) void barEdge(int y) {   // between the strips i
   view.i0 = l >> 3; view.i1 = (r + 7) >> 3;
   view.m0 = (1u << (l & 7) * 4) - 1; view.m1 = r & 7 ? ~0u << (r & 7) * 4 : 0;
 }
-// n rows of the block that comes into b, from its row r on, to `to` in the screen buffer. y: the first one on the map picture, dy rows below the band's start.
-// The last row of a block is taken out of its way: then the next block comes in while that row is made.
-RAMFUNC(awBlock) static void blockRows(uint32_t *b, int r, int n, uint32_t *to, int y, int band, int dy, int count, bool more) {
-  uint32_t last[32];
-  for (; n; n--, r++, y++, dy++, to += 16) {
-    uint32_t *line = b + r * 32;
-    if (r < 3) while (card::missing() > (3 - r) * 128u) {}
-    else {
-      while (card::missing()) {}
-      for (int i = 0; i < 32; i += 4) { const uint32_t a = line[i], c = line[i + 1], d = line[i + 2], e = line[i + 3]; last[i] = a; last[i + 1] = c; last[i + 2] = d; last[i + 3] = e; }
-      line = last;
-      if (!more || runNext == runLast) card::blockEnd();
-      if (more) { if (runNext != runLast && card::blockNext((uint8_t *)b)) runNext++; else slowBlock((uint8_t *)b); }
-    }
+// The next n rows of the slab, to `to` in the screen buffer. y: the first one on the map picture, dy rows below the band's start.
+RAMFUNC(awBlock) static void blockRows(int n, uint32_t *to, int y, int band, int dy, int count) {
+  uint32_t line[34];
+  for (; n; n--, y++, dy++, to += 16) {
+    unpackRow(line);
     rowGround(line, dy, y & 1 ? 0x0F0F0F0F : 0xF0F0F0F0);
-    if (count) rowThings(line, 84, y, band, count);
+    if (count) rowThings(line, 88, y, band, count);
     int i0 = 0, i1 = 16;
     if (view.bar && to < (uint32_t *)gfx_fb + BarH * 16) { barEdge((to - (uint32_t *)gfx_fb) >> 4); i0 = view.i0; i1 = view.i1; }   // the top bar's pixels stay
     const uint32_t k0 = to[i0], k1 = to[i1 - 1], *from = line + (view.shift >> 3) + i0;
@@ -242,21 +267,33 @@ static void slotPlaces(int sign) { for (int i = 0; i < thingCount; i++) { AWThin
 static __attribute__((noinline)) void bandOf(int band) {
   view.right = ~(band + view.odd) & 1;
   int runs = 0, mixed = 0, lines = 0;
-  for (int i = 0; i < 7 - (view.shift <= 16); i++) {
+  for (int i = view.shift / 24; i <= (view.shift + WIDTH - 1) / 24; i++) {
     const int f = fogOf[i] >> band & 31, r = rangeOf[i] >> band & 3;
     if (f == 31) {
-      if (runs && view.run[runs * 2 - 1] == i * 3) view.run[runs * 2 - 1] = i * 3 + 3;
-      else { view.run[runs * 2] = i * 3; view.run[runs * 2 + 1] = i * 3 + 3; runs++; }
+      const int to = min(i * 3 + 3, 22);
+      if (runs && view.run[runs * 2 - 1] == i * 3) view.run[runs * 2 - 1] = to;
+      else { view.run[runs * 2] = i * 3; view.run[runs * 2 + 1] = to; runs++; }
     } else if (f) { view.col[mixed] = i; view.fog[mixed++] = f; }
     if (r) { view.at[lines] = i * 24; view.kind[lines++] = ((i & 1) ^ view.right) << 2 | (r == 3) << 3; }
   }
   view.runs = runs; view.mixed = mixed; view.lines = lines;
 }
+// The view begins at row y of the map picture. list: that of the slab and of the step its clouds are in, a window of the data part: where the picture begins, then where each 16 rows lie from there on.
+static __attribute__((noinline)) void openRows(int list, int y) {
+  static uint32_t shown;
+  const uint32_t first = (y + TopRows) >> 4, me = list << 8 | first;
+  if (me == shown) return;
+  const uint8_t *l = cached(DataTag | list);
+  shown = me;
+  rowPlaces.first = first;
+  memcpy(&rowPlaces.from, l, 4);
+  memcpy(rowPlaces.at, l + 4 + first * 2, sizeof rowPlaces.at);
+}
+static uint32_t rowPlace(int row) { return rowPlaces.from + rowPlaces.at[(row >> 4) - rowPlaces.first]; }   // where the 16 rows with this one begin
 // Rows y up to `end` of the map picture. False: the card stopped.
 static __attribute__((noinline)) bool drawRows(int y, int end) {
   int row = y + TopRows;
-  uint8_t *b = scratch();
-  runBegin(viewBlock + (row >> 2), cardRunCount);
+  uint32_t *b = (uint32_t *)scratch();
   slotPlaces(1);
   for (int i = 0; i < thingCount; i++) {   // nearly in order already
     const uint8_t me = thing(i).order;
@@ -267,10 +304,23 @@ static __attribute__((noinline)) bool drawRows(int y, int end) {
   }
   const int from = y - 28 + 12 * 64;
   int band = from / 12 - (camY - 28 + 12 * 64) / 12, dy = from % 12;
-  cardLost = !blockComes(viewBlock + (row >> 2), cardRunCount, b);
+  cardLost = false;
+  rowAt = 0;
   bool fresh = true;
   int count = 0, next = 0;   // live: the things that began and are not over, from the back to the front
   while (y < end && !cardLost) {
+    if (!rowAt || !(row & 15)) {   // the next 16 rows: they come next, or they lie elsewhere (the clouds)
+      const uint32_t to = rowPlace(row);
+      const int at = (rowAt - b + 3) >> 2;
+      if (rowAt && to == (runNext - 1) * 32 + at) rowAt = b + at * 4;
+      else {
+        if (rowAt) card::blockEnd();
+        cardLost = !blockComes(to >> 5, cardRunCount, (uint8_t *)b);
+        rowAt = b + (to & 31) * 4;
+        uint32_t none[34];
+        for (int k = row & 15; k; k--) unpackRow(none);
+      }
+    }
     const int stop = (row | 3) + 1 - TopRows, n = min(min(end, stop) - y, 12 - dy);
     if (fresh) bandOf(band);
     int k = 0;
@@ -285,12 +335,12 @@ static __attribute__((noinline)) bool drawRows(int y, int end) {
       for (; i > 0 && thing(live[i - 1]).rank > t.rank; i--) live[i] = live[i - 1];
       live[i] = me;
     }
-    blockRows((uint32_t *)b, row & 3, n, (uint32_t *)gfx_fb + (y - camY) * 16, y, band, dy, count, stop < end);
+    blockRows(n, (uint32_t *)gfx_fb + (y - camY) * 16, y, band, dy, count);
     y += n; row += n; dy += n;
     fresh = dy == 12;
     if (fresh) { dy = 0; band++; }
   }
-  if (row & 3 && !cardLost) card::blockEnd();
+  if (rowAt && !cardLost) card::blockEnd();
   slotPlaces(-1);
   return !cardLost;
 }
@@ -318,7 +368,7 @@ static __attribute__((noinline)) void unitPic(int unit, int step, int x, int y, 
 static __attribute__((noinline)) void viewBits(int col, int s0) {
   memset(fogOf, 0, sizeof fogOf);
   memset(rangeOf, 0, sizeof rangeOf);
-  for (int i = 0; i < 14; i++) {   // the tiles of every other diagonal, one below the other: each step is a column and a row more
+  for (int i = 0; i < 16; i++) {   // the tiles of every other diagonal, one below the other: each step is a column and a row more
     const int k = i >> 1, first = i & 1, s = s0 + first, d = col + k - ((s - col - k) & 1);
     int c = (s + d) >> 1, r = (s - d) >> 1;
     for (int n = first; n < 16; n += 2, c++, r++) {
@@ -338,7 +388,7 @@ static __attribute__((noinline)) uint32_t listThings(int col, int s0) {
       const AWUnit &u = unitOf(side, i);
       const bool walks = walking && side == selSide && i == selUnit;
       const int c = walks ? walkC : u.c, r = walks ? walkR : u.r, sum = c + r - s0, n = &u - match.units[0];
-      if (unsigned(sum + 1) > 16 || unsigned(c - r - col + 2) > 9 || inside(side, i) || (side != viewer && isFog(c, r)) || n + 1 == spot) continue;
+      if (unsigned(sum + 1) > 16 || unsigned(c - r - col + 2) > 10 || inside(side, i) || (side != viewer && isFog(c, r)) || n + 1 == spot) continue;
       const int x = walks ? walkX : unitX(u), y = walks ? walkY : unitY(u), key = (c + r) * 4 + 3, lift = planeLift(u.kind());
       const bool done = u.moved && !walks;
       int tag = lookOf(side, u.kind(), u.facing);
@@ -383,7 +433,7 @@ static void drawMap() {
   shownStep = step;
   shownX = camX;
   shownY = camY;
-  const int col = (camX - originX + 24 * 64) / 24 - 64, s0 = (camY - 28 + 12 * 64) / 12 - 64;
+  const int slab = (camX - originX + (mapH + 1) * 24) / 48, col = slab * 2 - mapH - 1, s0 = (camY - 28 + 12 * 64) / 12 - 64;
   slabX = originX + col * 24;
   view.shift = camX - slabX;
   view.odd = (s0 - col) & 1;
@@ -398,21 +448,17 @@ static void drawMap() {
 #ifdef CHSIM
   barIn(false);
 #endif
-  static uint32_t shownSlab;
-  if (const uint32_t me = mapHdr.slabs + col + mapH + 1; me != shownSlab) { memcpy(&slab, cardBlock(mapHdr.slabs) + (me - mapHdr.slabs) * sizeof slab, sizeof slab); shownSlab = me; }
-  viewBlock = mapHdr.slabs + slab.at;
   const int turns = mapHdr.fogs * 2 + 1;
   int t = (pictureCount >> 5 | cloudsBack << 3) & turns;   // where the clouds are on their way, back and forth
   if (t > mapHdr.fogs) t ^= turns;
-  const uint32_t from = t ? viewBlock + slab.from : 0, add = mapHdr.slabs + slab.clouds + (t - 1) * slab.count - from;
-  if (from != detour.from || add != detour.add) { runEnd(); detour = { from, from ? from + slab.count : 0, add }; }
+  openRows(mapHdr.slabs + slab * (mapHdr.fogs + 1) + t, camY);
   litGone();
   stepLook(moving);
-  runBegin(viewBlock + ((camY + clipY0 + TopRows) >> 2), cardRunCount);
+  runBegin(rowPlace(camY + clipY0 + TopRows) >> 5, cardRunCount);
   for (int y = camY + clipY0; y < camY + clipY1;) {   // the clip's rows
     const int end = bringThings(y, camY + clipY1);
     if (drawRows(y, end)) { y = end; continue; }
-    readBlock(viewBlock);   // starts the card anew, or tells that there is none
+    readBlock(0);   // starts the card anew, or tells that there is none
     listThings(col, s0);
     y = camY + clipY0;
   }

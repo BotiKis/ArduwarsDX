@@ -31,6 +31,8 @@
 #define gfx_flush awFlush
 #define gfx_setPalette awSetPalette
 #include "Chip.h"
+#else
+#define rowsOut gfx_chunkScratch()
 #endif
 #undef max
 #undef min
@@ -51,7 +53,7 @@ struct AWCount { uint32_t reads, map, restored, spans, pieces, pixels; } count;
 // ---- The card ----
 
 constexpr uint8_t MaxSlots = 24, NoSlot = 255;
-constexpr uint16_t PoolSize = 4176;     // the map in play in front (at most 1206 bytes), then the cache. From the end on down the list of what the view shows (AWThing in MapDraw.h)
+constexpr uint16_t PoolSize = 4356;     // the map in play in front (at most 1206 bytes), then the cache. From the end on down the list of what the view shows (AWThing in MapDraw.h)
 alignas(4) AW_LAST uint8_t pool[PoolSize];
 uint16_t slotTag[MaxSlots], slotUsed[MaxSlots], slotClock;
 bool crowded;   // the start screen needs more windows than there is room for: a new one takes the place of the one used last, not of the one used the longest time ago (the next one needed)
@@ -67,7 +69,7 @@ constexpr uint8_t WindowSize = 128;
 #include "CardFile.h"
 uint8_t cardRunCount;
 // The start of a map's record, as tools/dxcard.py packs it: size in tiles, the building count, how many more steps its clouds have (0: no clouds), the map
-// picture's place on the card (AWSlab in MapDraw.h), the address of the AI's route maps, the bytes that stay in RAM.
+// picture's first list (openRows in MapDraw.h), the address of the AI's route maps, the bytes that stay in RAM.
 struct AWMapHeader { uint8_t w, h, count, fogs; uint32_t slabs, routes; uint16_t bytes; } mapHdr;
 #define mapRoutes mapHdr.routes
 uint32_t scratchBlock = NoBlock;        // the card block in the scratch buffer
@@ -94,10 +96,8 @@ static __attribute__((noinline)) const uint8_t *readBlock(uint32_t n) {
   return b;
 }
 // Block n of the card file, in the scratch buffer until the next picture is sent. Asked for all the time: a block that is there already
-// must not cost the work of a read's start (its saved registers), so the read is a function of its own. blockNow: the same inside
-// its caller, for the rows of a whole screen (rowsAt), which ask the most.
-static inline __attribute__((always_inline)) const uint8_t *blockNow(uint32_t n) { return n == scratchBlock ? (uint8_t *)gfx_chunkScratch() : readBlock(n); }
-static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) { return blockNow(n); }
+// must not cost the work of a read's start (its saved registers), so the read is a function of its own.
+static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) { return n == scratchBlock ? (uint8_t *)gfx_chunkScratch() : readBlock(n); }
 
 #include "Tables.h"
 
@@ -173,6 +173,31 @@ static __attribute__((noinline)) const uint8_t *cached(int tag) {
   return slotData(s);
 }
 
+// The pictures and colors from block PackFrom on lie packed on the card, every block for itself (tools/pack.cpp). PackList says where each begins.
+RAMFUNC(awSteps) static void unpackSteps(const uint8_t *from, uint8_t *to) {
+  const uint8_t *const last = (uint8_t *)rowsOut + 511, *const end = to + 512;
+  do {
+    if (from >= last) from = cardBlock(scratchBlock + 1);   // no step goes on in the next block
+    int k = *from++;
+    const uint8_t *s = from;
+    if (k < 128) from += ++k;
+    else { s = to - ((k & 1) << 8 | *from++) - 1; k = (k >> 1 & 63) + 3; }
+    const uint8_t *const stop = to + k;
+    do { const uint8_t v = *s++; *to++ = v; } while (to != stop);
+  } while (to != end);
+}
+static __attribute__((noinline)) void unpackBlock(uint32_t n, uint8_t *to) {
+  n -= PackFrom;
+  const uint32_t at = ((const uint32_t *)cached(DataTag | (PackList + n / 32)))[n % 32];
+  unpackSteps(cardBlock(at >> 9) + (at & 511), to);
+}
+// The block of such a picture that is in use.
+struct AWPicture {
+  uint32_t shown = 0;
+  alignas(4) uint8_t room[512];
+  const uint8_t *block(uint32_t n) { if (n != shown) unpackBlock(shown = n, room); return room; }
+};
+
 // Reading the data part byte by byte: cardSeek, then cardByte.
 static uint32_t cardAt;  // the next byte
 static void cardSeek(uint32_t a) { cardAt = a; }
@@ -227,8 +252,8 @@ static __attribute__((noinline)) void span(int y, int x0, int x1, uint32_t keep,
 }
 enum : uint8_t { DrawMirror = 1, DrawDone = 2 };   // how a piece is drawn, bits: mirrored in a box 24 wide, in the dark colors
 // Rows of a piece (tools/dxcard.py) at screen x, y, a cell of 8 pixels at a time: a word of the screen buffer holds 8.
-// The clip rectangle comes as numbers: from SRAM they are cheaper.
-RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, int how, int cx0, int cy0, int cx1, int cy1) {
+// The clip rectangle comes as numbers: they are cheaper.
+static __attribute__((noinline)) void pieceRows(const uint8_t *p, int x, int y, int how, int cx0, int cy0, int cx1, int cy1) {
   int wide = p[0], rows = p[1], ox = int8_t(p[2]), left = how & DrawMirror ? x + 16 - ox : x + ox, step = how & DrawMirror ? -8 : 8;
   uint32_t colors = *(const uint32_t *)(p + 4);
   if (how & DrawDone) colors &= 0x77777777u;

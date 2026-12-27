@@ -131,7 +131,15 @@ static void centerOn(uint8_t c, uint8_t r) {
 
 // Rows of a picture on the card (blocks from StripBlock + n on) into the clip rectangle's rows: 128 columns, 8 rows a block, or 64 columns, 16 rows a block.
 static __attribute__((noinline)) void rowsAt(uint32_t n, int y, int h, int x, int wide) {   // blocks from n on, `wide` bytes a row. Only inside the clip's rows
-  for (int j = max(0, clipY0 - y); j < h && y + j < clipY1; j++) memcpy(gfx_fb + (y + j) * GFX_FB_STRIDE + x, blockNow(n + j * wide / 512) + j * wide % 512, min(wide, (clipX1 >> 1) - x));
+  AWPicture picture;
+  const int bytes = min(wide, (clipX1 >> 1) - x);
+  h = min(h, clipY1 - y);
+  for (int j = max(0, clipY0 - y); j < h; j++) {
+    uint8_t *to = gfx_fb + (y + j) * GFX_FB_STRIDE + x;
+    const uint32_t block = n + j * wide / 512;
+    if (bytes == GFX_FB_STRIDE && !(j & 7) && j + 8 <= h) { unpackBlock(block, to); j += 7; }   // 8 whole rows of the screen
+    else memcpy(to, picture.block(block) + j * wide % 512, bytes);
+  }
 }
 static void screenRows(uint32_t n, int x, int w) { rowsAt(StripBlock + n, 0, HEIGHT, x >> 1, w >> 1); }
 

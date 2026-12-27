@@ -232,7 +232,8 @@ static __attribute__((noinline)) void glide(int8_t &lean, int8_t target) {
   lean += d ? d : (target > lean) - (target < lean);
 }
 static __attribute__((noinline)) void specks(uint16_t picture, uint8_t step) {
-  const uint8_t *b = cardBlock(StripBlock + SpeckStrip + picture * 6 + step / 27), *shows = b + SpeckCount * 2 + step % 27 * ((SpeckCount + 7) / 8);
+  AWPicture dust;
+  const uint8_t *b = dust.block(StripBlock + SpeckStrip + picture * 6 + step / 27), *shows = b + SpeckCount * 2 + step % 27 * ((SpeckCount + 7) / 8);
   for (uint8_t i = 0; i < SpeckCount; i++, b += 2) {
     if (!(shows[i >> 3] >> (i & 7) & 1)) continue;
     int x = b[0] - step;
@@ -259,10 +260,7 @@ static inline void raisedButton() {
 static __attribute__((noinline, optimize("O2"))) void titleRows(int y0, int y1, uint16_t picture, int drift, uint8_t shine) {
   gfx_wait();
   setClip(0, y0, WIDTH, y1);
-  for (int y = y0, n; y < y1; y += n) {   // screenRows without its divisions: up to 8 rows of 64 bytes at once, a block
-    n = min(8 - (y & 7), y1 - y);
-    memcpy(gfx_fb + y * GFX_FB_STRIDE, cardBlock(StripBlock + TitleStrip + picture * 16 + (y >> 3)) + (y & 7) * 64, n * 64);
-  }
+  screenRows(TitleStrip + picture * 16, 0, WIDTH);
   int leanX = picture % 33 * 4 - 64, leanY = picture / 33 * 12 - 60;
   if (y0 <= DXTop && shine < NoShine)
     for (int y = DXTop; y <= DXBottom; y++)
@@ -309,8 +307,8 @@ static __attribute__((noinline)) void startScreen() {
   int8_t lean = 0, leanY = 0;   // -64 to 64
   int drift = 0, shown = 999;
   uint8_t shine = NoShine;
-  for (unsigned i = 0; i < TitleKeep; i++) memcpy(pool + i * 512, cardBlock(StripBlock + TitleData + i), 512);
   clearCache(TitleKeep * 512);
+  for (unsigned i = 0; i < TitleKeep; i++) unpackBlock(StripBlock + TitleData + i, pool + i * 512);
   while (true) {
     uint16_t picture = ((lean + FullLean) >> 2) + (leanY + FullLean) / 12 * 33;
     if (picture == shown && drift & 1 && ++shine == 5 * PicturesPerSecond / 2) shine = 0;
