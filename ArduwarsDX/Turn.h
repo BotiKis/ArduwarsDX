@@ -1048,10 +1048,8 @@ static void startMatch(int map) {
   match.mission = mission;
   if (mission) {
     leads = {};
-    if (StoryUltimates) {
-      leads.who[0] = Heroes[mission - 1];
-      if (mission >= FoeSkills) leads.who[1] = Foes[mission - 1];
-    }
+    leads.who[0] = Heroes[mission - 1];
+    if (mission >= FoeSkills) leads.who[1] = Foes[mission - 1];
   }
   loadMap(map);
   match.day = 1;
