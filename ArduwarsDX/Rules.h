@@ -59,7 +59,7 @@ static uint8_t buildingAt(uint8_t c, uint8_t r) {
 // defense (each point takes 10% off a hit).
 const uint8_t unitStats[KindCount][3] = {
   {2,1,1}, {4,1,1}, {6,1,1},
-  {4,1,2}, {1,1,2}, {7,1,3}, {11,1,4}, {6,3,2}, {6,4,2}, {8,4,2},
+  {4,1,2}, {1,1,2}, {6,1,3}, {10,1,4}, {5,3,2}, {5,4,2}, {9,4,2},
   {4,1,0}, {6,1,1}, {10,1,1}, {0,0,2},
   {8,1,2}, {10,3,3}, {0,0,4}, {4,1,1}, {2,1,4}, {4,1,3},
 };
@@ -67,48 +67,48 @@ const uint8_t unitStats[KindCount][3] = {
 static __attribute__((noinline)) uint8_t unitStat(uint8_t kind, uint8_t i) { return unitStats[kind][i]; }
 static uint8_t unitReach(uint8_t kind) { return unitStat(kind, 1); }
 
-// How hard each kind hits each other kind, in halves of its own attack: 2 as its attack says, 3 is 1.5 times, 0 can not attack it.
+// How hard each kind hits each other kind, in quarters of its own attack: 4 as its attack says, 6 is 1.5 times, 0 can not attack it.
 // A row per attacker, a column per defender, both in the order of the kinds. ROW packs two numbers into a byte (15 at most).
 // Planned in groups (user, 2026-12-25), then changed per unit. Change it with the workspace's tools/balance/web.py.
 #define ROW(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t) { a << 4 | b, c << 4 | d, e << 4 | f, g << 4 | h, i << 4 | j, k << 4 | l, m << 4 | n, o << 4 | p, q << 4 | r, s << 4 | t }
 const uint8_t attackTable[KindCount][10] = {
-  ROW(2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 1, 1, 1, 2, 2, 2),   // SOLDIER
-  ROW(2, 2, 2, 3, 3, 4, 4, 3, 3, 3, 2, 0, 0, 2, 1, 1, 1, 2, 6, 3),   // MECH
-  ROW(2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 1, 1, 1, 2, 2, 2),   // SPECOPS
-  ROW(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2),   // SCOUT
-  ROW(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2),   // ASSIST
-  ROW(3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 2, 2, 2, 2, 3, 2),   // TANK
-  ROW(3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 2, 2, 2, 2, 3, 2),   // BIGTANK
-  ROW(4, 4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2, 2, 3, 2),   // ARTILLERY
-  ROW(4, 4, 3, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 2, 3, 2),   // ROCKET
-  ROW(4, 4, 3, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 2, 3, 2),   // MISSILES
-  ROW(2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2),   // HELI
-  ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 3, 2, 0, 0, 0, 0, 0, 0),   // FIGHTER
-  ROW(4, 4, 3, 3, 3, 2, 2, 5, 5, 5, 2, 2, 2, 2, 3, 3, 3, 2, 3, 3),   // BOMBER
+  ROW(6, 6, 6, 4, 4, 4, 4, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4, 6, 4),   // SOLDIER
+  ROW(4, 4, 4, 6, 6, 8, 8, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4, 12, 6),   // MECH
+  ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4, 4, 4),   // SPECOPS
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4, 4, 4),   // SCOUT
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4, 4, 4),   // ASSIST
+  ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 0, 0, 4, 4, 4, 4, 4, 6, 4),   // TANK
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 0, 0, 4, 4, 4, 4, 4, 6, 4),   // BIGTANK
+  ROW(5, 5, 5, 4, 4, 4, 3, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4, 6, 4),   // ARTILLERY
+  ROW(5, 5, 5, 4, 4, 4, 3, 4, 4, 4, 6, 7, 7, 6, 6, 7, 7, 5, 6, 4),   // ROCKET
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 6, 4, 6, 4),   // MISSILES
+  ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 2, 4, 4, 4, 4, 4, 4, 4, 4),   // HELI
+  ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 6, 6, 4, 0, 0, 0, 0, 0, 0),   // FIGHTER
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 5, 6, 4, 6, 5),   // BOMBER
   ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),   // AIRLIFT
-  ROW(3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 0, 0, 2, 2, 2, 2, 2, 3, 3),   // CRUISER
-  ROW(4, 4, 3, 3, 3, 3, 3, 4, 4, 4, 2, 2, 3, 2, 2, 2, 2, 2, 3, 3),   // BATTLESHIP
+  ROW(4, 4, 4, 5, 5, 6, 6, 5, 5, 5, 4, 0, 0, 4, 4, 4, 4, 4, 6, 6),   // CRUISER
+  ROW(4, 4, 4, 4, 4, 5, 6, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4, 6, 5),   // BATTLESHIP
   ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),   // LANDER
-  ROW(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2),   // GUNBOAT
-  ROW(2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 2, 0, 0, 2, 1, 1, 1, 2, 2, 2),   // BULWARK
-  ROW(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2),   // RAM
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4, 4, 4),   // GUNBOAT
+  ROW(4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4, 4, 4),   // BULWARK
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 2, 2, 2, 2, 4, 4),   // RAM
 };
 #define attackTable tables.attackTable
 
 constexpr uint8_t FullHealth = 10;
 // How much of its attack a unit keeps at 0 to 10 health, in %. Soft at both ends (user, 2026-12-25).
 const uint8_t healthPart[FullHealth + 1] = { 0, 20, 25, 33, 43, 54, 66, 77, 87, 95, 100 };
-constexpr uint8_t FortifyBonus = 2;   // extra defense behind sandbags, the same as a hill
+constexpr uint8_t FortifyBonus = 1;   // extra defense behind sandbags, the same as a hill
 
 // The terrain kind of tile (c, r).
 static uint8_t terrainAt(int c, int r) {
   return gridAt(c, r) & 7;   // 8: a bridge (liftAt)
 }
 
-// Cover on tile (c, r) for ground units and ships: HQ 3, other buildings 2, mountain 3, hill 2, forest 1.
+// Cover on tile (c, r) for ground units and ships: HQ and mountain 2, other buildings, hill and forest 1.
 static uint8_t coverAt(uint8_t c, uint8_t r) {
-  if (buildingAt(c, r) != 255) return bldKind ? 2 : 3;
-  return 0x2000310 >> terrainAt(c, r) * 4 & 3;
+  if (buildingAt(c, r) != 255) return bldKind ? 1 : 2;
+  return 0x1000210 >> terrainAt(c, r) * 4 & 3;
 }
 
 // The planned damage of `a` on `d`: attack times attackTable (rounded down), scaled by healthPart (rounded up), less 10% per point of defense,
@@ -120,7 +120,7 @@ static uint8_t damage(const AWUnit &a, const AWUnit &d, bool back = false) {
   const int part = attackTable[ak][dk >> 1] >> (dk & 1 ? 0 : 4) & 15;
   if (!part) return 0;
   const int skill = back ? 0 : skillOn(match.side);
-  int num = (unitStat(ak, 0) * part >> 1) * healthPart[skill == Mira ? FullHealth : a.health] + 99, hit = num / 100;
+  int num = (unitStat(ak, 0) * part >> 2) * healthPart[skill == Mira ? FullHealth : a.health] + 99, hit = num / 100;
   int cover = d.fortified && (back || ak != Ram) ? FortifyBonus : 0;   // the RAM breaks the sandbags first (fight)
   if (dk < FirstPlane || dk >= FirstShip) cover += coverAt(d.c, d.r);
   if (skill == Orm && cover > 1) cover = 1;
