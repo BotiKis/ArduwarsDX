@@ -63,7 +63,7 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 
 ## Characters and ultimates
 
-In VS AI and VS PLAYER each side has a character with an ultimate. You pick yours, the computer gets one by chance.
+In VS AI and VS PLAYER each side has a character with an ultimate. You pick yours, the computer gets one by chance. One of the 8 is locked for both of you until you finish the story.
 
 | Character | Ultimate | What it does |
 |---|---|---|
@@ -72,7 +72,7 @@ In VS AI and VS PLAYER each side has a character with an ultimate. You pick your
 | **Branka** | Fair fight | This turn, 2 more damage against units with 8 or more health. |
 | **Vree** | Foreclosure | This turn, you capture twice as fast, but not a headquarters. |
 | **Nil + Noll** | Funnel funds | You take half of the enemy's next income, 4000 at most. |
-| **Orm** | Breakthrough | This turn, 1 more damage, and enemy cover hardly helps. |
+| **???** | ??? | Locked. Finish the story. |
 | **Sable** | Gray fog | In the next turn, the enemy sees only 1 tile far. |
 | **Tomas** | Patch up | All your units get 2 health back at once. |
 
