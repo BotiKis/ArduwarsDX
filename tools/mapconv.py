@@ -360,7 +360,7 @@ def loadScenery(tmx, w, h, tiles, decks=()):
             ox, oy = float(obj.get('x')), float(obj.get('y'))
             c, r = int((ox - 12) // 24), int((oy - 12) // 24)
             if not (0 <= c < w and 0 <= r < h): sys.exit(f'{name}: scenery object {obj.get("id")} stands outside the map')
-            low = (1,) if obj.find('./properties/property[@name="below"]') is not None else ()   # below roads, hills and mountains (below() in bake)
+            low = obj.find('./properties/property[@name="below"]'); low = () if low is None else (2,) if low.get('value') == 'hills' else (1,)   # below roads, hills and mountains (below() in bake), 2: a patch's edge stays off the roads
             if slot in TextureSlots:
                 dx, dy = ox - (24 * c + 24), oy - (24 * r + 24)
                 sx, sy = round(dx - dy), round((dx + dy) / 2)
@@ -403,7 +403,7 @@ def shiftedParts(shifted, w, h, tiles, decks, art):
                 if seen: cut.setdefault(max(seen)[1:], []).append((px, py, color))
         for (i, j), dots in cut.items():
             ground = texGround(i, j, w, h, tiles, decks)
-            if not ground or ground == 'road' and not low and (*patch(slot, sx, sy), i, j) not in standing: continue
+            if not ground or ground == 'road' and low != [1] and (*patch(slot, sx, sy), i, j) not in standing: continue
             part = Image.new('RGBA', (48, 64))
             for px, py, color in dots: part.putpixel((px, py), color)
             parts.append((slot, i, j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16, *low))
@@ -429,7 +429,7 @@ def loadCustom(tmx, h, shown=snapShades):   # shown: a picture as the game shows
             try: art[key] = shown(Image.open(io.BytesIO(base64.b64decode(pictures[sprite]))))
             except (ValueError, OSError): sys.exit(f'{name}: the sprite "{sprite}" is no picture')
         ox, oy = float(obj.get('x')), float(obj.get('y'))
-        (over if at.get('top') == 'true' else under).append((key, round(ox - oy + h * 24 - art[key].width / 2), sceneryPlace(ox, oy, h)[1], ox + oy, *((1,) if at.get('below') == 'true' and at.get('top') != 'true' else ())))
+        (over if at.get('top') == 'true' else under).append((key, round(ox - oy + h * 24 - art[key].width / 2), sceneryPlace(ox, oy, h)[1], ox + oy, *((1,) if at.get('below') in ('true', 'hills') and at.get('top') != 'true' else ())))
     return under, sorted(over, key=lambda p: p[3]), art
 
 def sceneryArt(mapsDir):
