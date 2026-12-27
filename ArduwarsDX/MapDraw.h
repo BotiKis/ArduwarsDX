@@ -299,13 +299,14 @@ static __attribute__((noinline)) bool drawRows(int y, int end) {
 static __attribute__((noinline)) void drawThing(int tag, int x, int y, int how) {
   cached(tag);
   AWThing &t = thing(0);
-  t = { 0, int16_t(x), int16_t(y), uint16_t(tag), 0, uint8_t(findSlot(tag)), uint8_t(how), 0 };
+  const int left = clipX0 >> 3;   // the clip's left edge counts in steps of 8
+  t = { 0, int16_t(x - left * 8), int16_t(y), uint16_t(tag), 0, uint8_t(findSlot(tag)), uint8_t(how), 0 };
   thingCount = 0;
   if (y < BarH) barDrawn = false;
   beginThing(t, clipY0);
   t.p += slotAt[t.slot];
   live[0] = view.tall = 0;
-  for (; t.rows && t.y < clipY1; t.y++, t.rows--) { const int row = t.y; if (row >= 0) rowThings((uint32_t *)gfx_fb + row * 16, 64, row, 0, 1); }
+  for (; t.rows && t.y < clipY1; t.y++, t.rows--) { const int row = t.y; if (row >= 0) rowThings((uint32_t *)gfx_fb + row * 16 + left, (clipX1 >> 1) - left * 4, row, 0, 1); }
 }
 static int lookOf(int side, int kind, int facing) { return LookTag | ((side * KindCount + kind) * 2 + (facing >> 1 & 1)) * 8; }   // the unit's 8 steps (LookBlocks)
 static int turned(int facing) { return (facing + 1) >> 1 & 1; }   // HowMirror
@@ -407,13 +408,13 @@ static void drawMap() {
   if (from != detour.from || add != detour.add) { runEnd(); detour = { from, from ? from + slab.count : 0, add }; }
   litGone();
   stepLook(moving);
-  runBegin(viewBlock + ((camY + TopRows) >> 2), cardRunCount);
-  for (int y = camY; y < camY + HEIGHT;) {
-    const int end = bringThings(y, camY + HEIGHT);
+  runBegin(viewBlock + ((camY + clipY0 + TopRows) >> 2), cardRunCount);
+  for (int y = camY + clipY0; y < camY + clipY1;) {   // the clip's rows
+    const int end = bringThings(y, camY + clipY1);
     if (drawRows(y, end)) { y = end; continue; }
     readBlock(viewBlock);   // starts the card anew, or tells that there is none
     listThings(col, s0);
-    y = camY;
+    y = camY + clipY0;
   }
   if (spot && spot != NoUnit) {   // the one the card is about stands in the light, with all that is on it (as in listThings)
     const AWUnit &u = match.units[0][spot - 1];

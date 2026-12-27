@@ -3,11 +3,12 @@
 // ENEMY TURN, on the right the cash, under it the charge of the skill. In the colors of the side they tell about, the AI's while it plays (user, 2026-12-24).
 // They stand in the screen buffer: the map leaves their place alone (barEdge in MapDraw.h) and they are painted only when they changed or something covered them.
 constexpr int BarDay = 16, BarH = 28;   // the rows of the upper strips, and down to where the lower one reaches, with their black lines
+constexpr int HeadCount = 84;   // the pictures of the shop's head for one army: 7 groups, 2 ways, 6 steps
 constexpr uint8_t FullCharge = 240;   // the bar shows it as 6 steps and fills them in finer parts
 struct AWBar {
   uint8_t day, units, cash;             // where the strips end in their first row, after the black line. units 0: no strip. cash: where it starts
   uint8_t charge;                       // of the skill, 255: no strip
-  bool hide;                            // the shop's title stands in its place
+  uint8_t head;                         // of the shop, over the left strips: 1 + its picture (HeadStamp), 0 none. Then there is no charge either
 };
 static AWBar bar;
 static bool barDrawn;   // it stands in the screen buffer as it should be. False when units, owners or money change, or something covered it

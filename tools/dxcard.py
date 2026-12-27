@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, mapfog, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, features, nets
+import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, shophead, features, nets
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -361,6 +361,7 @@ def main(names):
     menu, menuData = menupics.load(); menuData, answers = menupics.own(menu, menuData); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
     chars, charData = charpics.load(); charData = charpics.own(chars, charData); charAt = len(strip) // 512; strip += charData
     const('PromptStamp', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.data(dict(texts()))   # from BakeBlock on, as the menus' pictures
+    const('HeadStamp', len(strip) // 512 - menuAt - menu['bake']); strip += shophead.data(dict(texts()))   # the shop's name and the group of units
     const('BarFilm', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.bars(story.parse(features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()))[1])
     # The orders' strips once more, in the order of the orders (Turn.h, OLoad to OReturn): for each army the 9 with the usual words, then the 9
     # with smaller words. Orders.h works their places out. SIGNAL's four come from the characters' pictures, the others from the menus'.

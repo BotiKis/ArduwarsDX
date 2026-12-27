@@ -26,11 +26,13 @@ static __attribute__((noinline)) bool hurry() { return aiTurn && (skipping || bu
 constexpr int LinesOwn = 1 << Mira | 1 << Pip | 1 << Branka | 1 << Vree | 1 << Orm | 1 << Wicket, LinesNext = 1 << Twins | 1 << Sable;   // the ultimates of the own turn, and those through the enemy's
 static uint8_t patched;   // PATCH UP is over at once: so many pictures its lines still run
 static void paintBar();
+static void stamp(int n, int x, int y, int h);
+static void shopHead() { stamp(HeadStamp + ((leads.who[match.side] == Sable ? 2 : match.side) * HeadCount + bar.head - 1) * 3, 0, 0, BarH); }
 static void nextPicture() {
   musicWork();
   glints(true);
   const bool barOn = scene == AWScene::Map && !wiping;
-  if (barOn && !barDrawn) paintBar();
+  if (barOn && !barDrawn) { paintBar(); if (bar.head) shopHead(); }
   barDrawn = barOn;
   int whose = 0;   // no lines over a list or a band
   if (barOn && !spot) {
@@ -350,7 +352,7 @@ static __attribute__((noinline)) void paintBar() {
   textBold = true;
   bar.cash = 120 - numberWidth(cash);
   bar.day = textWidth(TX(LOCA_day), 19 + numberWidth(match.day));
-  bar.charge = !bar.hide && leads.who[viewer] ? leads.charge[viewer] : 255;
+  bar.charge = !bar.head && leads.who[viewer] ? leads.charge[viewer] : 255;
   const bool full = bar.charge == FullCharge;   // white with black letters, else 6 steps that lean as the strip does
   for (int y = 0; y < BarH; y++) {
     uint32_t *w = (uint32_t *)gfx_fb + y * 16;
@@ -909,23 +911,54 @@ static void addUnit(uint8_t side, uint8_t k, uint8_t c, uint8_t r) {
 
 // The side whose turn it is can buy a unit of kind k: the money and room in the army (MaxUnits).
 static bool canPay(uint8_t k) { return unitPrice[k] <= match.money[match.side] && match.unitCount[match.side] < MaxUnits; }
+// The groups on the wheel, LEFT and RIGHT go from one to the next: a bit where each starts in shopOrder. Their names: tools/shophead.py. No tables, they would take RAM
+constexpr uint32_t GroupStarts = 1 | 1 << 5 | 1 << 8 | 1 << 10 | 1 << 13 | 1 << 15 | 1 << 17;
+static bool startsGroup(int i) { return GroupStarts >> i & 1; }
+static __attribute__((noinline)) int groupAt(int i) { int g = -1; for (; i >= 0; i--) g += startsGroup(i); return g; }
+static int slideLeft(int slide) { return (0xB63210 >> slide * 4 & 15) * 4; }   // how far the new group still has to slide in, a picture each. The same in tools/shophead.py
+constexpr int SlideFar = 72;   // from one group's texts to the next one's, its units half of that
 constexpr uint8_t DialX = 28, DialY = 74, DialTop = 11;   // the chosen unit's middle, the wheel's first row: above it are the top bar's strips
-static void drawDial(int kind, int chosen, int turn) {
+static void drawDial() { stamp(DialStamp + army() * 12, 0, DialTop, HEIGHT - DialTop); }
+static __attribute__((noinline)) void dialUnits(int kind, int chosen, int turn, int shift) {
+  if (shift > 28 || shift < -28) return;
   int count = shopCount(kind);
-  stamp(DialStamp + army() * 12, 0, DialTop, HEIGHT - DialTop);
-  setClip(0, DialTop, WIDTH, HEIGHT);
-  for (int d = -2; d <= 2; d++) {   // round and round
+  setClip(0, DialTop, shift ? 32 : WIDTH, HEIGHT);   // the wheel's edge
+  for (int d = shift ? -1 : -2; d <= (shift ? 1 : 2); d++) {   // round and round
     int p = d * 4 + turn, far = p < 0 ? -p : p;
-    int y = far * 9, x = DialX - y * y / (150 - y / 2);   // about a circle
-    y = p < 0 ? DialY - y : DialY + y;
+    int y = far * 9, x = DialX - y * y / (150 - y / 2) + shift;   // about a circle
+    y = p < 0 ? DialY - y + far / 2 : DialY + y;   // the upper ones a bit lower: the group's strip is above them
     int u = shopUnit(kind, (chosen + d + 2 * count) % count);
     if (far) unitPic(match.side * KindCount + u, 0, (x - 12) & ~1, y - 12, canPay(u) ? 0 : HowDone);
   }
   noClip();
 }
+static void nearNames(int kind, int chosen, int shift) {
+  const int count = shopCount(kind);
+  setClip(shift ? 34 : 0, 0, WIDTH, HEIGHT);
+  for (int i = 0; i < 2; i++) stamp(NearStamp + shopUnit(kind, (chosen + (i ? 1 : count - 1)) % count) * 2, 32 + shift, i ? 106 : 32, 12);
+  noClip();
+}
+static int shopPicture(int k) { return ShopStamp + (((k * 2 + army()) * 3 + (match.unitCount[match.side] >= MaxUnits ? 2 : !canPay(k))) * 64 + tick()) * 5; }
+// The texts of unit k's strips go, those of the new one come: to the left (way 1) or to the right (-1), `left` to go. The strips stay.
+static void slideStrips(int now, int old, int way, int left) {
+  for (int pass = 0; pass < 2; pass++) {   // one card picture after the other
+    const int picture = BakeBlock + shopPicture(pass ? now : old), move = way * (SlideFar * !pass - left) / 2;
+    for (int j = 3; j < 47; j++) {
+      if (j == 20 || j == 21) continue;   // between the white strip and the black one
+      const uint8_t *row = cardBlock(picture + j / 10) + j % 10 * StampWide;
+      uint8_t *p = (uint8_t *)gfx_fb + (50 + j) * GFX_FB_STRIDE;
+      const int from = j < 8 ? 32 : j < 28 ? 30 : 28;
+      for (int i = from; i < 64; i++) {
+        const int at = i + move;
+        if (at >= from && at < 64) p[i] = row[at - 16];
+        else if (!pass) p[i] = j < 20 ? 0x99 : 0;
+      }
+    }
+  }
+}
 static void drawShopStrips(int kind, int chosen, int ask) {   // a picture per unit: its name, price and values. Without the money or room another one
   const int k = shopUnit(kind, chosen);
-  if (!ask) return stamp(ShopStamp + (((k * 2 + army()) * 3 + (match.unitCount[match.side] >= MaxUnits ? 2 : !canPay(k))) * 64 + tick()) * 5, 32, 50, 49);
+  if (!ask) return stamp(shopPicture(k), 32, 50, 49);
   AWStrips s = {};
   s.title = BuyStamp + k * 2;
   for (int i = 0; i < 2; i++) s.add(LabelStamp + army() * LabelLook + BuyLabel + i * LabelSize);
@@ -934,10 +967,11 @@ static void drawShopStrips(int kind, int chosen, int ask) {   // a picture per u
   s.draw(49);
 }
 static void shop(uint8_t kind) {
-  int count = shopCount(kind), step = 255, turn = 0, ask = 0;
+  int count = shopCount(kind), step = 255, turn = 0, ask = 0, slide = 0, way = 1, old = 0;   // slide: the pictures until the new group stands
+  const int first = shopFirst(kind);
   bool dirtyDial = false;   // to draw
   int chosen = 0;
-  bar.hide = true;   // its title stands in the charge's place
+  bar.head = 1;
   barDrawn = false;
   boxColor(true);
   uint16_t &red = gfx_pal[match.side ? 14 : 15];   // the other army's light color, not seen in here: red for "you can not", whatever the characters' colors are
@@ -945,30 +979,56 @@ static void shop(uint8_t kind) {
   red = 0xE986;
   gfx_setPalette(gfx_pal, 16);
   openCard(false);
+  bool slid = false;   // the new group slides, or it just stands
   while (true) {
-    drawMap();
+    if (slid && !cardHit) {   // only what changes, a whole picture takes too long: the map under the neighbors' names, the wheel behind the units
+      cardHit = true;
+      for (int y = 32; y < 128; y += 74) {
+        setClip(0, y, WIDTH, y + 12);
+        drawMap();
+        drawDial();
+        noClip();
+        fillRect(0, y < 50 ? 28 : 97, 32, 26, Black);
+      }
+      setClip(0, 52, WIDTH, slide ? 55 : 95);   // the arrow above the ring, at the end the ring too
+      drawDial();
+      noClip();
+      cardHit = false;
+    }
+    else drawMap();
     int k = shopUnit(kind, chosen);
     bool pay = canPay(k);
-    if (cardHit) {   // all of it, on a clean map
-      dirtyDial = true;
-      stamp(ShopTitle + (kind - 2) * 2, 32, BarDay + 2, 12);   // under the cash
-    }
+    const int left = slideLeft(slide), come = way * left, go = way * (left - SlideFar);   // where the new group is, and the old one
+    const bool all = cardHit || dirtyDial;   // on a clean map
+    if (all || slid) dirtyDial = true;
     cardHit = false;
     if (dirtyDial) {
-      drawDial(kind, chosen, turn);
+      bar.head = 1 + (groupAt(first + chosen) * 2 + (way > 0)) * 6 + slide;
+      if (all) { drawDial(); barDrawn = false; }
+      else { setClip(0, BarDay, WIDTH, BarH); shopHead(); noClip(); }
+      if (slide) dialUnits(kind, old, 0, go / 2);
+      dialUnits(kind, chosen, turn, come / 2);
       step = 255;
-      if (!ask) for (int i = 0; i < 2; i++) stamp(NearStamp + shopUnit(kind, (chosen + (i ? 1 : count - 1)) % count) * 2, 32, i ? 106 : 32, 12);
+      if (!ask) {
+        if (slide) nearNames(kind, old, go);
+        nearNames(kind, chosen, come);
+      }
     }
-    drawShopStrips(kind, chosen, ask);
-    const int now = pay && !turn ? pictureCount >> 3 & 7 : 0;
+    if (slide && !all) slideStrips(k, shopUnit(kind, old), way, left);
+    else drawShopStrips(kind, chosen, ask);
+    const int now = pay && !turn && !slide ? pictureCount >> 3 & 7 : 0;
     if (step != now) {   // the chosen unit moves
       step = now;
       drawDisc(DialX, DialY, 15, Light);
-      setClip(DialX - 14, DialY - 13, DialX + 15, DialY + 14);
-      unitPic(match.side * KindCount + k, step, DialX - 12, DialY - 12 + turn * 9, pay ? 0 : HowDone);
+      setClip(DialX - 12, DialY - 13, DialX + 14, DialY + 14);
+      auto unit = [&](int k, int x) { unitPic(match.side * KindCount + k, step, DialX - 12 + (x & ~1), DialY - 12 + turn * 9, canPay(k) ? 0 : HowDone); };
+      if (slide) unit(shopUnit(kind, old), go / 2);
+      unit(k, come / 2);
       noClip();
     }
     dirtyDial = turn;
+    slid = slide;
+    if (slide) slide--;
     if (turn) turn += turn < 0 ? 1 : -1;
     nextPicture();
     if (backed()) {
@@ -978,6 +1038,7 @@ static void shop(uint8_t kind) {
     }
     else if (pay && confirmed()) {
       if (ask == 1) { addUnit(match.side, k, cursorC, cursorR); playSound(SoundBuy); break; }
+      slide = 0;
       ask = !ask;   // BUY? YES, NO: YES is the default (user, 2026-12-01)
       cardHit = true;
     }
@@ -987,13 +1048,34 @@ static void shop(uint8_t kind) {
       else {
         chosen = stepChoice(chosen, count);
         turn = justPressed(DOWN_BUTTON) ? 3 : -3;
+        slide = 0;
+      }
+    }
+    else if (!ask && justPressed(LEFT_BUTTON | RIGHT_BUTTON)) {   // the next group, from its first unit on
+      const bool right = justPressed(RIGHT_BUTTON);
+      int to = chosen;
+      if (right) { do to = (to + 1) % count; while (!startsGroup(first + to)); }
+      else {
+        while (!startsGroup(first + to)) to--;
+        to = (to + count - 1) % count;
+        while (!startsGroup(first + to)) to--;
+      }
+      if (groupAt(first + to) != groupAt(first + chosen)) {
+        old = chosen;
+        chosen = to;
+        way = right ? 1 : -1;
+        slide = 5;
+        slid = true;
+        if (turn) cardHit = true;
+        turn = 0;
+        playSound(SoundCursor);
       }
     }
   }
   red = was;
   gfx_setPalette(gfx_pal, 16);
   boxColor(false);
-  spot = bar.hide = 0;
+  spot = bar.head = 0;
   refreshMap();
 }
 

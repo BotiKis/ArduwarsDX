@@ -130,6 +130,14 @@ LOCA_command     = string 'Command'
 LOCA_workshop    = string 'Workshop'
 LOCA_airport     = string 'Airport'
 LOCA_shipyard    = string 'Shipyard'
+// The groups of units in the shops: tools/shophead.py writes them into its pictures
+LOCA_groupFoot   = string 'Foot units'
+LOCA_groupVehicles = string 'Vehicles'
+LOCA_groupTanks  = string 'Tanks'
+LOCA_groupGuns   = string 'Guns'
+LOCA_groupHelicopters = string 'Helicopters'
+LOCA_groupPlanes = string 'Planes'
+LOCA_groupShips  = string 'Ships'
 
 // Arduwars DX: {name} is an icon, one of Icons in tools/boxfont.py.
 // The title of the orders box: the units by their number (Rules.h), 12 bytes each.
