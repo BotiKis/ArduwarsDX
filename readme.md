@@ -105,7 +105,7 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 
 ### On foot
 
-<p align="center"><img src="Assets/ReadmeAssets/units/foot.gif" width="828" alt="Four units on the map: Soldier, Mech, Specops, Bulwark. Each one twice, yours on the left, the enemy's on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/foot.gif" width="828" alt="Five units on the map: Soldier, Mech, Specops, Bulwark, Mortar. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Soldier:** cheap. Takes buildings.
 * **Mech:** slow, but made to break Tanks and Bulwarks.
