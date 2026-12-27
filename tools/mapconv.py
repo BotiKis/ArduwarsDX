@@ -86,11 +86,11 @@ SceneryNames = {54: 'barn', 55: 'ruin 1', 56: 'ruin 2', 57: 'ruin 3', 58: 'buoy'
                 95: 'two trees 1', 96: 'two trees 2', 97: 'field', 98: 'field 2',
                 110: 'tuft 1', 111: 'tuft 2', 112: 'tuft 3', 113: 'tuft 4', 114: 'tuft 5', 115: 'tuft 6',
                 131: 'tall grass 1', 132: 'tall grass 2', 133: 'tall grass 3', 134: 'tall grass 4'}
-Rocky, Stones = range(583, 647), range(525, 531)   # DX: rocky ground, loose stones
-DirtSlots, TextureSlots = range(116, 131), (*range(135, 455), *Rocky)
+Rocky, Stones, Ground = range(583, 647), range(525, 531), range(647, 775)   # DX: rocky ground, loose stones, sand and salt flats
+DirtSlots, TextureSlots = range(116, 131), (*range(135, 455), *Rocky, *Ground)
 GroundSlots = (*DirtSlots, *TextureSlots)   # dirt road tracks and ground textures: on a tile middle, on plains, stamped on their tile's ground
 SceneryNames.update({s: 'dirt road' for s in DirtSlots}); SceneryNames.update({s: 'stones' for s in Stones})
-SceneryNames.update({s: ('cracked earth', 'paving stones', 'marsh', 'ploughed soil', 'ploughed soil 2', '', '', 'rocky ground')[(s - TextureSlots[0]) // 64] for s in TextureSlots})
+SceneryNames.update({s: ('cracked earth', 'paving stones', 'marsh', 'ploughed soil', 'ploughed soil 2', '', '', 'rocky ground', 'sand', 'salt flats')[(s - TextureSlots[0]) // 64] for s in TextureSlots})
 SceneryBuoy = 58
 FlatRoads = (*range(21, 36), *(ExtraId[s] for s in RoadEnds))   # road tiles without the ramps (the road ends too): a ground texture may lie on them (the Map Builder's Keep off roads unticked)
 FlatSlots = (97, 98, 131, 132, 133, 134)   # low wide pieces (farm fields, tall grass): stamped over the terrain of the next diagonal too, see bake()

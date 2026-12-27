@@ -441,7 +441,7 @@ const SCENERY = [['Barn', 'On land. Drag to adjust.'], ['Ruin 1', 'On land. Drag
   ['Dirt road', 'Drag to paint. Looks only.'],
   // tall grass (20-23) belongs to the Tall grass brush, no button of its own
   ['Tall grass 1', 'Tall grass'], ['Tall grass 2', 'Tall grass'], ['Tall grass 3', 'Tall grass'], ['Tall grass 4', 'Tall grass'],
-  // ground textures (24-28, TEXTURES), painted by tiles like the dirt road (texSlot)
+  // ground textures (24-28, 30, 37 and 38, TEXTURES), painted by tiles like the dirt road (texSlot)
   ['Cracked earth', 'Drag to paint a patch. Looks only.'],
   ['Paving stones', 'Drag to paint a patch. Looks only.'],
   ['Marsh', 'Drag to paint a patch. Looks only.'],
@@ -451,15 +451,17 @@ const SCENERY = [['Barn', 'On land. Drag to adjust.'], ['Ruin 1', 'On land. Drag
   ['Mountain range', 'Looks only. Paint mountains under it.'],
   // rocky ground (30, a texture that also goes on forest, hill and mountain), stones (31-36) belong to the Stones brush
   ['Rocky ground', 'Drag to paint a patch. Looks only.'],
-  ['Stones 1', 'Stones'], ['Stones 2', 'Stones'], ['Stones 3', 'Stones'], ['Stones 4', 'Stones'], ['Stones 5', 'Stones'], ['Stones 6', 'Stones']];
+  ['Stones 1', 'Stones'], ['Stones 2', 'Stones'], ['Stones 3', 'Stones'], ['Stones 4', 'Stones'], ['Stones 5', 'Stones'], ['Stones 6', 'Stones'],
+  // two more ground textures (37, 38)
+  ['Sand', 'Drag to paint a patch. Looks only.'], ['Salt flats', 'Drag to paint a patch. Looks only.']];
 // Big pieces: kind -> picture (PNG, 96x71: the art, then 12 empty rows so the baker draws it after its front tile). p[1], p[2] sit on the front tile of the 2x2, its middle is 16 less.
 const BIG = { 29: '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' };
 const bigName = n => Object.keys(BIG).some(k => SCENERY[k][0].toLowerCase() === n.toLowerCase()) ? n + ' own' : n;   // an upload never takes a built-in name
 const FLAT = new Set([11, 12, 20, 21, 22, 23]);   // the fields and the tall grass: drawn after the terrain of the next diagonal (tools/mapconv.py has to do the same)
 const BUOY = 4, TREES = [5, 10], TUFTS = [13, 18], BUSHES = [20, 23], STONES = [31, 36];   // TREES: the first and last kind of the tree variants
-const PIECE_SLOT = [54, 55, 56, 57, 58, 91, 92, 93, 94, 95, 96, 97, 98, 110, 111, 112, 113, 114, 115, 120, 131, 132, 133, 134, 150, 214, 278, 342, 406, -1, 598, 525, 526, 527, 528, 529, 530];   // slot of tiles.png of each scenery kind (gid = slot + 1), -1: a big piece
+const PIECE_SLOT = [54, 55, 56, 57, 58, 91, 92, 93, 94, 95, 96, 97, 98, 110, 111, 112, 113, 114, 115, 120, 131, 132, 133, 134, 150, 214, 278, 342, 406, -1, 598, 525, 526, 527, 528, 529, 530, 662, 726];   // slot of tiles.png of each scenery kind (gid = slot + 1), -1: a big piece
 const DIRT = 19, DIRT_FIRST = 116;   // dirt road: slots 116-130, 115 + the sides the track leads to (NE 8, SE 4, SW 2, NW 1)
-const ROCKY = 30, TEXTURES = [24, 25, 26, 27, 28, ROCKY], TEX_BASE = [135, 199, 263, 327, 391, 583];   // ground textures, 64 slots each: first + 16 * (2 * (c % 2) + r % 2) + the tile's corners with texture (top 8, right 4, bottom 2, left 1)
+const ROCKY = 30, TEXTURES = [24, 25, 26, 27, 28, ROCKY, 37, 38], TEX_BASE = [135, 199, 263, 327, 391, 583, 647, 711];   // ground textures, 64 slots each: first + 16 * (2 * (c % 2) + r % 2) + the tile's corners with texture (top 8, right 4, bottom 2, left 1)
 const SOIL = 27;   // ploughed soil is one tool for two kinds: 27 furrows along the columns, 28 along the rows
 let soilKind = SOIL;   // the direction the inspector remembers
 const TEX = k => TEXTURES.includes(k), texBase = k => TEX_BASE[TEXTURES.indexOf(k)];
