@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, mapfog, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, shophead, pickslide, features, nets
+import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, shophead, pickmaps, pickslide, features, nets
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -271,11 +271,12 @@ def main(names):
         pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts, depth, mapconv.hillColors(path))
         grid = [mapconv.terrainKind(t) for t in tiles]
         for c, r, d in decks: grid[r * w + c] = mapconv.Road | mapconv.Bridge
-        return w, h, tiles, blds, grid, slabs(pic, depth, w, h, over=lambda *to: mapfog.paint(*to, mapfog.load(path, h), step, SlabLeft, SlabTop))
+        return w, h, tiles, blds, grid, None if step or f.startswith('Story/') else pickmaps.sizes(pic), slabs(pic, depth, w, h, over=lambda *to: mapfog.paint(*to, mapfog.load(path, h), step, SlabLeft, SlabTop))
     global job
     job = draw
     with multiprocessing.get_context('fork').Pool() as pool: done = iter(pool.map(runJob, [(f, step) for f in files for step in range(mapfog.steps(os.path.join(MAPS, f)))], 1))   # all maps side by side
     drawn = [[next(done) for _ in range(mapfog.steps(os.path.join(MAPS, f)))] for f in files]
+    pickPics = [copies[0][5] for copies in drawn]   # each map once more in the picker's sizes
     mapRoom = 112 << 20   # for all map pictures: the card file may have 256 MB (the simulator takes no bigger one), the rest of it has 141
     packs = [mapStrip([c[-1][0] for c in copies], copies[0][-1][1]) for copies in drawn]
     while sum(map(len, packs)) > mapRoom:   # clouds always move (user, 2026-12-27). Without room for all, the biggest ones go half as far, just as smooth
@@ -284,7 +285,7 @@ def main(names):
         n = len(drawn[i]) // 4; drawn[i] = drawn[i][n:-n]; packs[i] = mapStrip([c[-1][0] for c in drawn[i]], drawn[i][0][-1][1])
         print(f'{files[i]}: its clouds go only half as far now, {len(drawn[i])} steps: the card has no room for more')
     for f, (goal, line), copies, picture in zip(files, goals, drawn, packs):
-        path = os.path.join(MAPS, f); w, h, tiles, blds, grid, _ = copies[0]
+        path = os.path.join(MAPS, f); w, h, tiles, blds, grid, *_ = copies[0]
         blds.sort(key=lambda b: (b[0] + b[1], b[4]))
         money, units, late = mapconv.startSetup(path, w, h, tiles, blds)
         start = bytearray(mapconv.startData(w, h, grid, blds, mapconv.unitStarts(path), (money, units)))
@@ -357,7 +358,7 @@ def main(names):
     const('EndLoop', len(strip) // 512); const('EndSteps', len(loop) // 48); strip += screens.screen(Image.frombytes('L', (128, len(loop)), bytes(sum(loop, []))))   # the end picture's rows that move, 6 blocks a step
     const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
     strip += screens.strips(len(strip) // 512, const, color, ART)
-    menu, menuData = menupics.load(); menuData, answers = menupics.own(menu, menuData); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
+    menu, menuData = menupics.load(); menuData = pickmaps.data(menu, menuData, [pickPics[m] for m in listLines[0][1] if m != 255]); menuData, answers = menupics.own(menu, menuData); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
     chars, charData = charpics.load(); charData = charpics.own(chars, charData); charAt = len(strip) // 512; strip += charData
     const('PromptStamp', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.data(dict(texts()))   # from BakeBlock on, as the menus' pictures
     const('HeadStamp', len(strip) // 512 - menuAt - menu['bake']); strip += shophead.data(dict(texts()))   # the shop's name and the group of units
@@ -570,6 +571,7 @@ def leadSets(P, C, tints):
         if not w: return [0] * 16
         s = list(C[w - 1])
         if side: s[15], s[14], s[8] = s[14], s[8], P[0][8]
+        else: k = charpics.gray(s); s[8], s[k] = s[k], s[8]   # the bar's empty steps are 8 there too, and charpics.own turned the picture
         s = army(s, a, b, False, w)
         if not side: s[2], s[14] = tints[a - 1][1], P[0][14]   # side 1 has it in 2, its flags and units stay light blue
         return s
