@@ -318,6 +318,14 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
           <label class="check"><input type="checkbox" id="insReinf"> Reinforcement</label>
           <label class="field" id="insDayRow" hidden><span class="label">Arrives on day</span><input id="insDay" type="number" min="2" max="255"></label>
         </div>
+        <div class="group" id="insHillRow" hidden><span class="label">Hill color</span>
+          <div class="seg" id="hillSeg">
+            <button type="button" data-hill="-1" title="The color follows the ground on its tile: gray on rocky ground, yellow on sand and salt flats, else green">Auto</button>
+            <button type="button" data-hill="0">Green</button>
+            <button type="button" data-hill="1">Gray</button>
+            <button type="button" data-hill="2">Yellow</button>
+          </div>
+        </div>
         <div class="group" id="insEdgeRow" hidden><span class="label">Road at the map edge</span>
           <div class="seg" id="edgeSeg">
             <button type="button" data-edge="-1" title="Leads off the map where it runs straight into the edge">Auto</button>
@@ -816,6 +824,7 @@ function landBridge(g, c, r) {
 const xml = s => s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 function toTmx(m) {
   const g = rows(m), { tiles } = tileIds(m);
+  const hills = Object.entries(m.hills || {}).filter(([k]) => at(g, ...k.split(',').map(Number)) === '^');   // the hills with a color set by hand
   const objs = []; let id = 1;
   const spot = m.goal?.type === 'ESCORT' ? goalTile(m) : null;
   for (const b of m.buildings) {
@@ -849,7 +858,7 @@ function toTmx(m) {
   <property name="money2" type="int" value="${m.money[1]}"/>
   <property name="goal" value="${goalOf(m).line.slice(5)}"/>
   <property name="onePlayer" type="bool" value="${m.onePlayer !== false}"/>
-  <property name="twoPlayer" type="bool" value="${m.twoPlayer !== false}"/>${Object.keys(m.edge || {}).length ? `\n  <property name="roadEdge" value="${Object.entries(m.edge).map(([k, v]) => k + ',' + v).join(';')}"/>` : ''}${m.category ? `\n  <property name="category" value="${xml(m.category)}"/>` : ''}${used.map(k => `\n  <property name="sprite:${k}" value="${pictures[k]}"/>`).join('')}
+  <property name="twoPlayer" type="bool" value="${m.twoPlayer !== false}"/>${Object.keys(m.edge || {}).length ? `\n  <property name="roadEdge" value="${Object.entries(m.edge).map(([k, v]) => k + ',' + v).join(';')}"/>` : ''}${hills.length ? `\n  <property name="hillColor" value="${hills.map(([k, v]) => k + ',' + v).join(';')}"/>` : ''}${m.category ? `\n  <property name="category" value="${xml(m.category)}"/>` : ''}${used.map(k => `\n  <property name="sprite:${k}" value="${pictures[k]}"/>`).join('')}
  </properties>
  <tileset firstgid="1" source="../tiles.tsx"/>
  <tileset firstgid="60" source="../units.tsx"/>
@@ -904,6 +913,7 @@ function fromTmx(text, name) {
     if (p.getAttribute('name') === 'goal') m.goal = parseGoal(p.getAttribute('value') || 'HQ');
     if (['onePlayer', 'twoPlayer'].includes(p.getAttribute('name'))) m[p.getAttribute('name')] = p.getAttribute('value') !== 'false';
     if (p.getAttribute('name') === 'roadEdge') for (const e of (p.getAttribute('value') || '').split(';')) { const [c, r, v] = e.split(',').map(Number); if (c >= 0 && r >= 0 && c < w && r < h && (v === 0 || v === 1)) (m.edge ||= {})[c + ',' + r] = v; }
+    if (p.getAttribute('name') === 'hillColor') for (const e of (p.getAttribute('value') || '').split(';')) { const [c, r, v] = e.split(',').map(Number); if (g[r]?.[c] === '^' && [0, 1, 2].includes(v)) (m.hills ||= {})[c + ',' + r] = v; }
     if (p.getAttribute('name') === 'category') m.category = p.getAttribute('value') || '';
     if ((p.getAttribute('name') || '').startsWith('sprite:') && spriteOk(p.getAttribute('value') || '')) (m.sprites ||= {})[spriteName(p.getAttribute('name').slice(7))] = p.getAttribute('value');
   });
@@ -1039,7 +1049,7 @@ function drawIso() {
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h) { const [x, y] = isoPos(m, c, r), t = tiles[r * m.w + c] === 18 ? 15 : tiles[r * m.w + c]; if (lay && stands(t)) stand(k => drawTerrain(k, t, x, y)); else drawTerrain(ictx, t, x, y); } }
     for (const t of textures) if (t[5] + t[6] === s) drawTexPart(ictx, m, t);   // ground pieces lie on their own tile, textures in slot order under a dirt road
     for (const p of m.scenery) if (p[0] === DIRT) { const [c, r] = pieceCell(p); if (c + r === s) drawPiece(ictx, DIRT, ...pieceXY(m, p), dirtSlot(m, g, dirt, c, r)); }
-    for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && tiles[r * m.w + c] === 18) { const [x, y] = isoPos(m, c, r); stand(k => drawMound(k, hillLook(looks[c + ',' + r] || 0), x, y)); } }
+    for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && tiles[r * m.w + c] === 18) { const [x, y] = isoPos(m, c, r); stand(k => drawMound(k, m.hills?.[c + ',' + r] ?? hillLook(looks[c + ',' + r] || 0), x, y)); } }
     for (const [d, , p] of pieces) if (FLAT.has(p[0]) && Math.min(d + 1, m.w + m.h - 2) === s) drawPlaced(ictx, m, p);   // flat pieces lie on the ground: after the tiles around them, so no tile in front cuts them
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && g[r][c] === 'b') { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, jointSlot(g, c, r) ? jointSlot(g, c, r) - 40 : bridgeTile(g, c, r), x, y - 16)); } }
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && landBridge(g, c, r)) { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, landBridge(g, c, r) === 7 ? 59 : 60, x, y - 16)); } }
@@ -1116,7 +1126,7 @@ function setCell(c, r, ch) {
   const g = rows(cur);
   if (g[r][c] === ch) return false;
   g[r] = g[r].slice(0, c) + ch + g[r].slice(c + 1);
-  cur.grid = g.join('\n');
+  cur.grid = g.join('\n'); if (cur.hills) delete cur.hills[c + ',' + r];   // a new hill follows its ground again
   return true;
 }
 function erase(c, r, pi = -1, cats = 'bus') {   // cats: which kinds may go (b buildings, u units, s scenery)
@@ -1763,6 +1773,7 @@ function moveBlock(m, set, dc, dr) {
   const move = list => list.filter(o => inS(o[2], o[3]) || !inT(o[2], o[3]))
     .map(o => inS(o[2], o[3]) ? [o[0], o[1], o[2] + dc, o[3] + dr, ...o.slice(4)] : o);
   m.buildings = move(m.buildings); m.units = move(m.units);
+  if (m.hills) m.hills = Object.fromEntries(Object.entries(m.hills).map(([k, v]) => [k.split(',').map(Number), v]).filter(([[c, r]]) => inS(c, r) || !inT(c, r)).map(([[c, r], v]) => [inS(c, r) ? key(c + dc, r + dr) : key(c, r), v]));
   if (m.goal.tile) { const [c, r] = m.goal.tile; m.goal = { ...m.goal, tile: inS(c, r) ? [c + dc, r + dr] : inT(c, r) ? null : m.goal.tile }; }
   const tiles = cellsOf(set), goes = p => CLOUD(p[0]) ? selClouds && cloudOver(p, tiles) : inS(...pieceCell(p));
   m.scenery = m.scenery.filter(p => { const [c, r] = pieceCell(p); return CLOUD(p[0]) || inS(c, r) || !inT(c, r); })   // pieces follow their tile, clouds only when they are selected too
@@ -2081,6 +2092,10 @@ function inspect() {
     show('insDayRow', have > 0);
     if (document.activeElement !== $('insDay')) $('insDay').value = ru ? (ru.find(u => u[5]) || [])[5] || 2 : toolReinf || 2;
   }
+  // hill color: the hills among the selected tiles
+  const hillV = new Set(hillKeys(it).map(k => cur.hills?.[k] ?? -1));
+  show('insHillRow', hillV.size > 0);
+  document.querySelectorAll('#hillSeg button').forEach(b => b.classList.toggle('on', hillV.size === 1 && hillV.has(+b.dataset.hill)));
   // road at the map edge: road tiles on the edge among the selected tiles
   const eg = tilesN ? [...sel].map(k => k.split(',').map(Number)).filter(([c, r]) => at(rows(cur), c, r) === '=' && (c === 0 || r === 0 || c === cur.w - 1 || r === cur.h - 1)) : [];
   show('insEdgeRow', eg.length > 0);
@@ -2216,6 +2231,11 @@ $('insReinf').addEventListener('change', e => {
   if (us) { snapshot(); us.forEach(u => { if (e.target.checked) { u[4] = 0; u[5] = day; } else u[5] = 0; }); changed(); }
   else { toolReinf = e.target.checked ? day : 0; syncFields(); }
 });
+const hillKeys = it => it.l.filter(([c, r]) => at(rows(cur), c, r) === '^').map(([c, r]) => key(c, r));
+document.querySelectorAll('#hillSeg button').forEach(b => b.addEventListener('click', () => {   // Auto or a color for the selected hills
+  const v = +b.dataset.hill, ks = hillKeys(selItems()); if (!ks.length) return;
+  snapshot(); cur.hills ||= {}; ks.forEach(k => { if (v < 0) delete cur.hills[k]; else cur.hills[k] = v; }); if (!Object.keys(cur.hills).length) delete cur.hills; changed();
+}));
 document.querySelectorAll('#edgeSeg button').forEach(b => b.addEventListener('click', () => {
   const v = +b.dataset.edge, g = rows(cur);
   const ks = [...sel || []].filter(k => { const [c, r] = k.split(',').map(Number); return at(g, c, r) === '=' && (c === 0 || r === 0 || c === cur.w - 1 || r === cur.h - 1); });
@@ -2269,6 +2289,7 @@ function resize(w, h) {
   if (cur.goal.tile && !(cur.goal.tile[0] < w && cur.goal.tile[1] < h)) cur.goal = { ...cur.goal, tile: null };
   cur.scenery = cur.scenery.filter(p => { const [c, r] = pieceCell(p); return CUSTOM(p[0]) || (c < w && r < h); }); selPiece = null; sel = null; osel = new Set();
   if (cur.edge) cur.edge = Object.fromEntries(Object.entries(cur.edge).filter(([k]) => { const [c, r] = k.split(',').map(Number); return c < w && r < h; }));
+  if (cur.hills) cur.hills = Object.fromEntries(Object.entries(cur.hills).filter(([k]) => { const [c, r] = k.split(',').map(Number); return c < w && r < h; }));
   changed();
 }
 // ---- Map settings dialog (Edit, Map settings) ----
@@ -2365,6 +2386,7 @@ function rotate(cw) {
   const move = o => { const [nc, nr] = to(o[2], o[3]); return [o[0], o[1], nc, nr, ...o.slice(4)]; };
   cur.buildings = cur.buildings.map(move);
   if (cur.edge) cur.edge = Object.fromEntries(Object.entries(cur.edge).map(([k, v]) => [to(...k.split(',').map(Number)).join(), v]));
+  if (cur.hills) cur.hills = Object.fromEntries(Object.entries(cur.hills).map(([k, v]) => [to(...k.split(',').map(Number)).join(), v]));
   if (cur.goal.tile) cur.goal = { ...cur.goal, tile: to(...cur.goal.tile) };
   cur.units = cur.units.map(u => { const n = move(u), f = faceOf(u); if (f >= 0) n[6] = (f + (cw ? 1 : 3)) % 4; return n; });   // the grid turns, so does the way a unit looks
   cur.scenery = cur.scenery.map(p => { const o = BIG[p[0]] ? 56 : 24; return cw ? [p[0], 24 * H - p[2] + o, p[1], ...p.slice(3)] : [p[0], p[2], 24 * W - p[1] + o, ...p.slice(3)]; }).map(p => CLOUD(p[0]) ? [...p.slice(0, 4), p[4] ? 0 : 1] : p); selPiece = null;   // a cloud along the tiles turns with them

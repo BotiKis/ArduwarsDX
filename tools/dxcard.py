@@ -269,7 +269,7 @@ def main(names):
         scenery = sorted(scenery + under, key=lambda p: p[3])
         # ponytail: one still picture of the sea (wave step 0). The glints need the other 15 on the card and reads to show them.
         depth = Image.new('L', (((w + h) * 24 + 48 + 63) // 64 * 64, ((w + h) * 12 + 48 + 63) // 64 * 64))
-        pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts, depth)
+        pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts, depth, mapconv.hillColors(path))
         grid = [mapconv.terrainKind(t) for t in tiles]
         for c, r, d in decks: grid[r * w + c] = mapconv.Road | mapconv.Bridge
         return w, h, tiles, blds, grid, slabs(pic, depth, w, h, over=lambda *to: mapfog.paint(*to, mapfog.load(path, h), step, SlabLeft, SlabTop))

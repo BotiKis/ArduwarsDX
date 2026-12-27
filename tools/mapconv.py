@@ -274,6 +274,9 @@ def mapGoal(tmx):
     value = (days, 0) if goal == 'DAYS' else (c, r)
     return bytes([Goals.index(goal), *value]), None if goal == 'HQ' else text
 
+def hillColors(tmx):   # {(column, row): 0 green, 1 gray, 2 yellow}: the hills with a color set by hand, the others follow their ground (bake)
+    return {(int(c), int(r)): int(v) for c, r, v in (e.split(',') for e in mapProps(tmx).get('hillColor', '').split(';') if e)}
+
 def loadMap(tmx, terrain, buildings):
     name = os.path.basename(tmx)
     def fail(msg): sys.exit(f'{name}: {msg}')
@@ -466,7 +469,7 @@ def raised(t, plain, slope=False):   # slope: a hill or mountain, its lit side h
 def hqTop():   # an HQ's top, as a mask on its 48x64: a unit behind it shows through (seeThrough)
     return Image.frombytes('L', (48, 64), bytes(255 * (y - 14.5 < 16 + abs(x + 0.5 - 24) / 2) for y in range(64) for x in range(48)))
 
-def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=(), pieces=(), over=(), parts=(), depth=None):
+def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=(), pieces=(), over=(), parts=(), depth=None, hills={}):   # hills: hillColors()
     # depth: a picture of the same size, mode L, all 0 (tools/dxcard.py). Every pixel becomes 0 for flat ground, or 8 + the diagonal of the tile that
     # what stands there belongs to, and 128 more where a unit behind shows through.
     # Back to front, one diagonal s = c+r at a time: its tiles, then the buildings standing on it.
@@ -538,7 +541,7 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
         for k, im, x, y in sorted(ground, key=lambda p: (p[0] not in TextureSlots, p[0])):
             pic.alpha_composite(im, (x, y))   # ground pieces lie on their own tile, textures in slot order under a dirt road: art of the tiles in front still covers them
         for c in range(w) if mounds else ():
-            if 0 <= s - c < h and terrainKind(tiles[(s - c) * w + c]) == 6: stand(mounds[hillLook(looks.get((c, s - c), 0))], (2 * c - s + h - 1) * 24, s * 12)
+            if 0 <= s - c < h and terrainKind(tiles[(s - c) * w + c]) == 6: stand(mounds[hills.get((c, s - c), hillLook(looks.get((c, s - c), 0)))], (2 * c - s + h - 1) * 24, s * 12)
         for k, px, py, key, *low in scenery:   # a flat piece lies over the diagonals before and after its own: right after the terrain of the next one
             if k in FlatSlots and min(min(max(round(key / 24 - 2), 0), w + h - 2) + 1, w + h - 2) == s: y = py + 48 - pieces[k].height; pic.alpha_composite(below(pieces[k], px, y) if low else pieces[k], (px, y))
         for c, r, d in decks:
@@ -1000,6 +1003,7 @@ def test():
         for dx, dy in ((0, 0), (3, 1)):
             cells = [(slot, 1, 1, dx, dy)]; on = {'parts': shiftedParts(cells, 3, 3, onlyHill, (), {slot: full})} if dx else {'scenery': [(slot, *sceneryPlace(48, 48, 3), 96)], 'pieces': {slot: full}}
             assert bake(3, 3, onlyHill, [], sheet, [], **on)[0].getpixel((48 + 24, 24 + 28))[0] == look
+            assert bake(3, 3, onlyHill, [], sheet, [], **on, hills={(1, 1): 0})[0].getpixel((48 + 24, 24 + 28))[0] == 1   # set by hand
     assert 0 < shown([(135, 0, 0, 0, -6)], land) < count(full)   # and the ones off the map
     # a road tile takes them only when a piece of the patch stands on it
     roadAt = lambda i: [30 if k == i else 15 for k in range(9)]
