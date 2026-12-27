@@ -283,8 +283,10 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
           <label class="check"><input type="checkbox" data-rm="b"> Buildings</label>
           <label class="check"><input type="checkbox" data-rm="u"> Units</label>
           <label class="check"><input type="checkbox" data-rm="s"> Scenery</label>
+          <label class="check" title="The fog clouds under the eraser"><input type="checkbox" data-rm="c"> Clouds</label>
           <label class="check" title="Forest, hill, mountain, road, grass and fields go back to plains"><input type="checkbox" data-rm="l"> Landscape</label>
         </div>
+        <div class="group" id="insSelectRow" hidden><label class="check" title="Unticked, the fog clouds are left alone and you select what lies under them"><input type="checkbox" id="selClouds"> Select clouds too</label></div>
         <div class="group" id="insHead" hidden><span class="label" id="insLabel">Selection</span><div class="goalline" id="insName"></div></div>
         <div id="insList" hidden></div>
         <div id="insCtl">
@@ -1134,14 +1136,17 @@ function alphaOf(k) {
   return alpha[k] = x.getImageData(0, 0, c.width, c.height);
 }
 function solid(k, sx, sy) { const a = alphaOf(k); return a && a.data[(sy * a.width + sx) * 4 + 3] > 0; }
+function pieceUnder(p, px, py) {   // is a pixel of the piece's picture there
+  const [x, y] = pieceXY(cur, p), bx = Math.floor(px - x), by = Math.floor(py - y), [w, h] = sizeOf(cur, p);
+  if (bx < 0 || bx >= w || by < 0 || by >= h) return false;
+  return artOf(p[0]) ? pieceArt(p[0], p[4]).data?.data[(by * w + bx) * 4 + 3] > 0 : solid('tiles', slot(PIECE_SLOT[p[0]])[0] + bx, slot(PIECE_SLOT[p[0]])[1] + by);
+}
+const cloudKey = () => tool.kind === 'move' ? -1 : tool.kind === 'scenery' && CLOUD(tool.v) ? 2000 : 0;   // clouds lie over everything: the pointer finds one only with Move (where nothing else is) or with a cloud in hand (before all else)
 function pieceHits(px, py) {   // [sort key, index] of the pieces whose picture is under the point, back to front keys as drawn
   const hits = [];
   cur.scenery.forEach((p, i) => {
-    if (GROUND(p[0])) return;
-    const [x, y] = pieceXY(cur, p), bx = Math.floor(px - x), by = Math.floor(py - y), [w, h] = sizeOf(cur, p);
-    if (bx < 0 || bx >= w || by < 0 || by >= h) return;
-    const hit = artOf(p[0]) ? pieceArt(p[0], p[4]).data?.data[(by * w + bx) * 4 + 3] > 0 : solid('tiles', slot(PIECE_SLOT[p[0]])[0] + bx, slot(PIECE_SLOT[p[0]])[1] + by);
-    if (hit) hits.push([(CLOUD(p[0]) ? -1 : p[3] ? 1000 : pieceDiag(cur, p)) + .25 + (p[1] + p[2]) / 1e5, i]);
+    if (GROUND(p[0]) || CLOUD(p[0]) && !cloudKey() || !pieceUnder(p, px, py)) return;
+    hits.push([(CLOUD(p[0]) ? cloudKey() : p[3] ? 1000 : pieceDiag(cur, p)) + .25 + (p[1] + p[2]) / 1e5, i]);
   });
   return hits;
 }
@@ -1171,7 +1176,7 @@ function objectAt(e) {
 }
 // tools that act on a building or unit pick it by its picture; ground tools pick the tile
 const targetAt = (e, forObject) => (forObject && objectAt(e)) || cellAt(e);
-const pickAt = e => targetAt(e, true).slice(0, 2);   // the select tools take what the pointer's outline shows
+const pickAt = e => { const o = objectAt(e); return (o && !CLOUD(cur.scenery[o[2]]?.[0]) ? o : cellAt(e)).slice(0, 2); };   // the select tools take what the pointer's outline shows, under a cloud the ground
 const objectTool = () => tool.kind === 'mark';
 // ---- Scenery pieces: placed at any pixel. Place: click (drag to fine tune). Move tool: drag a piece. Arrow keys nudge the selected piece 1 pixel (Shift 8). Shift flips the inspector's "Snap to tile" option. ----
 let ghost = null, drag = null, lastEvt = null, brushAt = null, brushLast = null, brushN = 0;
@@ -1262,7 +1267,12 @@ function eraseTool(e) {   // one stroke of the Eraser: true when something went.
   const cells = eraseSnap ? eraseCells(c, r) : new Set(c >= 0 && r >= 0 && c < cur.w && r < cur.h ? [key(c, r)] : []);
   if (cats.includes('s')) {
     const [gx, gy] = groundAt(e), R = eraseSize * 24, k = cur.scenery.length;
-    cur.scenery = cur.scenery.filter(p => eraseSnap ? !cells.has(pieceCell(p).join()) : Math.hypot(p[1] - gx, p[2] - gy) > R);
+    cur.scenery = cur.scenery.filter(p => CLOUD(p[0]) || (eraseSnap ? !cells.has(pieceCell(p).join()) : Math.hypot(p[1] - gx, p[2] - gy) > R));
+    if (cur.scenery.length !== k) { n = true; selPiece = null; osel = new Set(); }
+  }
+  if (cats.includes('c')) {   // a cloud goes when the pointer, or a tile of a bigger eraser, touches its picture
+    const at = [canvasPoint(e), ...(eraseSize > 1 ? cellsOf(eraseCells(c, r)).map(q => tileMid(...q)) : [])], k = cur.scenery.length;
+    cur.scenery = cur.scenery.filter(p => !CLOUD(p[0]) || !at.some(q => pieceUnder(p, ...q)));
     if (cur.scenery.length !== k) { n = true; selPiece = null; osel = new Set(); }
   }
   if (cats.includes('u')) { const k = cur.units.length; cur.units = cur.units.filter(u => !cells.has(key(u[2], u[3]))); if (cur.units.length !== k) n = true; }
@@ -1494,6 +1504,8 @@ function antsOff() { if (!((sel || osel.size || lasso) && selTool())) { clearInt
 // sel: a set of "c,r" keys. Select tool: drag a box for a new selection, Shift adds a box, Alt (Option) takes one away,
 // drag inside the selection to move only the outline. Move tool: drag the selection to move its tiles with everything on them.
 let sel = null, selDrag = null, lasso = null, objDrag = null;
+let selClouds = false;   // Tile select and Lasso take the clouds too: those that lie over a selected tile
+const cloudOver = (p, tiles) => tiles.some(([c, r]) => pieceUnder(p, ...tileMid(c, r)));
 const selTool = () => tool.kind === 'select' || tool.kind === 'lasso' || tool.kind === 'move';
 const tileMid = (c, r) => [(c - r) * 24 + (cur.h - 1) * 24 + 24, (c + r) * 12 + PAD + 28];   // the middle of a tile's diamond on the canvas
 const key = (c, r) => c + ',' + r;
@@ -1551,7 +1563,8 @@ let insPool = null, insDomSig = '';   // {sel, osel} of the selection before the
 // every selected object as [key, name, detail, owner, kind]
 function selEntries(a) {
   const side = o => `${SIDE[o[1]][0].toUpperCase() + SIDE[o[1]].slice(1)} · column ${o[2]}, row ${o[3]}`;
-  return [...a.b.map(o => [objKey('b', o[2], o[3]), nice(o[0]), side(o), o[1], 'b']), ...a.u.map(o => [objKey('u', o[2], o[3]), nice(o[0]), side(o), o[1], 'u']), ...a.s.map(i => ['s:' + i, pieceName(cur.scenery[i][0]), 'Scenery piece', 0, 's'])];
+  const row = i => ['s:' + i, pieceName(cur.scenery[i][0]), CLOUD(cur.scenery[i][0]) ? 'Fog above everything' : 'Scenery piece', 0, 's'], cloud = i => CLOUD(cur.scenery[i][0]);   // clouds first
+  return [...a.s.filter(cloud).map(row), ...a.b.map(o => [objKey('b', o[2], o[3]), nice(o[0]), side(o), o[1], 'b']), ...a.u.map(o => [objKey('u', o[2], o[3]), nice(o[0]), side(o), o[1], 'u']), ...a.s.filter(i => !cloud(i)).map(row)];
 }
 function selItems(s = sel, o = osel) {
   const out = { b: [], u: [], s: [] };
@@ -1565,7 +1578,7 @@ function selItems(s = sel, o = osel) {
     }
   } else if (s) {
     out.b = cur.buildings.filter(o => s.has(key(o[2], o[3]))); out.u = cur.units.filter(o => s.has(key(o[2], o[3])));
-    cur.scenery.forEach((p, i) => { const [c, r] = pieceCell(p); if (s.has(key(c, r))) out.s.push(i); });
+    const tiles = cellsOf(s); cur.scenery.forEach((p, i) => { const [c, r] = pieceCell(p); if (CLOUD(p[0]) ? selClouds && cloudOver(p, tiles) : s.has(key(c, r))) out.s.push(i); });
   }
   return out;
 }
@@ -1583,7 +1596,7 @@ function lassoUp() {
   if (L.pts.length > 2) {
     for (const o of cur.buildings) { const [x, y] = tileMid(o[2], o[3]); if (inside([x, y - 12])) hit.add(objKey('b', o[2], o[3])); }
     for (const o of cur.units) { const [x, y] = tileMid(o[2], o[3]); if (inside([x, y - 6])) hit.add(objKey('u', o[2], o[3])); }
-    cur.scenery.forEach((p, i) => { const [x, y] = anchorOf(cur, p); if (inside([x, y - 16])) hit.add('s:' + i); });
+    cur.scenery.forEach((p, i) => { const [x, y] = anchorOf(cur, p); if (CLOUD(p[0]) ? selClouds && inside([x, pieceXY(cur, p)[1] + sizeOf(cur, p)[1] / 2]) : inside([x, y - 16])) hit.add('s:' + i); });
   }
   const next = L.mode === 'new' ? hit : new Set(osel);
   if (L.mode === 'add') hit.forEach(k => next.add(k));
@@ -1602,7 +1615,7 @@ function objAt(e) {   // the key of the object under the pointer: a scenery piec
 function moveObjDown(e) {   // true when the click was on an object
   const o = objAt(e); if (!o) return false;
   const [k, c, r] = o;
-  if (!osel.has(k) && sel && sel.has(key(c, r))) return false;   // inside a tile selection: the tile move takes it
+  if (!osel.has(k) && sel && (sel.has(key(c, r)) || sel.has(cellAt(e).join()) && k[0] === 's' && CLOUD(cur.scenery[+k.slice(2)][0]))) return false;   // inside a tile selection: the tile move takes it
   if (!osel.has(k)) { osel = new Set([k]); sel = null; }
   selPiece = osel.size === 1 && k[0] === 's' ? +k.slice(2) : null;
   if (selPiece !== null) {   // one piece: drag it by pixels
@@ -1669,8 +1682,9 @@ function moveBlock(m, set, dc, dr) {
     .map(o => inS(o[2], o[3]) ? [o[0], o[1], o[2] + dc, o[3] + dr, ...o.slice(4)] : o);
   m.buildings = move(m.buildings); m.units = move(m.units);
   if (m.goal.tile) { const [c, r] = m.goal.tile; m.goal = { ...m.goal, tile: inS(c, r) ? [c + dc, r + dr] : inT(c, r) ? null : m.goal.tile }; }
-  m.scenery = m.scenery.filter(p => { const [c, r] = pieceCell(p); return inS(c, r) || !inT(c, r); })   // pieces follow their tile
-    .map(p => { const [c, r] = pieceCell(p); return inS(c, r) ? [p[0], p[1] + 24 * dc, p[2] + 24 * dr, ...p.slice(3)] : p; });
+  const tiles = cellsOf(set), goes = p => CLOUD(p[0]) ? selClouds && cloudOver(p, tiles) : inS(...pieceCell(p));
+  m.scenery = m.scenery.filter(p => { const [c, r] = pieceCell(p); return CLOUD(p[0]) || inS(c, r) || !inT(c, r); })   // pieces follow their tile, clouds only when they are selected too
+    .map(p => goes(p) ? [p[0], p[1] + 24 * dc, p[2] + 24 * dr, ...p.slice(3)] : p);
   selPiece = null;
   return m;
 }
@@ -1766,7 +1780,7 @@ function toolButton(parent, label, sub, hint, paint, onPick, key) {
   parent.append(b);
   artReady.then(() => { const x = cv.getContext('2d'); x.imageSmoothingEnabled = false; paint(x); });
 }
-const removeKinds = { b: true, u: true, s: true, l: true };   // what the Eraser takes away: buildings, units, scenery pieces, landscape
+const removeKinds = { b: true, u: true, s: true, c: false, l: true };   // what the Eraser takes away: buildings, units, scenery pieces, clouds (they are big and lie over everything else, so not before they are ticked), landscape
 const removeCats = () => Object.keys(removeKinds).filter(k => removeKinds[k]).join('');
 let lastCat = '', prevKind = '';   // the kind of the last placing tool: the Eraser starts with only that kind ticked
 function markTool() {
@@ -1776,8 +1790,9 @@ function markTool() {
   iso.classList.toggle('cur-move', tool.kind === 'move');
   ghost = null;
   if (tool.kind === 'mark') { if (prevKind !== 'mark' && lastCat) for (const k in removeKinds) removeKinds[k] = k === lastCat; }
+  else if (selTool()) { if (!['select', 'lasso', 'move', 'mark'].includes(prevKind) && lastCat) selClouds = lastCat === 'c'; }   // the same for selecting clouds
   else {   // remember what kind of thing the tool in hand puts on the map
-    const c = tool.kind === 'building' ? 'b' : tool.kind === 'unit' ? 'u' : tool.kind === 'scenery' || tool.kind === 'brush' || tool.kind === 'dirt' ? 's' : tool.kind === 'terrain' && '=f^M'.includes(tool.v) ? 'l' : '';
+    const c = tool.kind === 'building' ? 'b' : tool.kind === 'unit' ? 'u' : tool.kind === 'scenery' && CLOUD(tool.v) ? 'c' : tool.kind === 'scenery' || tool.kind === 'brush' || tool.kind === 'dirt' ? 's' : tool.kind === 'terrain' && '=f^M'.includes(tool.v) ? 'l' : '';
     if (c) lastCat = c;
   }
   prevKind = tool.kind;
@@ -1953,6 +1968,7 @@ function inspect() {
   show('insSoilRow', tool.kind === 'dirt' && (tool.v === SOIL || tool.v === SOIL + 1)); document.querySelectorAll('#soilSeg button').forEach(b => b.classList.toggle('on', +b.dataset.soil === soilKind));
   if (tool.kind === 'brush') { $('brushSize').value = brush.size; $('brushSizeV').textContent = brush.size; $('brushDensity').value = brush.density; $('brushDensityV').textContent = brush.density; $('brushRoads').checked = brush.roads; $('brushLone').checked = brush.lone; $('brushTwo').checked = brush.two; $('brushLone').parentElement.hidden = $('brushTwo').parentElement.hidden = tool.v !== 'trees'; }
   show('insRemoveRow', tool.kind === 'mark'); document.querySelectorAll('[data-rm]').forEach(c => { c.checked = removeKinds[c.dataset.rm]; });
+  show('insSelectRow', tool.kind === 'select' || tool.kind === 'lasso'); $('selClouds').checked = selClouds;
   // HQ picture: classic or bunker, per HQ
   const hqs = it.b.filter(b => b[0] === 'HQ'), hqTool = tp === 'building' && tool.v === 'HQ';
   show('insHQRow', hqs.length > 0 || hqTool);
@@ -2140,6 +2156,11 @@ $('brushDensity').addEventListener('input', e => { brush.density = +e.target.val
 $('brushRoads').addEventListener('change', e => { brush.roads = e.target.checked; });
 $('brushLone').addEventListener('change', e => { brush.lone = e.target.checked; if (!brush.lone && !brush.two) { brush.two = true; $('brushTwo').checked = true; } });
 $('brushTwo').addEventListener('change', e => { brush.two = e.target.checked; if (!brush.lone && !brush.two) { brush.lone = true; $('brushLone').checked = true; } });
+$('selClouds').addEventListener('change', e => {
+  selClouds = e.target.checked;
+  if (!selClouds) { osel = new Set([...osel].filter(k => k[0] !== 's' || !CLOUD(cur.scenery[+k.slice(2)][0]))); if (!osel.size) selPiece = null; }
+  drawAnts(); syncFields();
+});
 document.querySelectorAll('[data-rm]').forEach(c => c.addEventListener('change', () => { removeKinds[c.dataset.rm] = c.checked; }));
 document.querySelectorAll('#faces button').forEach(b => b.addEventListener('click', () => {
   const f = +b.dataset.f, us = selItems().u;
