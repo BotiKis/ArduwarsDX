@@ -63,7 +63,7 @@
 # - mapNRoutes.bin: the AI's route maps of map N, see routes().
 import base64, io, os, re, sys, tempfile
 import xml.etree.ElementTree as ET
-from PIL import Image, ImageChops, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageOps
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from graysprite import convert, lit, shade, LAYERS
 
@@ -377,7 +377,27 @@ def loadScenery(tmx, w, h, tiles, decks=()):
             if (tiles[r * w + c] >= 15 if slot == SceneryBuoy else sea): sys.exit(f'{name}: scenery object {obj.get("id")} ({SceneryNames[slot]}) at {c},{r} must stand on {"sea" if slot == SceneryBuoy else "land"}')
             if slot in DirtSlots and ((ox, oy) != (24 * c + 24, 24 * r + 24) or kind != 0): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on the middle of a plains, grass or field tile')
             out.append((slot, *sceneryPlace(ox, oy, h), ox + oy, *low))
-    return sorted(out, key=lambda p: p[3]), shifted
+    more, moved = underRoads(out, shifted, w, h, tiles, decks)
+    return sorted(out + more, key=lambda p: p[3]), shifted + moved
+
+def underRoads(scenery, shifted, w, h, tiles, decks):
+    # A painted ground runs on under the flat roads beside it: the pieces the file does not have, all below the road. A corner of a road tile
+    # has the texture when a piece beside it has it there. Not for a texture painted with Keep off (its fifth value is 2).
+    here, corners = set(), set()   # (texture, shift, column, row) of every piece, (texture, shift, corner) with the texture
+    cells = [(k, *m, 0, 0, low) for k, x, y, key, *low in scenery if k in TextureSlots for m in [((round(key / 24 - 2) + (x - (h - 1) * 24) // 24) // 2, (round(key / 24 - 2) - (x - (h - 1) * 24) // 24) // 2)]]
+    for k, c, r, sx, sy, low in cells + [(k, c, r, sx, sy, low) for k, c, r, sx, sy, *low in shifted]:
+        n = k - TextureSlots[0]; kind = (k - n % 64, sx, sy); here.add((*kind, c, r))
+        if low != [2]: corners |= {(*kind, c + i, r + j) for bit, i, j in ((8, 0, 0), (4, 1, 0), (2, 1, 1), (1, 0, 1)) if n % 16 & bit}
+    more, moved = [], []
+    for base, sx, sy in sorted({q[:3] for q in corners}):
+        for r in range(h):
+            for c in range(w):
+                if texGround(c, r, w, h, tiles, decks) != 'road' or (base, sx, sy, c, r) in here: continue
+                bits = sum(bit for bit, i, j in ((8, 0, 0), (4, 1, 0), (2, 1, 1), (1, 0, 1)) if (base, sx, sy, c + i, r + j) in corners)
+                slot = base + 16 * (2 * (c % 2) + r % 2) + bits
+                if bits and (sx or sy): moved.append((slot, c, r, sx, sy, 1))
+                elif bits: more.append((slot, *sceneryPlace(24 * c + 24, 24 * r + 24, h), 24 * (c + r) + 48, 1))
+    return more, moved
 
 def onGround(x, y):
     # a tile's ground diamond as the terrain pictures draw it, x 0-47, y 0-23: 2 pixels wider a row than a tile's own
@@ -388,10 +408,10 @@ def shiftedParts(shifted, w, h, tiles, decks, art):
     # A texture patch off the tile middle: the same pieces as on the grid, all moved by the same picture pixels. Each
     # piece is cut by the tile every pixel is seen on (the frontmost one whose ground covers it), and each part is
     # stamped with that tile's ground, so no tile in front cuts it: (slot, column, row, picture, left, top). Pixels off the
-    # map, on other ground or on a bridge are dropped. A road tile takes pixels only when a piece of the same patch
-    # (texture and shift) stands on it, or when it lies below the roads.
+    # map, on other ground or on a bridge are dropped. On a road tile they lie below the road, on it only when a piece of the
+    # same patch (texture and shift) was painted over that road. A patch painted with Keep off (2) takes no road tile.
     patch = lambda slot, sx, sy: ((slot - TextureSlots[0]) // 64, sx, sy)
-    standing = {(*patch(slot, sx, sy), c, r) for slot, c, r, sx, sy, *_ in shifted}
+    standing = {(*patch(slot, sx, sy), c, r): low for slot, c, r, sx, sy, *low in shifted}
     parts = []
     for slot, c, r, sx, sy, *low in sorted(shifted):
         dx, dy, cut = sy + sx / 2, sy - sx / 2, {}   # the shift on the ground: along the columns, along the rows
@@ -407,10 +427,11 @@ def shiftedParts(shifted, w, h, tiles, decks, art):
                 if seen: cut.setdefault(max(seen)[1:], []).append((px, py, color))
         for (i, j), dots in cut.items():
             ground = texGround(i, j, w, h, tiles, decks)
-            if not ground or ground == 'road' and low != [1] and (*patch(slot, sx, sy), i, j) not in standing: continue
+            on = standing.get((*patch(slot, sx, sy), i, j))
+            if not ground or ground == 'road' and low == [2] and on is None: continue
             part = Image.new('RGBA', (48, 64))
             for px, py, color in dots: part.putpixel((px, py), color)
-            parts.append((slot, i, j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16, *low))
+            parts.append((slot, i, j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16, *(low or ([1] if ground == 'road' and on != [] else []))))
     return parts
 
 def snapShades(im):
@@ -456,16 +477,9 @@ def standing(t, lawn):   # what stands up on a tall tile, as a mask: not the gra
             if q[x, y][:3] == lawn and abs(x + 0.5 - 24) >= 2 * min(y - 16, 40 - y): p[x, y] = 0
     return a
 def hillLook(slot): return 1 if slot in Rocky else 2 if slot in Ground else 0
-def raised(t, plain, slope=False):   # slope: a hill or mountain, its lit side has loose grass colors too.
-    # the road, hill or mountain on tile t, as a mask: what differs from the plains, with the grass colors it encloses
-    p, q = t.load(), plain.load(); same = {(x, y) for y in range(48) for x in range(48) if p[x, y] == q[x, y] or p[x, y][3] < 128}
-    todo = [d for d in same if d[0] in (0, 47) or d[1] in (0, 47)]; same -= set(todo)
-    while todo:
-        x, y = todo.pop()
-        for d in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-            if d in same: same.remove(d); todo.append(d)
-    im = Image.new('L', (48, 48)); im.putdata([255 if p[x, y][3] >= 128 and (p[x, y] != q[x, y] or (x, y) in same) else 0 for y in range(48) for x in range(48)])
-    return im.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5)) if slope else im
+def raised(t, plain):   # the road, hill or mountain on tile t, as a mask: what differs from the plains
+    p, q = t.load(), plain.load(); im = Image.new('L', (48, 48))
+    im.putdata([255 if p[x, y][3] >= 128 and p[x, y] != q[x, y] else 0 for y in range(48) for x in range(48)]); return im
 def hqTop():   # an HQ's top, as a mask on its 48x64: a unit behind it shows through (seeThrough)
     return Image.frombytes('L', (48, 64), bytes(255 * (y - 14.5 < 16 + abs(x + 0.5 - 24) / 2) for y in range(64) for x in range(48)))
 
@@ -514,7 +528,7 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
     # Trees and houses stand up: only their own tile cuts them, so what lies behind them never does.
     walls, cuts = [], []   # cuts: the cut pictures stay, mark() knows a picture by its id
     if any(len(p) > 4 for p in scenery) or any(len(p) > 6 for p in parts):
-        masks = {t: mounds[0 if terrainKind(t) == 6 else 3].getchannel('A') if mounds and terrainKind(t) != 5 else raised(terrain[t], terrain[15], terrainKind(t) != 5) for t in set(tiles) if terrainKind(t) in (2, 5, 6)}
+        masks = {t: mounds[0 if terrainKind(t) == 6 else 3].getchannel('A') if mounds and terrainKind(t) != 5 else raised(terrain[t], terrain[15]) for t in set(tiles) if terrainKind(t) in (2, 5, 6)}
         walls = [((i % w - i // w) * 24 + (h - 1) * 24, (i % w + i // w) * 12, masks[t], (i % w, i // w)) for i, t in enumerate(tiles) if t in masks]
         walls += [((c - r) * 24 + (h - 1) * 24, (c + r) * 12 - 16, bridges[d].getchannel('A').point(lambda a: 255 if a >= 128 else 0), (c, r)) for c, r, d in decks]
     def below(im, x, y, tile=None):
@@ -1007,9 +1021,13 @@ def test():
             assert bake(3, 3, onlyHill, [], sheet, [], **on)[0].getpixel((48 + 24, 24 + 28))[0] == look
             assert bake(3, 3, onlyHill, [], sheet, [], **on, hills={(1, 1): 0})[0].getpixel((48 + 24, 24 + 28))[0] == 1   # set by hand
     assert 0 < shown([(135, 0, 0, 0, -6)], land) < count(full)   # and the ones off the map
-    # a road tile takes them only when a piece of the patch stands on it
+    # a road tile takes them, but from a patch painted with Keep off (2) only when a piece of it stands there
     roadAt = lambda i: [30 if k == i else 15 for k in range(9)]
-    assert shown(middle, roadAt(5)) < count(full) and shown(middle + [(135, 2, 1, 10, 3)], roadAt(5)) > count(full)
+    assert shown(middle, roadAt(5)) == count(full) and shown([(*middle[0], 2)], roadAt(5)) < count(full) and shown([(*middle[0], 2), (135, 2, 1, 10, 3, 2)], roadAt(5)) > count(full)
+    # a painted ground runs on under a road beside it, with the corners it touches, not one painted with Keep off
+    beside = lambda *low: underRoads([(135 + 15, *sceneryPlace(48, 48, 3), 96, *low)], [], 3, 3, roadAt(5), ())
+    assert beside() == beside(1) == ([(135 + 16 * 1 + 9, *sceneryPlace(72, 48, 3), 120, 1)], []) and beside(2) == ([], [])
+    assert underRoads([], [(135 + 15, 1, 1, 10, 3)], 3, 3, roadAt(5), ()) == ([], [(135 + 16 * 1 + 9, 2, 1, 10, 3, 1)])
     # a scenery piece centred on tile (2, 1) of a 4 high map sits where a building does
     assert sceneryPlace(24 * 2 + 24, 24 * 1 + 24, 4) == ((2 - 1) * 24 + 3 * 24, (2 + 1) * 12) and sceneryPlace(60, 60, 4) == (72, 36)
     # routes: a 3x1 strip plains, forest, plains from a building on the left: 127, 126, 124
@@ -1041,7 +1059,7 @@ def test():
     assert art[key].getpixel((5, 5)) == (170, 170, 170, 255) and art[key].getpixel((0, 0))[3] == 0
     assert over == under == [(key, -2, 0, 48)], (over, under)
     a, b = Image.new('RGBA', (48, 48), (1, 1, 1, 255)), Image.new('RGBA', (48, 48), (1, 1, 1, 255)); b.paste((9, 9, 9, 255), (10, 10, 20, 20)); b.paste((1, 1, 1, 255), (14, 14, 16, 16))
-    assert raised(b, a).histogram()[255] == 100 and not raised(a, a).getbbox()   # the enclosed grass color belongs to the hill
+    assert raised(b, a).histogram()[255] == 96 and not raised(a, a).getbbox()   # grass between the pixels of a road's end lets the ground show
     wall = Image.new('RGBA', (48, 64), (0, 0, 0, 255))
     pic = bake(2, 2, [0] * 4, [], [wall], [], (), (), (), art, over)[0]
     assert pic.getpixel((24, 24)) == (170, 170, 170, 255)   # on top of the tiles

@@ -580,27 +580,32 @@ function texSlot(k, cells, c, r) {   // as the shore: a corner has texture when 
   return texBase(k) + 16 * (2 * (c % 2) + r % 2) + 8 * on(c, r) + 4 * on(c + 1, r) + 2 * on(c + 1, r + 1) + on(c, r + 1);
 }
 // [c, r, slot] of every tile that shows one patch of texture k: the painted tiles (the only ones m.scenery holds) and the faded ring around them.
-// On the map's tiles the ring takes land only, off them the game cuts it to the ground. A road takes the faded edge only beside a painted road.
+// On the map's tiles the ring takes land only, off them the game cuts it to the ground. A road beside it has the texture under it (as underRoads in tools/mapconv.py), on it only beside a painted road.
 function texList(m, g, k, cells, shift) {
   const grid = shift === '0,0', xy = q => q.split(',').map(Number), out = new Map();
   const painted = new Set([...cells].filter(q => { const [c, r] = xy(q); return !grid || texGround(g[r][c]) || flatRoad(g, c, r); }));
   const besideRoad = (i, j) => [-1, 0, 1].some(u => [-1, 0, 1].some(v => painted.has((i + u) + ',' + (j + v)) && at(g, i + u, j + v) === '='));
   const besideLow = (i, j) => { let n = 0; if (cells.low?.size) for (const u of [-1, 0, 1]) for (const v of [-1, 0, 1]) { const k = cells.low.get((i + u) + ',' + (j + v)); if (k && n !== 1) n = k; } return n; };   // below the roads: the faded edge goes on under them
+  const runsOn = (i, j) => [-1, 0, 1].some(u => [-1, 0, 1].some(v => { const q = (i + u) + ',' + (j + v); return painted.has(q) && cells.low?.get(q) !== 2; }));   // not painted with Keep off
   for (const q of painted) { const [c, r] = xy(q);
     for (let i = c - 1; i <= c + 1; i++) for (let j = r - 1; j <= r + 1; j++) {
       if (i < 0 || j < 0 || i >= m.w || j >= m.h) continue;
-      if (painted.has(i + ',' + j) || (g[j][i] === '=' ? (!grid || flatRoad(g, i, j)) && (besideRoad(i, j) || besideLow(i, j) === 1) : !grid || texGround(g[j][i]))) { const q = i + ',' + j; out.set(q, [i, j, texSlot(k, painted, i, j), painted.has(q) ? cells.low?.get(q) || 0 : besideLow(i, j)]); }
+      const q = i + ',' + j, own = painted.has(q), road = !own && g[j][i] === '=', near = besideLow(i, j);
+      if (own || (road ? flatRoad(g, i, j) && (besideRoad(i, j) || runsOn(i, j)) : !grid || texGround(g[j][i]))) out.set(q, [i, j, texSlot(k, painted, i, j), own ? cells.low?.get(q) || 0 : road && !besideRoad(i, j) ? 1 : near]);
     } }
   return [...out.values()];
 }
 // The pieces of one patch as the game stamps them (tools/mapconv.py shiftedParts): [slot, off the grid, kind, picture x, y, the tile it is drawn on].
 // A piece off the grid is cut into the parts that the tiles around it take.
 function texParts(m, g, k, cells, shift) {
-  const [dx, dy] = shift.split(',').map(Number), list = texList(m, g, k, cells, shift), standing = new Set(list.map(([c, r]) => c + ',' + r)), out = [];
+  const [dx, dy] = shift.split(',').map(Number), list = texList(m, g, k, cells, shift), standing = new Map(list.map(([c, r, , low]) => [c + ',' + r, low])), out = [];
   for (const [c, r, n, low] of list) {
     const [x, y] = pieceXY(m, [k, 24 * c + 24 + dx, 24 * r + 24 + dy]);
     if (shift === '0,0') { out.push(Object.assign([n, 0, k, x, y, c, r], { low })); continue; }
-    for (let u = c - 1; u <= c + 1; u++) for (let v = r - 1; v <= r + 1; v++) if (texGround(at(g, u, v)) || (flatRoad(g, u, v) && (low === 1 || standing.has(u + ',' + v)))) out.push(Object.assign([n, 1, k, x, y, u, v, c, r, dx - dy, dx + dy], { low }));   // the last 4: the order of pieces of the same slot
+    for (let u = c - 1; u <= c + 1; u++) for (let v = r - 1; v <= r + 1; v++) {
+      const road = flatRoad(g, u, v), on = standing.get(u + ',' + v);
+      if (texGround(at(g, u, v)) || (road && (low !== 2 || on !== undefined))) out.push(Object.assign([n, 1, k, x, y, u, v, c, r, dx - dy, dx + dy], { low: low || (road && on !== 0 ? 1 : 0) }));   // the last 4 values: the order of pieces of the same slot
+    }
   }
   return out;
 }
@@ -681,13 +686,10 @@ function hillLooks(m, textures) {   // "c,r" -> the slot of the texture that lie
   return out;
 }
 const raisedMasks = {};
-function raisedMask(t) {   // the road on landscape tile t, a 48x48 picture: what differs from the plains, with the grass colors it encloses (tools/mapconv.py raised)
+function raisedMask(t) {   // the road on landscape tile t, a 48x48 picture: what differs from the plains (tools/mapconv.py raised)
   const a = alphaOf('tiles'); if (!a || raisedMasks[t]) return raisedMasks[t];
   const px = (s, i) => { const [sx, sy] = slot(s), n = ((sy + 16 + Math.floor(i / 48)) * a.width + sx + i % 48) * 4; return a.data[n + 3] < 128 ? '' : a.data.slice(n, n + 3).join(); };
-  let on = Array.from({ length: 2304 }, (_, i) => px(t, i) !== '' && px(t, i) !== px(15, i));
-  const out = new Set(), todo = []; for (let i = 0; i < 2304; i++) if (!on[i] && (i % 48 === 0 || i % 48 === 47 || i < 48 || i >= 2256)) { out.add(i); todo.push(i); }
-  while (todo.length) { const i = todo.pop(); for (const j of [i % 48 < 47 ? i + 1 : -1, i % 48 ? i - 1 : -1, i + 48, i - 48]) if (j >= 0 && j < 2304 && !on[j] && !out.has(j)) { out.add(j); todo.push(j); } }
-  on = on.map((v, i) => !out.has(i) && px(t, i) !== '');
+  const on = Array.from({ length: 2304 }, (_, i) => px(t, i) !== '' && px(t, i) !== px(15, i));
   const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d');
   on.forEach((v, i) => { if (v) x.fillRect(i % 48, Math.floor(i / 48), 1, 1); });
   return raisedMasks[t] = c;
