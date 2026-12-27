@@ -1178,4 +1178,18 @@
  <objectgroup id="3" name="units">
 
  </objectgroup>
+ <objectgroup id="7" name="Clouds">
+  <object id="787" name="3" x="330.5" y="49.5">
+   <properties>
+    <property name="mirror" type="bool" value="true"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="788" name="1" x="428" y="280">
+   <properties>
+    <property name="mirror" type="bool" value="true"/>
+   </properties>
+   <point/>
+  </object>
+ </objectgroup>
 </map>

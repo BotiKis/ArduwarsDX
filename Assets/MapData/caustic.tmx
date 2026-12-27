@@ -2787,4 +2787,9 @@
    <point/>
   </object>
  </objectgroup>
+ <objectgroup id="7" name="Clouds">
+  <object id="2369" name="5" x="224" y="234">
+   <point/>
+  </object>
+ </objectgroup>
 </map>
