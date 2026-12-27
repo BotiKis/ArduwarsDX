@@ -11,7 +11,13 @@ struct AWTables {   // in the order of dxcard.py, the ones with 16 bits first
 };
 static_assert(sizeof(AWTables) == TablesSize, "a table changed: run tools/dxcard.py");
 AW_LAST static AWTables tables;
+#ifndef CHSIM
+AW_LAST static uint32_t rowProgram[(RowProgramSize + 3) / 4];   // RowUnpack.h, in the block behind them
+#endif
 static void loadTables() {
   memcpy(&tables, cardBlock(TablesBlock), sizeof tables);
+#ifndef CHSIM
+  memcpy(rowProgram, cardBlock(TablesBlock + 1), sizeof rowProgram);
+#endif
 }
 

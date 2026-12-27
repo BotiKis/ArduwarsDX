@@ -159,15 +159,19 @@ def slabs(pic, depth, w, h, s='Map', clouds=()):
         return out + (sky[a - 8:a + 88] if k else bytes(8) + sky[a:a + 88])   # from 16 pixels left of the slab on
     return b''.join(row(k, y) for k in range(count) for y in range(rows)), rows
 
-RowBytes, Group, ListBytes = 136 + 96, 16, 128
-BlockOver = b'\xFE\xFF\xFF\xFF'   # for the bits of a row: it lies in the next block. No row has these
+RowBytes, Group, ListBytes, MaxPart = 136 + 96, 16, 128, 162   # MaxPart: the longest a row can get, partComes in MapDraw.h knows it too
+def packPixels(v, known={}):   # 8 pixels, as RowUnpack.h reads them
+    if (q := known.get(v)) is None:
+        n = [v >> 4 * j & 15 for j in range(8)]; low, high = min(n), max(n)
+        if len({*n}) > 2: q = bytes([15]) + v.to_bytes(4, 'little')
+        else: q = bytes([high << 4 | low]) + (bytes([sum((c == high) << j // 2 + j % 2 * 4 for j, c in enumerate(n))]) if low < high else b'')
+        known[v] = q
+    return q
 def packRow(row, known={}):
-    """A row as the card has it (unpackRow in MapDraw.h), up to 2 parts, no part goes on in the next block: the map, then its clouds where there are any.
-    The map: a word of bits, the first word's highest: 1 it follows, 0 it is the same as the one left of it. The last 2 always follow, bit 0 of the last one: clouds come.
-    All bits set: the row as it is, for few words less it is not worth the work.
+    """A row as the card has it, up to 2 parts, no part goes on in the next block: the map (RowUnpack.h says how it lies there), then its clouds where there are any, from a whole word on.
     Clouds: a word with 2 bits for each 8 numbers, the first ones highest: 0 none there, 3 half a word, all 8 are there with 2 bits each, 2 a word with 4 bits each, a half may be left over. In its low 8 bits the words of the part."""
     if (out := known.get(row)) is None:
-        w = list(struct.unpack('<34I', row[:136])); assert not w[33] & 255; parts = []
+        parts = []; last = bits = 0; body = b''
         if any(row[136:]):
             head = 0; b = b''
             for i in range(136, RowBytes, 8):
@@ -175,49 +179,68 @@ def packRow(row, known={}):
                 if not any(e): continue
                 if all(e): head |= 3; b += struct.pack('<H', sum((v >> 2) << (j // 2 * 8 % 16 + j // 4 * 2 + j % 2 * 4) for j, v in enumerate(e)))   # 1, 6, 9, 14: 0 to 3
                 else: head |= 2; b += struct.pack('<I', sum(v << 4 * j for j, v in enumerate(e)))
-            b += bytes(-len(b) % 4); w[33] |= 1; parts.append(struct.pack('<I', head << 8 | 1 + len(b) // 4) + b)
-        bits = 0; keep = [0]
-        for v in w[:32]:
-            bits = bits << 1 | (v != keep[-1])
-            if bits & 1: keep.append(v)
-        out = known[row] = [struct.pack('<I34I', 0xFFFFFFFF, *w) if len(keep) > 28 else struct.pack(f'<{len(keep) + 2}I', bits, *keep[1:], *w[32:])] + parts
+            b += bytes(-len(b) % 4); parts.append(struct.pack('<I', head << 8 | 1 + len(b) // 4) + b)
+        for v in struct.unpack_from('<22I', row):
+            bits = bits << 1 | (v != last)
+            if v != last: body += packPixels(v); last = v
+        has, glass = row[134:136]; bits = bits << 2 | any((has, glass)) << 1 | len(parts)
+        if has | glass:
+            last = more = 0; b = b''
+            for i in range(22):
+                if (has | glass) >> i // 3 & 1 and (v := row[88 + i // 3 * 6 + i % 3::3][:2]) != (last or bytes(2)): b += v; last = v; more |= 1 << i
+            body += bytes([has, glass]) + more.to_bytes(3, 'little') + b
+        out = known[row] = [bits.to_bytes(3, 'little') + body] + parts
     return out
-def unpackRow(b, at):   # the check, as unpackRow and rowClouds in MapDraw.h -> the row as slabs made it, where the next one begins
-    def begin(at): return -(-at // 512) * 512 if not at % 512 or b[at:at + 4] == BlockOver else at
-    at = begin(at); bits, = struct.unpack_from('<I', b, at); at += 4; v = 0; out = []; sky = []
-    for i in range(34):
-        if i > 31 or bits >> (31 - i) & 1: v, = struct.unpack_from('<I', b, at); at += 4
-        out.append(v)
-    if out[33] & 1:
-        at = begin(at); bits, = struct.unpack_from('<I', b, at); end = at + (bits & 255) * 4; at += 4; out[33] ^= 1
+def unpackRow(b, at):   # the check, as unpackRow and rowClouds in MapDraw.h -> the row as slabs made it, where it ends
+    begin = lambda at: at if at % 512 and at % 512 + b[at & -512] < 512 else -(-at // 512) * 512 + 1
+    at = begin(at); f = int.from_bytes(b[at:at + 3], 'little'); at += 3; v = 0; out = bytearray(136); sky = []
+    for i in range(22):
+        if f >> 23 - i & 1:
+            low, high = b[at] & 15, b[at] >> 4; at += 1; v = low * 0x11111111
+            if low > high: v = int.from_bytes(b[at:at + 4], 'little'); at += 4
+            elif low < high: v += sum((high - low) << 4 * j for j in range(8) if b[at] >> j // 2 + j % 2 * 4 & 1); at += 1
+        struct.pack_into('<I', out, i * 4, v)
+    if f & 2:
+        out[134:136] = b[at:at + 2]; more = int.from_bytes(b[at + 2:at + 5], 'little'); at += 5; v = bytes(2)
+        for i in range(22):
+            if (out[134] | out[135]) >> i // 3 & 1:
+                if more >> i & 1: v = b[at:at + 2]; at += 2
+                j = 88 + i // 3 * 6 + i % 3; out[j] = v[0]; out[j + 3] = v[1]
+    if f & 1:
+        at = begin(at) + 3 & ~3; bits, = struct.unpack_from('<I', b, at); end = at + (bits & 255) * 4; at += 4
         for i in range(12):
             c = bits >> 30 - 2 * i & 3; v = 0
             if c == 3: v, = struct.unpack_from('<H', b, at); at += 2; v = (v | v << 14) & 0x33333333; v = (v << 2) + (v & 0x11111111) + 0x11111111
             elif c: v, = struct.unpack_from('<I', b, at); at += 4
             e = [v >> 4 * j & 15 for j in range(8)]; sky += e[::2] + e[1::2]
         at = (at + 3) & ~3; assert at == end
-    return struct.pack('<34I', *out) + bytes(sky).ljust(96, b'\0'), at
+    return bytes(out) + bytes(sky).ljust(96, b'\0'), at
 def mapStrip(steps, rows):
     """A map picture on the card. steps: its slabs (`rows` rows each) for each step of its clouds, one without clouds. -> the packed rows, and for each slab and each step of it
-    a list of ListBytes: where the picture begins (4 bytes, filled in at the end) and where every 16th row lies from there on, all in words."""
+    a list of ListBytes: where the picture begins (4 bytes, filled in at the end) and where every 16th row lies from there on, all in bytes.
+    The first byte of each block says how many at its end are not used."""
     size = rows * RowBytes; out, lists = bytearray(), []; groups = -(-rows // Group); assert groups <= 62, 'a map with too many rows'
     def put(p, a, b):   # groups a to b of a slab -> where each lies
         at = []
         for y in range(a * Group, min(b * Group, rows)):
             for i, q in enumerate(packRow(bytes(p[y * RowBytes:(y + 1) * RowBytes]))):
-                if len(out) % 512 + len(q) > 512: out.extend(BlockOver); out.extend(bytes(-len(out) % 512))   # it does not fit into the block
-                if not i and not y % Group: at.append(len(out) // 4)
+                assert len(q) <= MaxPart, f'a row is longer than partComes waits for: {len(q)}'
+                gap = -len(out) % 4 if i else 0; used = len(out) % 512
+                if not used or used + gap + len(q) > 512:
+                    if used: out[len(out) & -512] = 512 - used; out.extend(bytes(512 - used))
+                    out.extend(bytes(4 if i else 1))
+                else: out.extend(bytes(gap))
+                if not i and not y % Group: at.append(len(out))
                 out.extend(q)
         for g, q in enumerate(at):   # the check, as the game reads it
-            q *= 4
             for y in range((a + g) * Group, min((a + g + 1) * Group, rows)):
                 got, q = unpackRow(out, q); assert got == p[y * RowBytes:(y + 1) * RowBytes], 'a row is not what it was'
         return at
     for s in range(len(steps[0]) // size):
-        P = [p[s * size:(s + 1) * size] for p in steps]; base = len(out) // 4; still = put(P[0], 0, groups)
+        P = [p[s * size:(s + 1) * size] for p in steps]; still = put(P[0], 0, groups)
         done = {P[0]: still}   # the overworld's clouds stand still for some steps
         for p in P:
-            if p not in done: base = len(out) // 4; done[p] = put(p, 0, groups)
+            if p not in done: done[p] = put(p, 0, groups)
             at = done[p]; base = at[0]
             lists.append(struct.pack(f'<I{groups}H', base, *(v - base for v in at)).ljust(ListBytes, b'\0'))
     return bytes(out), b''.join(lists)
@@ -265,14 +288,16 @@ def texts():   # loca.txt: (name or None, text)
 
 def runJob(f): return job(f)
 
-def rowclouds():   # tools/rowclouds.S, assembled. Linked for two places it has to be the same: then it runs anywhere
+def chipProgram(*source):   # a program for the chip that lies on the card. Linked for two places it has to be the same: then it runs anywhere
     gcc = sorted(glob.glob(os.path.expanduser('~/Library/Arduino15/packages/CHGame/tools/riscv-none-embed-gcc/*/bin/riscv-none-embed-gcc')))[-1]; out = []
     with tempfile.TemporaryDirectory() as d:
         for at in '0', '0x20004800':
-            subprocess.run([gcc, '-march=rv32imacxw', '-mabi=ilp32', '-nostdlib', '-Wl,--no-relax,-e0,-Ttext=' + at, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rowclouds.S'), '-o', d + '/a'], check=True)
+            subprocess.run([gcc, '-march=rv32imacxw', '-mabi=ilp32', '-Os', '-ffreestanding', '-nostdlib', '-Wl,--no-relax,-e0,-Ttext=' + at, *source, '-o', d + '/a'], check=True)
             subprocess.run([gcc[:-3] + 'objcopy', '-O', 'binary', '-j', '.text', d + '/a', d + '/a.bin'], check=True); out.append(open(d + '/a.bin', 'rb').read())
-    b = out[0]; assert b == out[1], 'rowclouds.S has to run anywhere'
-    assert len(b) <= 512, 'rowclouds.S has to fit into a block'; return b.ljust(512, b'\0')
+    b = out[0]; assert b == out[1], 'a program on the card has to run anywhere'
+    assert len(b) <= 512, 'a program on the card has to fit into a block'; return b
+def rowclouds(): return chipProgram(os.path.join(HERE, 'rowclouds.S')).ljust(512, b'\0')
+def rowunpack(): return chipProgram('-include', 'stdint.h', '-x', 'c++', os.path.join(GAME, 'RowUnpack.h'))
 
 def main(names):
     head = ['// Made by tools/dxcard.py. Do not edit. The places of everything in AWDATA.BIN on the SD card.', '#pragma once', '#include <stdint.h>']
@@ -336,7 +361,7 @@ def main(names):
     lists = bytearray()   # of all maps, then the overworld
     def place(picture, its):   # a packed picture goes on the card -> its first list, in windows of 128 bytes
         at = len(lists) // ListBytes; strip.extend(bytes(-len(strip) % 512))
-        for i in range(0, len(its), ListBytes): lists.extend((int.from_bytes(its[i:i + 4], 'little') + len(strip) // 4).to_bytes(4, 'little') + its[i + 4:i + ListBytes])
+        for i in range(0, len(its), ListBytes): lists.extend((int.from_bytes(its[i:i + 4], 'little') + len(strip)).to_bytes(4, 'little') + its[i + 4:i + ListBytes])
         strip.extend(picture); return at
     for f, (goal, line), copies, (picture, its) in zip(files, goals, drawn, packs):
         path = os.path.join(MAPS, f); w, h, tiles, blds, grid, *_ = copies[0]
@@ -506,6 +531,7 @@ def main(names):
     tables += bytes(len(tables) % 2)   # the struct ends on an even place
     const('TablesBlock', len(data) // 512); const('TablesSize', len(tables))
     data += tables.ljust(512, b'\0'); assert len(tables) <= 512
+    unpack = rowunpack(); const('RowProgramSize', len(unpack)); data += unpack.ljust(512, b'\0')   # in the block behind the tables
     const('pairColors', len(data)); data += b''.join(struct.pack('<16H', *s) for s in pairSets); data += bytes(-len(data) % 512)   # 96 bytes a pair: the map, the black screen, the battle
     const('Nets', len(data)); data += net.data(); assert len(data) < 1 << 22, 'the game reads the data part up to 4 MB'
     for name, n in netNumbers.items(): const(name, n)
@@ -525,7 +551,7 @@ def main(names):
     data[listed:listed + blocks * 4] = b''.join((base + v).to_bytes(4, 'little') for v in struct.unpack_from(f'<{blocks}I', small, len(small) - 4 - blocks * 4))
     strip[first * 512:] = small[:-4 - blocks * 4]
     const('PackFrom', len(data) // 512 + pieceBlocks + first)
-    for i in range(listStart, listStart + len(lists), ListBytes): data[i:i + 4] = (int.from_bytes(data[i:i + 4], 'little') + (len(data) // 512 + pieceBlocks) * 128).to_bytes(4, 'little')
+    for i in range(listStart, listStart + len(lists), ListBytes): data[i:i + 4] = (int.from_bytes(data[i:i + 4], 'little') + (len(data) // 512 + pieceBlocks) * 512).to_bytes(4, 'little')
     const('PieceBlock', len(data) // 512)
     const('StripBlock', len(data) // 512 + pieceBlocks)
     for a in recordAt:   # the places on the card, now that they are known

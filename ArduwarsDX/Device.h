@@ -53,7 +53,7 @@ struct AWCount { uint32_t reads, map, restored, spans, pieces, pixels; } count;
 // ---- The card ----
 
 constexpr uint8_t MaxSlots = 24, NoSlot = 255;
-constexpr uint16_t PoolSize = 4296;     // the map in play in front (at most 1206 bytes), then the cache. From the end on down the list of what the view shows (AWThing in MapDraw.h)
+constexpr uint16_t PoolSize = 4120;     // the map in play in front (at most 1206 bytes), then the cache. From the end on down the list of what the view shows (AWThing in MapDraw.h)
 alignas(4) AW_LAST uint8_t pool[PoolSize];
 uint16_t slotTag[MaxSlots], slotUsed[MaxSlots], slotClock;
 bool crowded;   // the start screen needs more windows than there is room for: a new one takes the place of the one used last, not of the one used the longest time ago (the next one needed)
