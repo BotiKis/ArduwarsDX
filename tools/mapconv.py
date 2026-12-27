@@ -78,6 +78,7 @@ TerrainTiles = 40   # tiles.tsx: terrain first, then the building pictures:
 SheetHQ2, SheetLab, SheetBridge = 5, 6, 7   # counted after the terrain (player 2's HQ stayed at 5 for the old maps)
 RoadEnds = range(460, 525)   # the road end tiles: a paved road tile worn away toward the dirt road it leads into (sources/dirt-roads/roadends.py)
 ExtraSlots = list(range(50, 54)) + list(range(59, 91)) + list(RoadEnds)   # decoration tiles (50-53), the river tiles (59-90) and the road ends as tile layer ids, terrain ids 40 and up inside the baker
+MapKinds = [0, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 3, 6, 4]   # the unit numbers of units.tsx, which stand in the map files and never change, as the game's kinds (Match.h)
 ExtraKinds = [1, 0, 0, 0] + [4] * 32 + [5] * len(RoadEnds)   # their terrain kinds: 50 two trees forest, 51 and 52 fields, 53 grass 2 plains, rivers and mouths shore, road ends road
 ExtraId = {s: TerrainTiles + i for i, s in enumerate(ExtraSlots)}
 RiverIds = range(ExtraId[59], ExtraId[90] + 1)   # glints on their water too
@@ -759,7 +760,7 @@ def startSetup(tmx, w, h, tiles, blds):
         kind = (int(obj.get('gid', 0)) - firstgid['units.tsx']) // 4
         c, r = int(float(obj.get('x')) // 24), int(float(obj.get('y')) // 24)
         owner = Owners.get(obj.get('type', obj.get('class', '')), 0)
-        if not owner or not 0 <= kind < 21: fail(f'unit {obj.get("id")} needs Class player1 or player2')
+        if not owner or not 0 <= kind < len(MapKinds): fail(f'unit {obj.get("id")} needs Class player1 or player2')
         if not (0 <= c < w and 0 <= r < h) or (c, r) in taken: fail(f'unit {obj.get("id")} stands off the map or on another unit')
         taken.add((c, r))
         fp, dp = (obj.find(f"./properties/property[@name='{n}']") for n in ('facing', 'day'))
@@ -776,7 +777,7 @@ def startSetup(tmx, w, h, tiles, blds):
         held = hold == 'true' or until > 0
         # AWUnit, 4 bytes, bit fields from the low bit: c 5, moved, fortified, seen | r 5, high, facing 2 | kind | health
         # (player 2's seen bit is free, a held unit has it set)
-        raw = bytes([c | held << 7, r | up << 5 | face << 6, kind, FullHealth])
+        raw = bytes([c | held << 7, r | up << 5 | face << 6, MapKinds[kind], FullHealth])
         if day: late.append(bytes([day, owner - 1]) + raw)
         elif obj.get('name') == 'ESCORT': units[owner - 1].insert(0, raw)   # the escorted unit is player 1's first (Turn.h)
         else: units[owner - 1].append(raw)

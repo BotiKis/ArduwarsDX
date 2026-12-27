@@ -1,7 +1,7 @@
 # Copies the game's color art into the Map Builder, through the card tool's own functions, so both show the same.
 # usage: python3 tools/builderart.py   (./run.sh mapbuilder, needs Pillow). Run it after the art changes.
 # Writes into MapBuilder/: tiles.png (as it is), custom/ (the maps' own pictures in color, by sprite name),
-# units.png and unitsEnemy.png (cells of 26x26: step 0 with the outline the game adds, a row per kind,
+# units.png and unitsEnemy.png (cells of 26x26: step 0 with the outline the game adds, a row per kind in the order of units.tsx (MapKinds),
 # columns front-right, back-right, front-left, back-left) and art.js (the colors, which custom pictures there are, and the ones every map offers).
 import base64, json, os, shutil
 from PIL import Image, ImageOps
@@ -20,7 +20,7 @@ def main():
         for kind in range(dxcard.Kinds):
             for i, step in enumerate((0, 8)):   # front-right, back-right: the left facings are their mirrors
                 im = Image.new('RGBA', (26, 26))
-                im.putdata([(0, 0, 0, 0) if v is None else color.RGB[v] + (255,) for r in dxcard.unitRows(side, kind, step) for v in r])
+                im.putdata([(0, 0, 0, 0) if v is None else color.RGB[v] + (255,) for r in dxcard.unitRows(side, dxcard.mapconv.MapKinds[kind], step) for v in r])
                 sheet.paste(im, (i * 26, kind * 26)); sheet.paste(ImageOps.mirror(im), (i * 26 + 52, kind * 26))
         sheet.save(os.path.join(OUT, name))
     names = sorted(f[:-4] for f in os.listdir(os.path.join(OUT, 'custom')))

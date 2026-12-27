@@ -40,7 +40,7 @@ static void battleRows(int y0, int y1, uint8_t halves) {
     if (clipY0 >= clipY1) break;
     if (!(halves & 4)) screenRows(BacksStrip + (f.back + h * 14) * 8, x0, 64);
     int first = 3 - figures(f.health), step = idle(h);
-    if (uint8_t(f.kind - 3) > 7 && f.kind != Airlift) step >>= 1;   // wheels and rotors step every 8 pictures, the rest every 16
+    if (uint8_t(f.kind - FirstVehicle) > FirstPlane - FirstVehicle ? f.kind != Airlift : f.kind == Ram) step >>= 1;   // wheels and rotors step every 8 pictures, the rest every 16
     int piece = FighterPieces + ((f.side * KindCount + f.kind) * 4 + (step & 3)) * FighterRoom;
     // Ship, battleship and lander: one large ship whose rear the screen's edge cuts off. Every third of its health lost is an explosion on it.
     // The figure lost last blows up in its place: it is the slot before the first figure left.

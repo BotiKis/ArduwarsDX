@@ -23,16 +23,16 @@ constexpr uint8_t StoryMission = 64;  // titleScreens: StoryMission + mission in
 
 enum class AWOwner : uint8_t { Neutral, Player1, Player2 };
 
-// Unit kinds, game order: 0-2 infantry, 3-9 vehicles, 10-13 planes, 14-17 ships, then the BULWARK, the RAM (a vehicle) and the MORTAR (a foot-unit with reach). AIRLIFT, LANDER, GUNBOAT
-// and BULWARK new in Arduwars FX. The BULWARK walks like infantry but is not one (moveClass, canBoard, the workshop's shop).
-constexpr uint8_t FirstPlane = 10, FirstShip = 14, KindCount = 21;
-constexpr uint8_t Assist = 4, Airlift = 13, Lander = 16, Bulwark = 18, Ram = 19, Mortar = 20;
+// Unit kinds in the shop's order (user, 2026-12-27): 0-4 foot-units (SOLDIER, MECH, SPECOPS, BULWARK, MORTAR), 5-12 vehicles (SCOUT, RAM, ASSIST, TANK, BIGTANK, ARTILLERY,
+// ROCKET, MISSILES), 13-16 planes (HELI, FIGHTER, BOMBER, AIRLIFT), 17-20 ships (CRUISER, BATTLESHIP, LANDER, GUNBOAT).
+// The map files keep their own numbers, a new unit at the end: MapKinds in tools/mapconv.py turns them into these.
+constexpr uint8_t FirstVehicle = 5, FirstPlane = 13, FirstShip = 17, KindCount = 21;
+constexpr uint8_t Bulwark = 3, Mortar = 4, Scout = 5, Ram = 6, Assist = 7, Airlift = 16, Lander = 19;
 static_assert(KindCount <= 24, "the draw list has 5 kind bits");
 
 // 8 bytes per unit, so that unit i is a shift away and every field a plain load. On the card and in the save they are the same.
-// Room for 24 kinds: a 20th and more go into unitMove, unitPrice, unitSight, unitStats and attackTable (Rules.h),
-// their name into LOCA_kinds, their pictures into tools/dxcard.py. A new kind goes last, so saves and maps keep their numbers: ask moveClass
-// (Rules.h) what it is, its number does not say it. The Map Builder and tools/mapconv.py know the kinds too.
+// Room for 24 kinds. A new one goes to its place in unitMove, unitPrice, unitSight, unitStats and attackTable (Rules.h), its name into LOCA_kinds, its pictures
+// into the unit sheets, all in the same order, and to the end of MapKinds (tools/mapconv.py) and of the Map Builder's UNITS. SaveVersion (Turn.h) goes up.
 struct AWUnit {
   uint8_t c, r;           // grid column and row
   uint8_t type;           // the unit kind

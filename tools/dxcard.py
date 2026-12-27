@@ -27,8 +27,7 @@ import story, songs, screens, boxfont, continentwater, menupics, charpics, promp
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
 GAME = os.path.join(ROOT, 'ArduwarsDX')
-Kinds = 21   # as KindCount (Match.h). The gray sheets of unitsheet.py stay at 19: they have no Ram and no Mortar
-SheetOrder = [0, 1, 2, 18, 20, 3, 19] + list(range(4, 18))   # the kind of each row of the color unit sheets: Soldier, Mech, Specops, Bulwark, Mortar, Scout, Ram, Assist, then as the kinds
+Kinds = 21   # as KindCount (Match.h): the rows of all color unit sheets, map and battle, have the game's order. The gray sheets of unitsheet.py stay at 19: they have no Ram and no Mortar
 MaxPiece, Left, Top = 224, 48, 24   # Left, Top: the map picture starts this far left of and above tile (0, 0)'s picture
 
 def indexes(im, s='Map'):   # rows of palette numbers in the colors of screen s (standin_colors.Sets), None where see-through
@@ -54,7 +53,7 @@ def pieces(rows, x0=0, y0=0):
     return [bytes(out)]
 
 def unitRows(side, kind, col):   # a unit picture with its white outline: rows of palette numbers from x -1, y -1 on
-    row = SheetOrder.index(kind)
+    row = kind
     name = ('unitsAldren', 'unitsEnemy')[side] + '_24x24.png'
     path = os.path.join(ROOT, 'Assets/GamespritesColor/map', name)
     if not os.path.exists(path):
@@ -62,14 +61,14 @@ def unitRows(side, kind, col):   # a unit picture with its white outline: rows o
         return [[None] * 26] + [[None] + r + [None] for r in indexes(color.paint(im, color.Army[side]))] + [[None] * 26]
     where = f'{name}, row {row + 1}, column {col + 1}'
     im = Image.open(path).convert('RGBA')
-    if im.size != (384, 24 * len(SheetOrder)): sys.exit(f'{name} is {im.size[0]}x{im.size[1]}, it must be 384x{24 * len(SheetOrder)}: a row per unit')
+    if im.size != (384, 24 * Kinds): sys.exit(f'{name} is {im.size[0]}x{im.size[1]}, it must be 384x{24 * Kinds}: a row per unit')
     im = im.crop((col * 24, row * 24, col * 24 + 24, row * 24 + 24))
     odd = {p[:3] for p in im.getdata() if p[3] >= 128} - set(color.Index['Map'])
     if odd: sys.exit(f'{where}: not colors of the map: ' + ', '.join('#%02X%02X%02X' % c for c in odd))
     rows = indexes(im)
     if not any(v is not None for r in rows for v in r): sys.exit(f'{where} is empty')
     if any(r[i:i + 4] == [13] * 4 for r in rows for i in range(21)): sys.exit(f'{where}: 4 pixels of water blue side by side would get sun glints')
-    return outline(rows, 10 <= kind < 14)
+    return outline(rows, 13 <= kind < 17)
 
 def outline(rows, plane=False):   # a plane has no room for it above its first row (the map under it, U, ends there)
     h, w = len(rows), len(rows[0])

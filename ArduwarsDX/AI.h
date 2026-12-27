@@ -420,7 +420,7 @@ static __attribute__((noinline)) int shopWorth(int k) {
   u.health = e.health = FullHealth;
   u.c = e.c = bldC;   // at the shop: the same cover for both
   u.r = e.r = bldR;
-  static const uint8_t usual[6] = { 0, 0, 3, 5, 7, 10 };   // Soldiers, Scout, Tank, Artillery, Heli
+  static const uint8_t usual[6] = { 0, 0, Scout, Assist + 1, FirstPlane - 3, FirstPlane };   // Soldiers, Scout, Tank, Artillery, Heli
   int v = 0;
   for (int i = -6; i < enemyCount(); i++) {
     if (i >= 0) {
@@ -540,7 +540,7 @@ static __attribute__((noinline)) void aiPlay() {
       if (!canPay(k) || (foot && cls)) continue;
       const bool grab = !rich && infantry < free * mind(DGrab) / 16;
       if (top == 2 && grab && k) continue;
-      if (!grab && mind(DFoot) && !cls && infantry >= max(4, units * mind(DFoot) / 16) && canPay(4)) continue;   // enough of them
+      if (!grab && mind(DFoot) && !cls && infantry >= max(4, units * mind(DFoot) / 16) && canPay(Assist)) continue;   // enough of them
       if (top < 4 && (cls || infantry >= 3) && hq < buildingCount && !routeAt(bldC, bldR, k, hq)) continue;   // no enemy HQ: any. Ships have no route to a land HQ
       mapPicture();
       int v = mind(DOn) ? shopWorth(k) * (256 - (nextRandom() >> 2)) / 256 : shopValue(k) >> (nextRandom() >> 6);

@@ -141,7 +141,7 @@ LOCA_groupShips  = string 'Ships'
 
 // Arduwars DX: {name} is an icon, one of Icons in tools/boxfont.py.
 // The title of the orders box: the units by their number (Rules.h), 12 bytes each.
-LOCA_kinds       = string 'Soldier|Mech|Specops|Scout|Assist|Tank|Bigtank|Artillery|Rocket|Missiles|Heli|Fighter|Bomber|Airlift|Cruiser|Battleship|Lander|Gunboat|Bulwark|Ram|Mortar'
+LOCA_kinds       = string 'Soldier|Mech|Specops|Bulwark|Mortar|Scout|Ram|Assist|Tank|Bigtank|Artillery|Rocket|Missiles|Heli|Fighter|Bomber|Airlift|Cruiser|Battleship|Lander|Gunboat'
 
 // The results' table (Arduwars DX)
 LOCA_units       = string 'Units'
