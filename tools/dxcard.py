@@ -8,7 +8,7 @@
 # - pieces (block PieceBlock on): every sprite, 2 pieces of up to 224 bytes in a block, so one read brings a whole unit
 #   picture. A piece: cells of 8 pixels per row, rows, x, y (int8), its 7 colors out of the 16 (4 bits each, the first
 #   nibble unused), then 3 bits a pixel (0 see-through), 3 bytes a cell. A bigger picture is cut into pieces.
-#   Units first, 2 places each (one block): picture = ((side * 20 + kind) * 2 + back) * 8 + step. The left facings are mirrored by the game.
+#   Units first, 2 places each (one block): picture = ((side * 21 + kind) * 2 + back) * 8 + step. The left facings are mirrored by the game.
 #   Color sheets: Assets/GamespritesColor/map/unitsAldren_24x24.png and unitsEnemy_24x24.png, drawn without an outline: it is added here, white,
 #   1 pixel outside. A side without a color sheet gets the gray one of Gamesprites/units, painted, with the outline it has.
 # - the map picture, 4 bits a pixel, five times, so whatever is needed again takes few reads:
@@ -27,8 +27,8 @@ import story, songs, screens, boxfont, continentwater, menupics, charpics, promp
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
 GAME = os.path.join(ROOT, 'ArduwarsDX')
-Kinds = 20   # rows of a color unit sheet, as KindCount (Match.h). The gray sheets of unitsheet.py stay at 19: they have no Ram
-SheetOrder = [0, 1, 2, 18, 3, 19] + list(range(4, 18))   # the kind of each row of the color unit sheets: Soldier, Mech, Specops, Bulwark, Scout, Ram, Assist, then as the kinds
+Kinds = 21   # as KindCount (Match.h). The gray sheets of unitsheet.py stay at 19: they have no Ram and no Mortar
+SheetOrder = [0, 1, 2, 18, 20, 3, 19] + list(range(4, 18))   # the kind of each row of the color unit sheets: Soldier, Mech, Specops, Bulwark, Mortar, Scout, Ram, Assist, then as the kinds
 MaxPiece, Left, Top = 224, 48, 24   # Left, Top: the map picture starts this far left of and above tile (0, 0)'s picture
 
 def indexes(im, s='Map'):   # rows of palette numbers in the colors of screen s (standin_colors.Sets), None where see-through
@@ -62,7 +62,7 @@ def unitRows(side, kind, col):   # a unit picture with its white outline: rows o
         return [[None] * 26] + [[None] + r + [None] for r in indexes(color.paint(im, color.Army[side]))] + [[None] * 26]
     where = f'{name}, row {row + 1}, column {col + 1}'
     im = Image.open(path).convert('RGBA')
-    if im.size != (384, 24 * Kinds): sys.exit(f'{name} is {im.size[0]}x{im.size[1]}, it must be 384x{24 * Kinds}: a row per unit')
+    if im.size != (384, 24 * len(SheetOrder)): sys.exit(f'{name} is {im.size[0]}x{im.size[1]}, it must be 384x{24 * len(SheetOrder)}: a row per unit')
     im = im.crop((col * 24, row * 24, col * 24 + 24, row * 24 + 24))
     odd = {p[:3] for p in im.getdata() if p[3] >= 128} - set(color.Index['Map'])
     if odd: sys.exit(f'{where}: not colors of the map: ' + ', '.join('#%02X%02X%02X' % c for c in odd))

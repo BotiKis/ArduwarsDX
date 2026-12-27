@@ -23,10 +23,10 @@ constexpr uint8_t StoryMission = 64;  // titleScreens: StoryMission + mission in
 
 enum class AWOwner : uint8_t { Neutral, Player1, Player2 };
 
-// Unit kinds, game order: 0-2 infantry, 3-9 vehicles, 10-13 planes, 14-17 ships, then the BULWARK and the RAM (a vehicle). AIRLIFT, LANDER, GUNBOAT
+// Unit kinds, game order: 0-2 infantry, 3-9 vehicles, 10-13 planes, 14-17 ships, then the BULWARK, the RAM (a vehicle) and the MORTAR (a foot-unit with reach). AIRLIFT, LANDER, GUNBOAT
 // and BULWARK new in Arduwars FX. The BULWARK walks like infantry but is not one (moveClass, canBoard, the workshop's shop).
-constexpr uint8_t FirstPlane = 10, FirstShip = 14, KindCount = 20;
-constexpr uint8_t Assist = 4, Airlift = 13, Lander = 16, Bulwark = 18, Ram = 19;
+constexpr uint8_t FirstPlane = 10, FirstShip = 14, KindCount = 21;
+constexpr uint8_t Assist = 4, Airlift = 13, Lander = 16, Bulwark = 18, Ram = 19, Mortar = 20;
 static_assert(KindCount <= 24, "the draw list has 5 kind bits");
 
 // 8 bytes per unit, so that unit i is a shift away and every field a plain load. On the card and in the save they are the same.

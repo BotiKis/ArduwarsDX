@@ -889,8 +889,8 @@ static __attribute__((noinline)) void unitMenu(bool ambushed) {
 // The shop of an own workshop, airport or shipyard with nobody on it: a dial with the units it sells on the left, as in the map picker, the chosen
 // one in the middle with its price and specs on a card. B asks BUY? on the same card and buys (the unit waits until the next turn), A closes.
 // Per shop (workshop, airport, shipyard): where its list starts in shopOrder (and the end). shopOrder: the unit kinds in the order the shops list them.
-const uint8_t shopFirstOf[4] = { 0, 12, 16, 20 };
-const uint8_t shopOrder[KindCount] = { 0, 1, 2, Bulwark, 3, Ram, 4, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
+const uint8_t shopFirstOf[4] = { 0, 13, 17, 21 };
+const uint8_t shopOrder[KindCount] = { 0, 1, 2, Bulwark, Mortar, 3, Ram, 4, 5, 6, 7, 8, 9,  Airlift, 10, 11, 12,  17, Lander, 14, 15 };
 #define shopOrder tables.shopOrder
 static uint8_t shopFirst(int kind) { return shopFirstOf[kind - 2]; }
 static __attribute__((noinline)) int shopCount(int kind) { return shopFirstOf[kind - 1] - shopFirst(kind); }
@@ -1003,7 +1003,7 @@ static void shop(uint8_t kind) {
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
 // AWSAVE.BIN has two blocks, written in turn: when the power goes in the middle of a save, the one before is still there.
 // A block: the sum of what follows (4 bytes), which save it is (1 byte, counts up), the match.
-constexpr uint8_t SaveVersion = 6;   // another one after every change of what is in it: older saves then do not count
+constexpr uint8_t SaveVersion = 7;   // another one after every change of what is in it: older saves then do not count
 static_assert(sizeof kept <= 504, "the save must fit a block");
 static uint8_t saveCount;   // the last save's number
 static __attribute__((noinline)) uint32_t saveSum(const uint8_t *b) {
