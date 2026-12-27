@@ -113,8 +113,8 @@ def slabs(pic, depth, w, h, s='Map', clouds=()):
     88 bytes of colors, 2 pixels each, then for each column 2 x 3 bytes, bit 0 and bit 1 of a number for each pixel: how many diagonals in front of the
     tile whose ground is there the tile stands that the thing on the pixel belongs to (0: the ground, 3: 3 and more). Of the last column only the first
     8 pixels count: its other 2 bytes at the end are a byte that says which columns have such things and one for those a unit shows through.
-    clouds: what mapfog.load gives. Behind each row then lie, for packRow, 88 bytes that say which of its pixels clouds always
-    cover, and the two layers of clouds (mapfog.layers), a byte for every second pixel, 96 each, from 16 pixels left of the slab on. -> the slabs one behind the other, the rows of one."""
+    clouds: what mapfog.load gives. Behind each row then lie, for packRow, its clouds (mapfog.layers), a byte for every second pixel, 96 from 16 pixels left of the slab on.
+    -> the slabs one behind the other, the rows of one."""
     wide, rows = (w + h) * 24, (SlabTop + (w + h) * 12 + 63 + 3) // 4 * 4
     count = (wide + 16) // 48
     W = count * 48 + 144
@@ -150,64 +150,53 @@ def slabs(pic, depth, w, h, s='Map', clouds=()):
         return out
     has, glass = flags(bytes(bits)), flags(seen)
     if clouds:
-        under, top, always = mapfog.layers(clouds, W, rows, SlabLeft, SlabTop); n2 = W // 2; edge8 = bytes(8)
-        free = b''.join(always[y * n2:(y + 1) * n2].translate(bytes((0, 0xF0 if y & 1 else 15)) + bytes(254)) for y in range(rows))   # as the colors: 15 for a pixel that is always under clouds
+        sky = mapfog.layers(clouds, W, rows, SlabLeft, SlabTop)
     W2 = W // 2
     def row(k, y):
         a, b = y * W2 + k * 24, y * cols + k * 2; c = b * 6
         out = colors[a:a + 88] + bits[c:c + 43] + bytes(2) + bits[c + 45:c + 46] + has[b:b + 1] + glass[b:b + 1]
         if not clouds: return out + bytes(RowBytes - 136)
-        part = lambda q: (edge8 + q[a:a + 88] if not k else q[a - 8:a + 88])   # from 16 pixels left of the slab on
-        return out + free[a:a + 88] + part(under) + part(top)
+        return out + (sky[a - 8:a + 88] if k else bytes(8) + sky[a:a + 88])   # from 16 pixels left of the slab on
     return b''.join(row(k, y) for k in range(count) for y in range(rows)), rows
 
-RowBytes, Group, ListBytes = 136 + 88 + 2 * 96, 16, 128
+RowBytes, Group, ListBytes = 136 + 96, 16, 128
 BlockOver = b'\xFE\xFF\xFF\xFF'   # for the bits of a row: it lies in the next block. No row has these
 def packRow(row, known={}):
-    """A row as the card has it (unpackRow in MapDraw.h), up to 3 parts, no part goes on in the next block: the map, then the lower and the upper clouds where there are any.
-    The map: a word of bits, the first word's highest: 1 it follows, 0 it is the same as the one left of it. The last 2 always follow, bit 0 and 1 of the last one: a part with clouds comes.
+    """A row as the card has it (unpackRow in MapDraw.h), up to 2 parts, no part goes on in the next block: the map, then its clouds where there are any.
+    The map: a word of bits, the first word's highest: 1 it follows, 0 it is the same as the one left of it. The last 2 always follow, bit 0 of the last one: clouds come.
     All bits set: the row as it is, for few words less it is not worth the work.
     Clouds: a word with 2 bits for each 8 numbers, the first ones highest: 0 none there, 3 half a word, all 8 are there with 2 bits each, 2 a word with 4 bits each, a half may be left over. In its low 8 bits the words of the part."""
     if (out := known.get(row)) is None:
         w = list(struct.unpack('<34I', row[:136])); assert not w[33] & 255; parts = []
-        for k in 0, 1:
-            q = row[224 + k * 96:][:96]
-            if not any(0 < v < 16 for v in q): continue
+        if any(row[136:]):
             head = 0; b = b''
-            for i in range(0, 96, 8):
-                e = q[i:i + 8]; head <<= 2; e = [e[j >> 1 | (j & 1) << 2] for j in range(8)]   # in the order of the word: the first 4 in the even places
-                if not any(0 < v < 16 for v in e): continue
-                if all(e): head |= 3; b += struct.pack('<H', sum(((v & 15) >> 2) << (j // 2 * 8 % 16 + j // 4 * 2 + j % 2 * 4) for j, v in enumerate(e)))   # 1, 6, 9, 14: 0 to 3
-                else: head |= 2; b += struct.pack('<I', sum((v & 15) << 4 * j for j, v in enumerate(e)))
-            b += bytes(-len(b) % 4); w[33] |= 1 << k; parts.append(struct.pack('<I', head << 8 | 1 + len(b) // 4) + b)
-        free = struct.unpack('<22I', row[136:224]) + (0,) * 10; bits = 0; keep = [0]; fixed = 0xFFFFFFFF
-        for v, f in zip(w[:32], free):   # what clouds always cover may have any color
-            bits <<= 1; f ^= 0xFFFFFFFF
-            if (v ^ keep[-1]) & f & fixed: bits |= 1; keep.append(v); fixed = f
-            else: keep[-1] = keep[-1] & fixed | v & f & ~fixed; fixed |= f
+            for i in range(136, RowBytes, 8):
+                e = row[i:i + 8]; head <<= 2; e = [e[j >> 1 | (j & 1) << 2] for j in range(8)]   # in the order of the word: the first 4 in the even places
+                if not any(e): continue
+                if all(e): head |= 3; b += struct.pack('<H', sum((v >> 2) << (j // 2 * 8 % 16 + j // 4 * 2 + j % 2 * 4) for j, v in enumerate(e)))   # 1, 6, 9, 14: 0 to 3
+                else: head |= 2; b += struct.pack('<I', sum(v << 4 * j for j, v in enumerate(e)))
+            b += bytes(-len(b) % 4); w[33] |= 1; parts.append(struct.pack('<I', head << 8 | 1 + len(b) // 4) + b)
+        bits = 0; keep = [0]
+        for v in w[:32]:
+            bits = bits << 1 | (v != keep[-1])
+            if bits & 1: keep.append(v)
         out = known[row] = [struct.pack('<I34I', 0xFFFFFFFF, *w) if len(keep) > 28 else struct.pack(f'<{len(keep) + 2}I', bits, *keep[1:], *w[32:])] + parts
     return out
-def unpackRow(b, at):   # the check, as unpackRow in MapDraw.h -> the map's 34 words, the two layers as 96 numbers, where the next row begins
+def unpackRow(b, at):   # the check, as unpackRow and rowClouds in MapDraw.h -> the row as slabs made it, where the next one begins
     def begin(at): return -(-at // 512) * 512 if not at % 512 or b[at:at + 4] == BlockOver else at
     at = begin(at); bits, = struct.unpack_from('<I', b, at); at += 4; v = 0; out = []; sky = []
     for i in range(34):
         if i > 31 or bits >> (31 - i) & 1: v, = struct.unpack_from('<I', b, at); at += 4
         out.append(v)
-    for k in 0, 1:
-        q = []; sky.append(q)
-        if not out[33] >> k & 1: q += [0] * 96; continue
-        at = begin(at); bits, = struct.unpack_from('<I', b, at); end = at + (bits & 255) * 4; at += 4
+    if out[33] & 1:
+        at = begin(at); bits, = struct.unpack_from('<I', b, at); end = at + (bits & 255) * 4; at += 4; out[33] ^= 1
         for i in range(12):
             c = bits >> 30 - 2 * i & 3; v = 0
             if c == 3: v, = struct.unpack_from('<H', b, at); at += 2; v = (v | v << 14) & 0x33333333; v = (v << 2) + (v & 0x11111111) + 0x11111111
             elif c: v, = struct.unpack_from('<I', b, at); at += 4
-            e = [v >> 4 * j & 15 for j in range(8)]; q += e[::2] + e[1::2]
+            e = [v >> 4 * j & 15 for j in range(8)]; sky += e[::2] + e[1::2]
         at = (at + 3) & ~3; assert at == end
-    out[33] &= ~3
-    return out, sky, at
-def isRow(row, out, sky):   # what is seen of it is right
-    q = row[224:]
-    return all(not (a ^ b) & ~f for a, b, f in zip(struct.unpack('<34I', row[:136]), out, struct.unpack('<22I', row[136:224]) + (0,) * 12)) and all(a == b or a > 15 for a, b in zip(q, sky[0] + sky[1]))
+    return struct.pack('<34I', *out) + bytes(sky).ljust(96, b'\0'), at
 def mapStrip(steps, rows):
     """A map picture on the card. steps: its slabs (`rows` rows each) for each step of its clouds, one without clouds. -> the packed rows, and for each slab and each step of it
     a list of ListBytes: where the picture begins (4 bytes, filled in at the end) and where every 16th row lies from there on, all in words."""
@@ -222,7 +211,7 @@ def mapStrip(steps, rows):
         for g, q in enumerate(at):   # the check, as the game reads it
             q *= 4
             for y in range((a + g) * Group, min((a + g + 1) * Group, rows)):
-                got, sky, q = unpackRow(out, q); assert isRow(p[y * RowBytes:(y + 1) * RowBytes], got, sky), 'a row is not what it was'
+                got, q = unpackRow(out, q); assert got == p[y * RowBytes:(y + 1) * RowBytes], 'a row is not what it was'
         return at
     for s in range(len(steps[0]) // size):
         P = [p[s * size:(s + 1) * size] for p in steps]; base = len(out) // 4; still = put(P[0], 0, groups)

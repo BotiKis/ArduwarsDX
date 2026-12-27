@@ -49,7 +49,7 @@ static void nextPicture() {
   barIn(true);
 #endif
   sendPicture();
-  if (!++pictureCount) cloudsBack = !cloudsBack;
+  if (!++pictureCount) cloudsBack ^= 14;
   if (!hurry()) held = 0;
   else if (held < SkipTime) held++;
   else if (justPressed(B_BUTTON)) skipping = true;
