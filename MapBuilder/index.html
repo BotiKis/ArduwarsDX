@@ -1137,7 +1137,7 @@ function clearGround(c, r, cats) {
 }
 function eraseSel() {   // removes the selection: the selected objects (Lasso, Move), or everything on top of the ground of the selected tiles. True when something went
   const it = selItems(), any = it.b.length + it.u.length + it.s.length > 0;
-  const cells = !osel.size && sel ? cellsOf(sel).filter(([c, r]) => CLEARABLE.includes(at(rows(cur), c, r))) : [];
+  const cells = !osel.size && sel ? cellsOf(sel).filter(([c, r]) => CLEARABLE.includes(at(rows(cur), c, r))) : it.l;
   if (!any && !cells.length) return false;
   snapshot();
   cur.units = cur.units.filter(u => !it.u.includes(u)); cur.buildings = cur.buildings.filter(b => !it.b.includes(b)); cur.scenery = cur.scenery.filter((_, i) => !it.s.includes(i));
@@ -1535,7 +1535,7 @@ function drawAnts() {
     x.lineWidth = 1.5; x.setLineDash([3, 3]);
     for (const [col, off] of [['#000', 0], ['#fff', 3]]) {
       x.strokeStyle = col; x.lineDashOffset = -antStep - off;
-      for (const [list, rx] of [[it.b, 22], [it.u, 14]]) for (const o of list) { const [cx, cy] = tileMid(o[2], o[3]); x.beginPath(); x.ellipse(cx, cy, rx, rx / 2, 0, 0, 7); x.stroke(); }
+      for (const [list, rx] of [[it.b, 22], [it.u, 14], [it.l.map(q => [0, 0, ...q]), 22]]) for (const o of list) { const [cx, cy] = tileMid(o[2], o[3]); x.beginPath(); x.ellipse(cx, cy, rx, rx / 2, 0, 0, 7); x.stroke(); }
       for (const i of it.s) { const [ax, ay] = anchorOf(cur, cur.scenery[i]); x.beginPath(); x.ellipse(ax, ay, 14, 7, 0, 0, 7); x.stroke(); }
     }
     x.setLineDash([]);
@@ -1603,7 +1603,8 @@ function boxSet(c0, r0, c1, r1) {
 function selectDown(c, r, mode, [gc, gr]) {   // c, r: the picked tile (pickAt), gc, gr: the ground under the pointer, a drag counts from there
   const inside = sel && sel.has(key(c, r));
   if (mode === 'move') {
-    if (!inside) { say(sel ? 'Drag inside the selection to move it.' : 'Select tiles first, with the Select tool.'); return; }
+    if (!inside && landAt(gc, gr)) { osel = new Set(); selPiece = null; sel = new Set([key(gc, gr)]); antsOn(); }   // a hill, road, mountain, forest or bridge: its tile, with all that is on it
+    else if (!inside) { say(sel ? 'Drag inside the selection to move it.' : 'Nothing to move here. Select tiles first, with Tile select.'); return; }
     selDrag = { move: true, tiles: true, sc: gc, sr: gr, base: JSON.stringify(cur), s0: new Set(sel), dc: 0, dr: 0 }; snapshot(); return;
   }
   if (mode === 'new' && inside) { selDrag = { move: true, tiles: false, sc: gc, sr: gr, s0: new Set(sel), dc: 0, dr: 0 }; return; }
@@ -1643,21 +1644,23 @@ let insPool = null, insDomSig = '';   // {sel, osel} of the selection before the
 function selEntries(a) {
   const side = o => `${SIDE[o[1]][0].toUpperCase() + SIDE[o[1]].slice(1)} · column ${o[2]}, row ${o[3]}`;
   const row = i => ['s:' + i, pieceName(cur.scenery[i][0]), CLOUD(cur.scenery[i][0]) ? 'Fog above everything' : 'Scenery piece', 0, 's'], cloud = i => CLOUD(cur.scenery[i][0]);   // clouds first
-  return [...a.s.filter(cloud).map(row), ...a.b.map(o => [objKey('b', o[2], o[3]), nice(o[0]), side(o), o[1], 'b']), ...a.u.map(o => [objKey('u', o[2], o[3]), nice(o[0]), side(o), o[1], 'u']), ...a.s.filter(i => !cloud(i)).map(row)];
+  return [...a.s.filter(cloud).map(row), ...a.b.map(o => [objKey('b', o[2], o[3]), nice(o[0]), side(o), o[1], 'b']), ...a.u.map(o => [objKey('u', o[2], o[3]), nice(o[0]), side(o), o[1], 'u']), ...a.l.map(([c, r]) => [objKey('l', c, r), NAMES[at(rows(cur), c, r)], `Landscape · column ${c}, row ${r}`, 0, 'l']), ...a.s.filter(i => !cloud(i)).map(row)];
 }
-function selItems(s = sel, o = osel) {
-  const out = { b: [], u: [], s: [] };
+const landAt = (c, r) => { const ch = at(rows(cur), c, r); return !!ch && 'tTf^M=b'.includes(ch); };   // is there a road, bridge, forest, hill or mountain
+function selItems(s = sel, o = osel) {   // l: the landscape of the selected tiles, [column, row]
+  const out = { b: [], u: [], s: [], l: [] };
   if (!cur) return out;
   if (o.size) {
     for (const k of o) {
       const [t, a] = k.split(':');
       if (t === 's') { if (cur.scenery[+a]) out.s.push(+a); continue; }
-      const [c, r] = a.split(',').map(Number), o = (t === 'b' ? cur.buildings : cur.units).find(o => o[2] === c && o[3] === r);
+      const [c, r] = a.split(',').map(Number); if (t === 'l') { if (landAt(c, r)) out.l.push([c, r]); continue; }
+      const o = (t === 'b' ? cur.buildings : cur.units).find(o => o[2] === c && o[3] === r);
       if (o) out[t].push(o);
     }
   } else if (s) {
     out.b = cur.buildings.filter(o => s.has(key(o[2], o[3]))); out.u = cur.units.filter(o => s.has(key(o[2], o[3])));
-    const tiles = cellsOf(s); cur.scenery.forEach((p, i) => { const [c, r] = pieceCell(p); if (CLOUD(p[0]) ? selClouds && cloudOver(p, tiles) : s.has(key(c, r))) out.s.push(i); });
+    const tiles = cellsOf(s); out.l = tiles.filter(([c, r]) => landAt(c, r)); cur.scenery.forEach((p, i) => { const [c, r] = pieceCell(p); if (CLOUD(p[0]) ? selClouds && cloudOver(p, tiles) : s.has(key(c, r))) out.s.push(i); });
   }
   return out;
 }
@@ -1896,7 +1899,7 @@ const UNIT_ORDER = [0, 1, 2, 18, 3, 19];   // these buttons come first, as in th
 [...UNIT_ORDER, ...UNITS.keys()].filter((k, i, all) => all.indexOf(k) === i).map(k => [UNITS[k], k]).forEach(([name, k]) => toolButton($('unitTools'), nice(name), (PRICE[k] * 100).toLocaleString('en'), `${nice(name)}, costs ${(PRICE[k] * 100).toLocaleString('en')}. ${SHIP.has(k) ? 'Starts on water.' : 'Starts on land.'}`, x => drawUnit(x, k, false, 1, 1, 46), () => tool = { kind: 'unit', v: name }, 'unit' + name));
 toolButton($('markTools'), 'Tile select', '', 'Drag to select. Shift adds, Option (Alt) removes. Pick from the list to move or delete one thing.', x => { x.strokeStyle = css('--fg'); x.lineWidth = 2; x.setLineDash([4, 3]); x.strokeRect(9, 9, 30, 30); }, () => tool = { kind: 'select', v: '' }, 'select');
 toolButton($('markTools'), 'Lasso', '', 'Draw around things to select them. Shift adds, Option (Alt) removes.', x => { x.strokeStyle = css('--fg'); x.lineWidth = 2; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(10, 28); x.bezierCurveTo(6, 12, 30, 6, 38, 16); x.bezierCurveTo(44, 26, 24, 40, 14, 34); x.stroke(); }, () => tool = { kind: 'lasso', v: '' }, 'lasso');
-toolButton($('markTools'), 'Move', '', 'Drag a thing or a selection.', x => { x.strokeStyle = css('--fg'); x.fillStyle = css('--fg'); x.lineWidth = 2.5; x.beginPath(); x.moveTo(24, 8); x.lineTo(24, 40); x.moveTo(8, 24); x.lineTo(40, 24); x.stroke(); for (const [a, b, c, d, e, f] of [[24, 5, 19, 11, 29, 11], [24, 43, 19, 37, 29, 37], [5, 24, 11, 19, 11, 29], [43, 24, 37, 19, 37, 29]]) { x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.lineTo(e, f); x.fill(); } }, () => tool = { kind: 'move', v: '' }, 'move');
+toolButton($('markTools'), 'Move', '', 'Drag a thing, a landscape tile or a selection.', x => { x.strokeStyle = css('--fg'); x.fillStyle = css('--fg'); x.lineWidth = 2.5; x.beginPath(); x.moveTo(24, 8); x.lineTo(24, 40); x.moveTo(8, 24); x.lineTo(40, 24); x.stroke(); for (const [a, b, c, d, e, f] of [[24, 5, 19, 11, 29, 11], [24, 43, 19, 37, 29, 37], [5, 24, 11, 19, 11, 29], [43, 24, 37, 19, 37, 29]]) { x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.lineTo(e, f); x.fill(); } }, () => tool = { kind: 'move', v: '' }, 'move');
 toolButton($('markTools'), 'Eraser', '', 'Drag to erase what is ticked. Right-click erases with any tool.', x => { x.save(); x.translate(24, 25); x.rotate(-Math.PI / 4); x.lineWidth = 2.5; x.strokeStyle = css('--fg'); x.fillStyle = css('--fg'); x.fillRect(-17, -9, 12, 18); x.strokeRect(-17, -9, 34, 18); x.beginPath(); x.moveTo(-5, -9); x.lineTo(-5, 9); x.stroke(); x.restore(); x.fillStyle = css('--muted'); x.fillRect(8, 38, 24, 2); }, () => tool = { kind: 'mark', v: 'erase' }, 'markerase');
 markTool();
 
@@ -2040,7 +2043,7 @@ function inspect() {
   if (!tp && n === 1 && tilesN <= 1) { const o = it.b[0] || it.u[0]; head = o ? `${nice(o[0])}, ${SIDE[o[1]]}, column ${o[2]}, row ${o[3]}` : pieceName(cur.scenery[it.s[0]][0]) + ', scenery piece'; }
   else if (tilesN || n > 1) head = [tilesN && `${tilesN} tile${tilesN > 1 ? 's' : ''}`, nb && `${nb} building${nb > 1 ? 's' : ''}`, nu && `${nu} unit${nu > 1 ? 's' : ''}`, ns && `${ns} scenery piece${ns > 1 ? 's' : ''}`].filter(Boolean).join(', ') + ' selected';
   const many = (ent.length > 1 || ent.length === 1 && !po.size && ps) && !tp;   // a selected tile always lists what is on it, also one unit alone, so the list can pick it
-  const allText = [!po.size && ps && `${ps.size} tile${ps.size > 1 ? 's' : ''}`, all.b.length && `${all.b.length} building${all.b.length > 1 ? 's' : ''}`, all.u.length && `${all.u.length} unit${all.u.length > 1 ? 's' : ''}`, all.s.length && `${all.s.length} scenery piece${all.s.length > 1 ? 's' : ''}`].filter(Boolean).join(', ');
+  const allText = [!po.size && ps && `${ps.size} tile${ps.size > 1 ? 's' : ''}`, all.b.length && `${all.b.length} building${all.b.length > 1 ? 's' : ''}`, all.u.length && `${all.u.length} unit${all.u.length > 1 ? 's' : ''}`, all.s.length && `${all.s.length} scenery piece${all.s.length > 1 ? 's' : ''}`, all.l.length && `${all.l.length} landscape tile${all.l.length > 1 ? 's' : ''}`].filter(Boolean).join(', ');
   insSections(ent, allText, many, open);
   if (many) head = '';   // the list says it
   show('insHead', !!head || !!tp); $('insLabel').textContent = tp ? 'Tool options' : 'Selection'; $('insName').textContent = tp ? 'Kept for the next ones you place.' : head;
@@ -2123,7 +2126,7 @@ function inspect() {
   const ctl = $('insCtl'); ctl.hidden = [...ctl.children].every(c => c.hidden);
 }
 // several objects selected: a titled list, a row each, the options sit inside the open row. Rebuilt only when it changes (moving the options drops the focus)
-const ICONS = { all: '<rect x="2" y="5" width="9" height="9" rx="1.5"/><path d="M5 2h9v9"/>', u: '<circle cx="8" cy="5" r="3"/><path d="M2.5 14c0-3 2.5-4.5 5.5-4.5s5.5 1.5 5.5 4.5z"/>', b: '<path d="M2 14V7l6-4.5L14 7v7zM6.5 14v-4h3v4"/>', s: '<path d="M8 1.5l5 8.5H3zM8 10v4.5"/>', trash: '<path d="M2.5 4h11M6 4V2h4v2M4 4l.8 10h6.4L12 4M6.5 7v4M9.5 7v4"/>' };
+const ICONS = { all: '<rect x="2" y="5" width="9" height="9" rx="1.5"/><path d="M5 2h9v9"/>', u: '<circle cx="8" cy="5" r="3"/><path d="M2.5 14c0-3 2.5-4.5 5.5-4.5s5.5 1.5 5.5 4.5z"/>', b: '<path d="M2 14V7l6-4.5L14 7v7zM6.5 14v-4h3v4"/>', s: '<path d="M8 1.5l5 8.5H3zM8 10v4.5"/>', l: '<path d="M1.5 13l5-8 3 5 1.5-2 3.5 5z"/>', trash: '<path d="M2.5 4h11M6 4V2h4v2M4 4l.8 10h6.4L12 4M6.5 7v4M9.5 7v4"/>' };
 const svg = k => `<svg viewBox="0 0 16 16" aria-hidden="true">${ICONS[k]}</svg>`;
 function insSections(ent, allText, many, open) {
   const list = $('insList'), ctl = $('insCtl'), sig = many ? [open, allText, ...ent.map(e => e.join('~'))].join('|') : '';
