@@ -487,12 +487,12 @@ const BUILDINGS = [ // name, tile in buildings.png, hint
   ['HQ', 0, 'One per side. Take it to win'], ['CITY', 1, 'Pays money every day'], ['WORKSHOP', 2, 'Builds land units'], ['AIRPORT', 3, 'Builds aircraft'],
   ['SHIPYARD', 4, 'Builds ships. Goes on a coast'], ['LAB', 6, 'Lifts the fog when held'],
 ];
-const UNITS = 'SOLDIER MECH SPECOPS SCOUT ASSIST TANK BIGTANK ARTILLERY ROCKET MISSILES HELI FIGHTER BOMBER AIRLIFT CRUISER BATTLESHIP LANDER GUNBOAT BULWARK RAM'.split(' ');   // the game's order (Match.h): 13 is the AIRLIFT, 14 to 17 are the ships, 18 the BULWARK, 19 the RAM
+const UNITS = 'SOLDIER MECH SPECOPS SCOUT ASSIST TANK BIGTANK ARTILLERY ROCKET MISSILES HELI FIGHTER BOMBER AIRLIFT CRUISER BATTLESHIP LANDER GUNBOAT BULWARK RAM MORTAR'.split(' ');   // the game's order (Match.h): 13 is the AIRLIFT, 14 to 17 are the ships, 18 the BULWARK, 19 the RAM, 20 the MORTAR. The numbers stand in the map files, so a new unit goes to the end; UNIT_ORDER is the order on the screen
 const FACE_COL = [0, 2, 3, 1];   // facing 0 front-right, 1 front-left, 2 back-left, 3 back-right -> column of units.png (front-right, back-right, front-left, back-left)
 const bpic = (k, own, look) => k !== 'HQ' ? BUILDINGS.find(b => b[0] === k)[1] : look ? 415 + (own === 2) : own === 2 ? 5 : 0;   // building picture after the terrain: the HQ follows the owner and its picture (look 1: the bunker, slots 455, 456)
 const faceOf = u => Number.isInteger(u[6]) && u[6] >= 0 && u[6] <= 3 ? u[6] : -1;   // -1: it faces the enemy HQ
 const unitSrc = u => { const f = faceOf(u); return f < 0 ? [0, u[1] === 2] : [FACE_COL[f], false]; };   // [column, mirrored]
-const PRICE = [10, 30, 60, 40, 50, 60, 120, 60, 60, 150, 90, 150, 220, 80, 120, 180, 100, 90, 30, 50]; // hundreds (Rules.h unitPrice)
+const PRICE = [10, 30, 60, 40, 50, 60, 120, 60, 60, 150, 90, 150, 220, 80, 120, 180, 100, 90, 30, 50, 40]; // hundreds (Rules.h unitPrice)
 const SHIP = new Set([14, 15, 16, 17]);
 const OLD_UNIT = { CRUISER: 'AIRLIFT', BATTLESHIP: 'CRUISER', TRANSPORT: 'BATTLESHIP' };   // maps saved in a browser before the fix called kinds 13, 14, 15 Cruiser, Battleship, Transport
 const OWNER = ['', 'player1', 'player2'];
@@ -1906,7 +1906,7 @@ SCENERY.forEach(([name, hint], k) => k >= TREES[0] ? 0 : toolButton($('sceneryTo
 for (const n in CLOUDS) toolButton($('cloudTools'), 'Cloud ' + n, '', 'Fog that hovers above everything, units too. In the game it drifts slowly. Clouds can lie on each other. Mirror turns one to the other tile direction. Looks only.', async x => { const s = spritePicture(CLOUDS[n], 'Cloud ' + n); await s.ready; if (s.data) { const k = Math.min(48 / s.img.width, 48 / s.img.height); x.drawImage(s.img, (48 - s.img.width * k) / 2, (48 - s.img.height * k) / 2, s.img.width * k, s.img.height * k); } }, () => tool = { kind: 'scenery', v: '#' + n }, 'scenery#' + n);
 for (const k in BIG) toolButton($('sceneryTools'), SCENERY[k][0], '', SCENERY[k][1], async x => { const s = spritePicture(BIG[k], pieceName(+k)); await s.ready; x.imageSmoothingEnabled = false; if (s.data) x.drawImage(s.img, 0, 8, 48, s.img.height / 2); }, () => tool = { kind: 'scenery', v: +k }, 'scenery' + k);
 for (const [name, k, hint] of BUILDINGS) toolButton($('buildingTools'), nice(name), '', `${nice(name)}: ${hint}.`, x => drawBuilding(x, k, 0, -14), () => tool = { kind: 'building', v: name }, 'building' + name);
-const UNIT_ORDER = [0, 1, 2, 18, 3, 19];   // these buttons come first, as in the shop
+const UNIT_ORDER = [0, 1, 2, 18, 20, 3, 19];   // these buttons come first, as in the shop
 [...UNIT_ORDER, ...UNITS.keys()].filter((k, i, all) => all.indexOf(k) === i).map(k => [UNITS[k], k]).forEach(([name, k]) => toolButton($('unitTools'), nice(name), (PRICE[k] * 100).toLocaleString('en'), `${nice(name)}, costs ${(PRICE[k] * 100).toLocaleString('en')}. ${SHIP.has(k) ? 'Starts on water.' : 'Starts on land.'}`, x => drawUnit(x, k, false, 1, 1, 46), () => tool = { kind: 'unit', v: name }, 'unit' + name));
 toolButton($('markTools'), 'Tile select', '', 'Drag to select. Shift adds, Option (Alt) removes. Pick from the list to move or delete one thing.', x => { x.strokeStyle = css('--fg'); x.lineWidth = 2; x.setLineDash([4, 3]); x.strokeRect(9, 9, 30, 30); }, () => tool = { kind: 'select', v: '' }, 'select');
 toolButton($('markTools'), 'Lasso', '', 'Draw around things to select them. Shift adds, Option (Alt) removes.', x => { x.strokeStyle = css('--fg'); x.lineWidth = 2; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(10, 28); x.bezierCurveTo(6, 12, 30, 6, 38, 16); x.bezierCurveTo(44, 26, 24, 40, 14, 34); x.stroke(); }, () => tool = { kind: 'lasso', v: '' }, 'lasso');

@@ -714,7 +714,7 @@ def startSetup(tmx, w, h, tiles, blds):
         kind = (int(obj.get('gid', 0)) - firstgid['units.tsx']) // 4
         c, r = int(float(obj.get('x')) // 24), int(float(obj.get('y')) // 24)
         owner = Owners.get(obj.get('type', obj.get('class', '')), 0)
-        if not owner or not 0 <= kind < 20: fail(f'unit {obj.get("id")} needs Class player1 or player2')
+        if not owner or not 0 <= kind < 21: fail(f'unit {obj.get("id")} needs Class player1 or player2')
         if not (0 <= c < w and 0 <= r < h) or (c, r) in taken: fail(f'unit {obj.get("id")} stands off the map or on another unit')
         taken.add((c, r))
         fp, dp = (obj.find(f"./properties/property[@name='{n}']") for n in ('facing', 'day'))

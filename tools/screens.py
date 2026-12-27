@@ -46,7 +46,12 @@ def sprites(cells, color, ART, head, text):
     # the figures: army, kind, 4 idle steps, facing right (the game mirrors them). The ships: army, kind, 4 steps, large. The plates: left and right half,
     # PLAYER 1, PLAYER 2, YOU and ENEMY, health 0-10, 0-7 shields (Battle.h)
     def painted(*a): keep = color.paint; color.paint = lambda im, c, water=(): im; cells(*a); color.paint = keep   # cells() paints: these are painted
-    def sheet(name, f, w, h): im = S('battle-units') if f == 'units' else S('battle-ships') if f == 'ships' else battle(f, color); painted(name, im, [(x, y, x + w, y + h) for y in range(0, im.height, h) for x in range(0, im.width, w)], 'Battle')
+    def units():   # the sheet has its rows in the order of the map sheets, the game counts its kinds
+        from dxcard import SheetOrder as order
+        im = S('battle-units'); n = len(order); out = Image.new('RGBA', im.size)
+        for i in range(2 * n): out.paste(im.crop((0, i * 48, im.width, i * 48 + 48)), (0, (i // n * n + order[i % n]) * 48))
+        return out
+    def sheet(name, f, w, h): im = units() if f == 'units' else S('battle-ships') if f == 'ships' else battle(f, color); painted(name, im, [(x, y, x + w, y + h) for y in range(0, im.height, h) for x in range(0, im.width, w)], 'Battle')
     sheet('Fighter', 'units', 48, 48); sheet('Ship', 'ships', 64, 96); sheet('Effect', 'fx', 32, 32); sheet('Boom', 'boom', 48, 48)
     names = [text['LOCA_' + n] for n in 'player1 player2 you enemy'.split()]; look = [color.rgb(c) + (255,) for c in color.Sets['Battle']]; sheet = Image.new('RGBA', (64, 25 * 8 * 88))
     for n in range(8 * 88):
