@@ -147,17 +147,16 @@ static void optionLevels(int a, int rows) {
     }
   noClip();
 }
-// Wicket's half of the VS screen slides in, black around it, until B or A.
-static void wicketFound() {
-  storyWon |= WicketFound;
+// A character who can be picked from now on, Wicket or Orm: their half of the VS screen slides in, black around it, until B or A.
+static void unlocked(int who) {
   sent();
   fillRect(0, 0, WIDTH, HEIGHT, Black);
-  newColors(ColorsVs + Wicket * (Leads + 1) + Mira);
+  newColors(ColorsVs + who * (Leads + 1) + Mira);
   playSound(SoundSkill);
   int t = 0;
   do {
     sent();
-    film(VsFilm + ((Wicket - 1) * 2 * 84 + t) * 8, 32, 64);
+    film(VsFilm + ((who - 1) * 2 * 84 + t) * 8, 32, 64);
     if (++t == 84) t = 20;
     nextPicture();
   } while (!closed());
@@ -166,32 +165,32 @@ static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle 
   if (saved) loadMatch(); else match.day = 0;
   codeStep = 0;
   walk(OptionNet + saved * OptionSaved, optionLevels);
-  if (codeStep == 10) wicketFound();
+  if (codeStep == 10) { storyWon |= WicketFound; unlocked(Wicket); }
   saveMatch();
   return match.day;
 }
 
 // The two dials, 4 screens from one place to the next. Up and down turn them, held they go on. The lines behind the name move: 24 rows of their own.
 // maps: all maps, left and right go to the next category. Else the characters. text: whose choice it is, taken: the other player's, passed over.
-// The map or the character (1 to 8, 9 is Wicket once he is found: then the dial has its own pictures), 255 on A.
+// The map or the character (1 to 8, 9 is Wicket once he is found: then the dial has its own pictures, and so it has while Orm is locked), 255 on A.
 static uint8_t dial(bool maps, int text, int taken) {
   menuBegin(AWScene::Picker);
-  const int more = hasWicket(), all = 8 + more, count = (maps ? PickCount : all) * 4, top = maps ? 88 : 77;
+  const int more = hasWicket(), dark = !maps && ormLocked(), all = 8 + more, count = (maps ? PickCount : all) * 4, top = maps ? 88 : 77;
   int at = taken == 1 ? 4 : 0, to = at, held = 0, near = -1, drawn = -1;   // the screen, the one to go to, pictures UP or DOWN is held
   if (maps) newColors(text ? ColorsPicker : ColorsPickerBlue);
   while (true) {
     sent();
     const int next = (at + 2) / 4 % all;
-    if (!maps && next != near) newColors(ColorsPick + (near = next));
-    list.screen = (maps ? DialStrip : LeadStrip + more * 32 * 16) + at * 16;
+    if (!maps && next != near) { near = next; newColors(ColorsPick + (dark && next == Orm - 1 ? Sable - 1 : next)); }   // the dark one has Sable's gray
+    list.screen = (maps ? DialStrip : LeadStrip + (dark * 68 + more * 32) * 16) + at * 16;
     if (at != drawn) { menuRows(0, top); menuRows(top + 24, HEIGHT); }   // else only the lines move
     drawn = at;
-    film((maps ? PickFilm + at * 192 : CharLines + (more * 8 + next) * 192) + tick() * 3, top, 24);
+    film((maps ? PickFilm + at * 192 : CharLines + (dark * 17 + more * 8 + next) * 192) + tick() * 3, top, 24);
     if (!maps) stamp(CharSides + text * 2, 32, 2, 15);
     nextPicture();
     if (backed()) return 255;
     const uint32_t place = pickMaps + to / 4 * 3;
-    if (confirmed()) return maps ? cardPeek(place) : to / 4 + 1;
+    if (!(dark && to / 4 + 1 == Orm) && confirmed()) return maps ? cardPeek(place) : to / 4 + 1;
     if (at != to) at = (at + ((to - at + count) % count < count / 2 ? 1 : count - 1)) % count;
     const int b = buttonsNow;
     held = b & (UP_BUTTON | DOWN_BUTTON) ? held + 1 : 0;
@@ -330,8 +329,10 @@ static bool chooseLeads(bool ai) {
     const int who = dial(false, ai * 2, 0);
     if (who == 255) return false;
     leads.who[0] = who;
-    const int all = 8 + hasWicket();
-    leads.who[1] = ai ? (who + pictureCount % (all - 1)) % all + 1 : dial(false, 1, who);
+    const int all = 8 + hasWicket(), dark = ormLocked();
+    int far = pictureCount % (all - 1 - dark) + 1;   // the dice: so many places on from the player's
+    far += dark && far >= (Orm - who + all) % all;   // Orm's place is left out
+    leads.who[1] = ai ? (who - 1 + far) % all + 1 : dial(false, 1, who);
   } while (leads.who[1] == 255);
   int t = 0;
   do {

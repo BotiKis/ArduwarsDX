@@ -92,6 +92,7 @@ struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWo
 // The missions take the bits 0 to 14 (15 missions), the top one is Wicket, the secret character: the Konami code in the options finds him.
 constexpr uint16_t WicketFound = 0x8000;
 static bool hasWicket() { return storyWon & WicketFound; }
+static bool ormLocked() { return !(storyWon >> (MissionCount - 1) & 1); }   // the last mission is not won: nobody picks him, his place in the picker is dark
 static __attribute__((noinline)) int skillOn(int side) { return leads.signal[side] & SkillUsed ? leads.who[side] : 0; }
 constexpr uint8_t Levels = 5;
 

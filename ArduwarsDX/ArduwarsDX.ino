@@ -70,7 +70,11 @@ void loop() {
   }
   enter(AWScene::Black);
   if (winner != Quit) playTheme(winner < 3 && (match.aiSide == NoAI || winner == 1) ? ThemeWin : ThemeLose);   // the end tune
-  if (match.mission) { if (winner == 1) storyWon |= 1 << (match.mission - 1); }
+  if (match.mission) {
+    const bool was = ormLocked();
+    if (winner == 1) storyWon |= 1 << (match.mission - 1);
+    ormNew = was && !ormLocked();
+  }
   else if (winner != Quit) results();
   match.day = 0;   // a finished or given up match: no CONTINUE
   saveMatch();

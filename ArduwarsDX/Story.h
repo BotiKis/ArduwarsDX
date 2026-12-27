@@ -292,12 +292,16 @@ static int storyMap() {
     }
   }
 }
+static bool ormNew;   // the last mission is won for the first time
+static void menuBegin(AWScene s);
+static void unlocked(int who);
 // STORY in the start box, or back from a mission. Returns StoryMission + the mission to play, or 255: back to the start box.
 static int storyScreens(bool back) {
   if (back) {
     uint8_t m = match.mission - 1;
     storyCamera(m, true);
     if (winner != Quit) playScene(winner == 1 ? missionText(m, MisAfter) : TX(storyLost));
+    if (ormNew) { ormNew = false; menuBegin(AWScene::Menu); unlocked(Orm); }   // after the end credits
   } else if (!(storyWon & ~WicketFound)) {
     storyCamera(0, true);
     playTheme(ThemeScene1);
