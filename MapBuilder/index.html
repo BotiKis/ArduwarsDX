@@ -258,6 +258,7 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
       <div class="group"><span class="label">Buildings</span><div class="grid4" id="buildingTools"></div></div>
       <div class="group"><span class="label" title="Looks only, no new rules">Scenery</span><div class="grid4" id="sceneryTools"></div></div>
       <div class="group"><div class="labelrow"><span class="label" title="Your own pictures, looks only">Custom Scenery</span><button type="button" class="plus" id="spriteAdd" title="Upload your own picture, any size, see-through around it" aria-label="Add custom scenery">+</button></div><div class="grid4" id="customTools"></div><p class="note" id="customNone">Your own pictures. Add one with +.</p></div>
+      <div class="group"><span class="label" title="Fog of the fog machine, looks only. It hovers above everything, units too">Clouds</span><div class="grid4" id="cloudTools"></div></div>
       <div class="group"><span class="label">Start units</span><div class="grid4" id="unitTools"></div></div>
     </aside>
 
@@ -327,6 +328,7 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
         <label class="field" id="insHoldDayRow" hidden><span class="label">Until day</span><input id="insHoldDay" type="number" min="2" max="255" placeholder="for good"></label>
         <label class="field" id="insSpriteRow" hidden><span class="label">Name</span><input id="insSpriteName" maxlength="40" spellcheck="false"></label>
         <label class="check" id="insTopRow" hidden><input type="checkbox" id="insTop"> Paint on top</label>
+        <label class="check" id="insMirrorRow" title="Turns the cloud left to right: it lies along the other tile direction" hidden><input type="checkbox" id="insMirror"> Mirror</label>
         </div>
         <div class="group" id="insSnapRow" hidden><span class="label" id="snapLabel">Placement</span>
           <div class="seg" id="snapSeg">
@@ -411,6 +413,7 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
 <script src="vendor/jszip.min.js"></script>
 <script src="art.js"></script>
 <script src="import.js"></script>
+<script src="fog.js"></script>
 <script>
 // ---- Game data (from tools/mapconv.py, tools/story.py and Rules.h) ----
 const TERRAIN = [
@@ -489,9 +492,12 @@ const num = v => String(Math.round(v * 100) / 100);
 const CUSTOM = k => typeof k === 'string';
 function pngSize(b64) { const d = atob(b64.slice(0, 32)), n = i => [0, 1, 2, 3].reduce((v, j) => v * 256 + d.charCodeAt(i + j), 0); return [n(16), n(20)]; }
 const spriteOk = b64 => /^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(b64) && pngSize(b64).every((v, i) => v > 0 && v <= SPRITE_MAX[i]);
-const sizeOf = (m, p) => CUSTOM(p[0]) ? pngSize(m.sprites[p[0]]) : BIG[p[0]] ? pngSize(BIG[p[0]]) : [48, 64];
-const artOf = k => CUSTOM(k) ? cur.sprites[k] : BIG[k];   // the picture of a piece that is not a slot of tiles.png
-const pieceName = k => CUSTOM(k) ? k : SCENERY[k][0];
+// Clouds: the fog of the fog machine. It hovers above everything, units too, half see-through, and drifts slowly in the game. A piece [#number, x, y, 2, mirror], looks only.
+// The pictures are the game's (CLOUDS in art.js), the map file holds only the places. fog.js makes the dots, as the game's tools/mapfog.py.
+const CLOUD = k => CUSTOM(k) && k[0] === '#';
+const sizeOf = (m, p) => CLOUD(p[0]) ? pngSize(artOf(p[0])) : CUSTOM(p[0]) ? pngSize(m.sprites[p[0]]) : BIG[p[0]] ? pngSize(BIG[p[0]]) : [48, 64];
+const artOf = k => CLOUD(k) ? CLOUDS[k.slice(1)] : CUSTOM(k) ? cur.sprites[k] : BIG[k];   // the picture of a piece that is not a slot of tiles.png
+const pieceName = k => CLOUD(k) ? 'Cloud ' + k.slice(1) : CUSTOM(k) ? k : SCENERY[k][0];
 const spriteName = s => { const n = String(s).replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/_{2,}/g, '_').replace(/\s+/g, ' ').trim().slice(0, 40).trim(); return !n || /^\d+$/.test(n) ? ('sprite ' + n).trim() : n; };   // safe in the map file, never just a number
 const loaded = new Map();   // name and base64 -> {img, data, ready}
 // A picture as the game shows it (custom in tools/standin_colors.py): as it is when it holds only the map's colors. One in 4 grays, from before: the color version of that name and size in custom/, else in sand.
@@ -503,6 +509,7 @@ function spritePicture(b64, name) {
     const gray = await load('data:image/png;base64,' + b64); if (!gray) return;
     const c = document.createElement('canvas'); c.width = gray.width; c.height = gray.height; const x = c.getContext('2d'); x.drawImage(gray, 0, 0);
     let d = x.getImageData(0, 0, c.width, c.height), a = d.data, own = true;
+    if (Object.values(CLOUDS).includes(b64)) a = [];   // a cloud keeps its soft grays
     for (let i = 0; i < a.length && own; i += 4) own = a[i + 3] < 128 || INMAP.has(a[i] << 16 | a[i + 1] << 8 | a[i + 2]);
     if (!own && COLORED.includes(name)) {
       const color = await load('custom/' + encodeURIComponent(name) + '.png');
@@ -515,6 +522,15 @@ function spritePicture(b64, name) {
     s.img = c; s.data = d; if (cur) drawIso();
   })();
   return s;
+}
+function pieceArt(k, mirror) {   // the picture of a piece that is not a slot of tiles.png: {img, data}
+  const s = spritePicture(artOf(k), pieceName(k)); if (!mirror || !s.data) return s;
+  if (!s.mirror) {
+    const { width: w, height: h } = s.img, c = document.createElement('canvas'), d = new ImageData(w, h), from = new Uint32Array(s.data.data.buffer), to = new Uint32Array(d.data.buffer);
+    for (let i = 0; i < to.length; i++) to[i] = from[i - i % w + w - 1 - i % w];
+    c.width = w; c.height = h; c.getContext('2d').putImageData(d, 0, 0); s.mirror = { img: c, data: d };
+  }
+  return s.mirror;
 }
 const INMAP = new Set(PALETTE.map(([r, g, b]) => r << 16 | g << 8 | b));
 const shadeOf = (a, i) => Math.floor((Math.floor((a[i] * 299 + a[i + 1] * 587 + a[i + 2] * 114) / 1000) * 3 + 127) / 255);   // the nearest of 4 grays, as tools/graysprite.py
@@ -746,12 +762,13 @@ function toTmx(m) {
     return `  <object id="${id++}"${escort ? ' name="ESCORT"' : ''} gid="${60 + 4 * UNITS.indexOf(k)}" type="${OWNER[own]}" x="${24 * c + 18}" y="${24 * r + 18}" width="24" height="24"` +
       (props.length ? `>\n   <properties>\n${props.map(p => '    ' + p).join('\n')}\n   </properties>\n  </object>` : '/>');
   });
-  const own = (m.scenery || []).filter(p => CUSTOM(p[0]) || BIG[p[0]]).map(p => BIG[p[0]] ? [SCENERY[p[0]][0], p[1], p[2], 0, p[0]] : p);
+  const own = (m.scenery || []).filter(p => CUSTOM(p[0]) && !CLOUD(p[0]) || BIG[p[0]]).map(p => BIG[p[0]] ? [SCENERY[p[0]][0], p[1], p[2], 0, p[0]] : p);
   const pictures = { ...m.sprites, ...Object.fromEntries(own.filter(p => p[4]).map(p => [p[0], BIG[p[4]]])) }, used = Object.keys(pictures);   // custom sprites: the placed pieces, and every picture of the map (placed or not) as a map property
   const custom = own.map(([k, x, y, top]) => `  <object id="${id++}" x="${num(x)}" y="${num(y)}">\n   <properties>\n    <property name="sprite" value="${k}"/>${top ? '\n    <property name="top" type="bool" value="true"/>' : ''}\n   </properties>\n   <point/>\n  </object>`);
+  const clouds = (m.scenery || []).filter(p => CLOUD(p[0])).map(([k, x, y, , mirror]) => `  <object id="${id++}" name="${k.slice(1)}" x="${num(x)}" y="${num(y)}">${mirror ? '\n   <properties>\n    <property name="mirror" type="bool" value="true"/>\n   </properties>' : ''}\n   <point/>\n  </object>`);
   const csv = Array.from({ length: m.h }, (_, r) => tiles.slice(r * m.w, (r + 1) * m.w).map(t => t + 1).join(',')).join(',\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="${m.w}" height="${m.h}" tilewidth="48" tileheight="24" infinite="0" nextlayerid="${custom.length ? 7 : spot ? 6 : 5}" nextobjectid="${spot ? id + 1 : id}">
+<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="${m.w}" height="${m.h}" tilewidth="48" tileheight="24" infinite="0" nextlayerid="${clouds.length ? 8 : custom.length ? 7 : spot ? 6 : 5}" nextobjectid="${spot ? id + 1 : id}">
  <properties>
   <property name="money1" type="int" value="${m.money[0]}"/>
   <property name="money2" type="int" value="${m.money[1]}"/>
@@ -782,6 +799,9 @@ ${units.join('\n')}
  </objectgroup>` : ''}${custom.length ? `
  <objectgroup id="6" name="Custom">
 ${custom.join('\n')}
+ </objectgroup>` : ''}${clouds.length ? `
+ <objectgroup id="7" name="Clouds">
+${clouds.join('\n')}
  </objectgroup>` : ''}
 </map>
 `;
@@ -815,6 +835,7 @@ function fromTmx(text, name) {
     const isUnits = grp.getAttribute('name') === 'units', isScenery = grp.getAttribute('name') === 'Scenery';
     grp.querySelectorAll('object').forEach(o => {
       const x = +o.getAttribute('x'), y = +o.getAttribute('y'), own = Math.max(0, OWNER.indexOf(o.getAttribute('type') || o.getAttribute('class') || ''));
+      if (grp.getAttribute('name') === 'Clouds') { const k = '#' + o.getAttribute('name'); if (Object.hasOwn(CLOUDS, k.slice(1))) m.scenery.push([k, x, y, 2, o.querySelector('property[name="mirror"]')?.getAttribute('value') === 'true' ? 1 : 0]); return; }
       if (grp.getAttribute('name') === 'Custom') {
         const prop = n => o.querySelector(`property[name="${n}"]`)?.getAttribute('value'), k = spriteName(prop('sprite') || '');
         const big = Object.keys(BIG).find(n => SCENERY[n][0] === k && m.sprites?.[k] === BIG[n]);
@@ -873,9 +894,9 @@ function drawTileTop(ctx, t, x, y) {   // a landscape tile without the ground's 
   ctx.drawImage(tileTops[t], x, y - 16);
 }
 function drawBuilding(ctx, k, x, y) { if (art.tiles) ctx.drawImage(art.tiles, ...slot(40 + k), 48, 64, x, y, 48, 64); }
-function drawPiece(ctx, k, x, y, n = PIECE_SLOT[k]) {
+function drawPiece(ctx, k, x, y, n = PIECE_SLOT[k], mirror = 0) {
   if (!CUSTOM(k) && !BIG[k]) { if (art.tiles) ctx.drawImage(art.tiles, ...slot(n), 48, 64, x, y, 48, 64); return; }
-  const s = spritePicture(artOf(k), pieceName(k)), cut = Math.max(0, PAD - y);   // the game's map picture starts PAD pixels down: what is above it is cut off
+  const s = pieceArt(k, mirror), cut = Math.max(0, PAD - y);   // the game's map picture starts PAD pixels down: what is above it is cut off
   if (s.data && cut < s.img.height) ctx.drawImage(s.img, 0, cut, s.img.width, s.img.height - cut, x, y + cut, s.img.width, s.img.height - cut);
 }
 const unitArt = own => own === 2 ? 'enemy' : 'units';   // Player 2 has its own sheet, as in the game
@@ -890,6 +911,8 @@ const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 
 // ---- The map, as the game draws it ----
 const iso = $('iso'), ictx = iso.getContext('2d');
+const smallView = () => { const z = (zoom || fitZoom()) * devicePixelRatio; return z < 2 && z !== 1; };   // the clouds' dots would turn into stripes: they are drawn smooth
+let cloudsSmooth = null;   // how the last picture has them, null without clouds
 function isoPos(m, c, r) { return [(c - r) * 24 + (m.h - 1) * 24, (c + r) * 12 + PAD]; }
 function flag(ctx, x, y, color) { // a small pennant at the left of the tile: who owns the building
   ctx.fillStyle = '#000'; ctx.fillRect(x + 7, y + 19, 3, 16);
@@ -953,10 +976,17 @@ function drawIso() {
     for (const u of m.units) if (u[2] + u[3] === s) drawStart(u);
   }
   if (lay) ictx.drawImage(lay, 0, 0);
-  const over = m.scenery.filter(p => p[3]).sort((a, b) => a[1] + a[2] - b[1] - b[2]);   // custom sprites painted on top
+  const over = m.scenery.filter(p => p[3] && !CLOUD(p[0])).sort((a, b) => a[1] + a[2] - b[1] - b[2]);   // custom sprites painted on top
   for (const p of over) drawPiece(ictx, p[0], ...pieceXY(m, p));
-  const own = m.scenery.filter(p => CUSTOM(p[0]));
+  const own = m.scenery.filter(p => CUSTOM(p[0]) && !CLOUD(p[0]));
   for (const u of m.units) { const [x, y] = isoPos(m, u[2], u[3]); if (own.some(p => { const [px, py] = pieceXY(m, p), [w, h] = sizeOf(m, p); return px < x + 36 && px + w > x + 10 && py < y + 34 && py + h > y + 7; })) drawStart(u); }   // in the game the units stay above them
+  const clouds = m.scenery.filter(p => CLOUD(p[0]) && pieceArt(p[0], p[4]).data).sort((a, b) => a[1] + a[2] - b[1] - b[2]);   // above everything, units too
+  cloudsSmooth = clouds.length ? smallView() : null;
+  if (clouds.length) {
+    const W = iso.width, H = iso.height - PAD, sheet = Object.assign(document.createElement('canvas'), { width: W, height: H });
+    const dots = fogDots(clouds.map(p => { const [x, y] = pieceXY(m, p); return { data: pieceArt(p[0], p[4]).data, x, y: y - PAD }; }), W, H, undefined, cloudsSmooth);
+    sheet.getContext('2d').putImageData(new ImageData(dots, W, H), 0, 0); ictx.drawImage(sheet, 0, PAD);
+  }
   const spot = m.goal?.type === 'ESCORT' && goalTile(m);
   if (spot) goalRing(...isoPos(m, ...spot));
   ictx.strokeStyle = warn; ictx.lineWidth = 2;
@@ -996,6 +1026,7 @@ function applyZoom() {
   const z = zoom || fitZoom(), a = $('ants');
   iso.style.width = a.style.width = iso.width * z + 'px'; iso.style.height = a.style.height = iso.height * z + 'px';
   if (a.width !== iso.width || a.height !== iso.height) { a.width = iso.width; a.height = iso.height; }
+  if (cloudsSmooth !== null && cloudsSmooth !== smallView()) return drawIso();
   drawAnts();
 }
 window.addEventListener('resize', () => { if (!zoom) applyZoom(); });
@@ -1109,8 +1140,8 @@ function pieceHits(px, py) {   // [sort key, index] of the pieces whose picture 
     if (GROUND(p[0])) return;
     const [x, y] = pieceXY(cur, p), bx = Math.floor(px - x), by = Math.floor(py - y), [w, h] = sizeOf(cur, p);
     if (bx < 0 || bx >= w || by < 0 || by >= h) return;
-    const hit = artOf(p[0]) ? spritePicture(artOf(p[0]), pieceName(p[0])).data?.data[(by * w + bx) * 4 + 3] > 0 : solid('tiles', slot(PIECE_SLOT[p[0]])[0] + bx, slot(PIECE_SLOT[p[0]])[1] + by);
-    if (hit) hits.push([(p[3] ? 1000 : pieceDiag(cur, p)) + .25 + (p[1] + p[2]) / 1e5, i]);
+    const hit = artOf(p[0]) ? pieceArt(p[0], p[4]).data?.data[(by * w + bx) * 4 + 3] > 0 : solid('tiles', slot(PIECE_SLOT[p[0]])[0] + bx, slot(PIECE_SLOT[p[0]])[1] + by);
+    if (hit) hits.push([(CLOUD(p[0]) ? -1 : p[3] ? 1000 : pieceDiag(cur, p)) + .25 + (p[1] + p[2]) / 1e5, i]);
   });
   return hits;
 }
@@ -1243,7 +1274,7 @@ function eraseTool(e) {   // one stroke of the Eraser: true when something went.
 function placePiece(e, first) {
   let [x, y] = atPointer(tool.v, groundAt(e)); if (snapPieces !== e.shiftKey) [x, y] = snapPiece(tool.v, [x, y]);
   if (!pieceFits(tool.v, x, y)) { if (first) say(wrongGround(tool.v)); return false; }
-  snapshot(); cur.scenery.push(CUSTOM(tool.v) ? [tool.v, x, y, toolTop] : [tool.v, x, y]); selPiece = cur.scenery.length - 1;
+  snapshot(); cur.scenery.push(CLOUD(tool.v) ? [tool.v, x, y, 2, toolMirror] : CUSTOM(tool.v) ? [tool.v, x, y, toolTop] : [tool.v, x, y]); selPiece = cur.scenery.length - 1;
   drag = { i: selPiece, dx: 0, dy: 0, from: [x, y] }; changed(); return true;
 }
 function dragPiece(e) {
@@ -1435,7 +1466,7 @@ function drawAnts() {
   }
   if (ghost && tool.kind === 'scenery' && art.tiles) {
     x.globalAlpha = ghost.ok ? .7 : .3; x.imageSmoothingEnabled = false;
-    const [gx, gy] = pieceXY(cur, [ghost.k, ghost.x, ghost.y]); drawPiece(x, ghost.k, gx, gy); x.globalAlpha = 1;
+    const [gx, gy] = pieceXY(cur, [ghost.k, ghost.x, ghost.y]); drawPiece(x, ghost.k, gx, gy, 0, CLOUD(ghost.k) && toolMirror); x.globalAlpha = 1;
   }
   drawPreview(x);
   if (!hovered) return;
@@ -1764,6 +1795,7 @@ for (const [id, chars] of GROUPS) for (const ch of chars.split(' ')) {
   toolButton($(id), name, '', hint, x => id === 'landTools' ? drawTileTop(x, t, 0, -2) : drawTerrain(x, t, 0, -4), () => tool = { kind: 'terrain', v: ch }, 'terrain' + ch);
 }
 SCENERY.forEach(([name, hint], k) => k >= TREES[0] ? 0 : toolButton($('sceneryTools'), name, '', hint, x => drawPiece(x, k, 0, -14), () => tool = { kind: 'scenery', v: k }, 'scenery' + k));   // barn, ruins, buoy. Fields have no button: ploughed soil took their place, old maps still show them
+for (const n in CLOUDS) toolButton($('cloudTools'), 'Cloud ' + n, '', 'Fog that hovers above everything, units too. In the game it drifts slowly. Clouds can lie on each other. Mirror turns one to the other tile direction. Looks only.', async x => { const s = spritePicture(CLOUDS[n], 'Cloud ' + n); await s.ready; if (s.data) { const k = Math.min(48 / s.img.width, 48 / s.img.height); x.drawImage(s.img, (48 - s.img.width * k) / 2, (48 - s.img.height * k) / 2, s.img.width * k, s.img.height * k); } }, () => tool = { kind: 'scenery', v: '#' + n }, 'scenery#' + n);
 for (const k in BIG) toolButton($('sceneryTools'), SCENERY[k][0], '', SCENERY[k][1], async x => { const s = spritePicture(BIG[k], pieceName(+k)); await s.ready; x.imageSmoothingEnabled = false; if (s.data) x.drawImage(s.img, 0, 8, 48, s.img.height / 2); }, () => tool = { kind: 'scenery', v: +k }, 'scenery' + k);
 for (const [name, k, hint] of BUILDINGS) toolButton($('buildingTools'), nice(name), '', `${nice(name)}: ${hint}.`, x => drawBuilding(x, k, 0, -14), () => tool = { kind: 'building', v: name }, 'building' + name);
 const UNIT_ORDER = [0, 1, 2, 18, 3, 19];   // these buttons come first, as in the shop
@@ -1775,7 +1807,7 @@ toolButton($('markTools'), 'Eraser', '', 'Drag to erase what is ticked. Right-cl
 markTool();
 
 // ---- Custom sprites: upload a picture, it takes the map's 16 colors and gets its own button, kept in this map ----
-let toolTop = 0, spriteSig = null;
+let toolTop = 0, toolMirror = 0, spriteSig = null;
 const sameName = (name, but) => Object.keys(cur.sprites || {}).find(n => n !== but && n.toLowerCase() === name.toLowerCase());
 $('spriteAdd').addEventListener('click', () => $('spriteIn').click());
 async function addSprites(files) {   // open the files, let the player set how they come in, then add them
@@ -1869,7 +1901,7 @@ function syncSprites() {   // one button for each of this map's sprites, with an
     const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '\u00d7'; x.title = `Delete ${n}`; x.setAttribute('aria-label', `Delete ${n}`);
     x.addEventListener('click', () => deleteSprite(n)); cell.append(x);
   }
-  if (tool.kind === 'scenery' && CUSTOM(tool.v) && !names.includes(tool.v)) { tool = { kind: 'select', v: '' }; markTool(); }
+  if (tool.kind === 'scenery' && CUSTOM(tool.v) && !CLOUD(tool.v) && !names.includes(tool.v)) { tool = { kind: 'select', v: '' }; markTool(); }
 }
 function renameSprite(from, raw) {
   const field = $('insSpriteName'), to = bigName(spriteName(raw));
@@ -1962,7 +1994,7 @@ function inspect() {
   show('insHoldDayRow', hn > 0);
   if (hn && document.activeElement !== $('insHoldDay')) $('insHoldDay').value = (hu.find(u => u[7] > 1) || [])[7] || '';
   // Paint on top: custom sprites, the selected ones, else the next ones placed (and the one just placed)
-  const tops = it.s.map(i => cur.scenery[i]).filter(p => CUSTOM(p[0])), topTool = tp === 'scenery' && CUSTOM(tool.v);
+  const tops = it.s.map(i => cur.scenery[i]).filter(p => CUSTOM(p[0]) && !CLOUD(p[0])), topTool = tp === 'scenery' && CUSTOM(tool.v) && !CLOUD(tool.v);
   show('insTopRow', tops.length > 0 || topTool);
   // name and delete: the picked sprite, or a selection of nothing but one sprite's pieces
   const one = tops.length && tops.length === n && new Set(tops.map(p => p[0])).size === 1 ? tops[0][0] : topTool ? tool.v : null;
@@ -1970,6 +2002,9 @@ function inspect() {
   if (one) { const f = $('insSpriteName'); if (document.activeElement !== f || f.dataset.name !== one) f.value = f.dataset.name = one; }
   const topN = tops.filter(p => p[3]).length;
   $('insTop').checked = tops.length ? topN === tops.length : !!toolTop; $('insTop').indeterminate = topN > 0 && topN < tops.length;
+  const clouds = it.s.map(i => cur.scenery[i]).filter(p => CLOUD(p[0])), mirrors = clouds.filter(p => p[4]).length;   // Mirror: the selected clouds, else the next ones placed (and the one just placed)
+  show('insMirrorRow', clouds.length > 0 || tp === 'scenery' && CLOUD(tool.v));
+  $('insMirror').checked = clouds.length ? mirrors === clouds.length : !!toolMirror; $('insMirror').indeterminate = mirrors > 0 && mirrors < clouds.length;
   const eraser = tool.kind === 'mark';
   show('insSnapRow', tp === 'scenery' || eraser || texTool()); $('snapLabel').textContent = eraser ? 'Erase area' : 'Placement';
   document.querySelectorAll('#snapSeg button').forEach(b => b.classList.toggle('on', (+b.dataset.snap === 1) === (eraser ? eraseSnap : texTool() ? texSnap : snapPieces)));
@@ -2028,9 +2063,15 @@ $('insList').addEventListener('click', e => {   // a row makes that one object t
 });
 $('insTop').addEventListener('change', e => {
   const v = e.target.checked ? 1 : 0, picked = selItems().s.map(i => cur.scenery[i]);
-  const ps = (picked.length ? picked : [cur.scenery[selPiece]]).filter(p => p && CUSTOM(p[0]));
+  const ps = (picked.length ? picked : [cur.scenery[selPiece]]).filter(p => p && CUSTOM(p[0]) && !CLOUD(p[0]));
   if (!picked.length) toolTop = v;
   if (ps.length) { snapshot(); ps.forEach(p => p[3] = v); changed(); } else syncFields();
+});
+$('insMirror').addEventListener('change', e => {
+  const v = e.target.checked ? 1 : 0, picked = selItems().s.map(i => cur.scenery[i]);
+  const ps = (picked.length ? picked : [cur.scenery[selPiece]]).filter(p => p && CLOUD(p[0]));
+  if (!picked.length) toolMirror = v;
+  if (ps.length) { snapshot(); ps.forEach(p => p[4] = v); changed(); } else syncFields();
 });
 function setOwner(o) {
   const it = selItems();
@@ -2214,7 +2255,7 @@ function rotate(cw) {
   if (cur.edge) cur.edge = Object.fromEntries(Object.entries(cur.edge).map(([k, v]) => [to(...k.split(',').map(Number)).join(), v]));
   if (cur.goal.tile) cur.goal = { ...cur.goal, tile: to(...cur.goal.tile) };
   cur.units = cur.units.map(u => { const n = move(u), f = faceOf(u); if (f >= 0) n[6] = (f + (cw ? 1 : 3)) % 4; return n; });   // the grid turns, so does the way a unit looks
-  cur.scenery = cur.scenery.map(p => { const o = BIG[p[0]] ? 56 : 24; return cw ? [p[0], 24 * H - p[2] + o, p[1], ...p.slice(3)] : [p[0], p[2], 24 * W - p[1] + o, ...p.slice(3)]; }); selPiece = null;
+  cur.scenery = cur.scenery.map(p => { const o = BIG[p[0]] ? 56 : 24; return cw ? [p[0], 24 * H - p[2] + o, p[1], ...p.slice(3)] : [p[0], p[2], 24 * W - p[1] + o, ...p.slice(3)]; }).map(p => CLOUD(p[0]) ? [...p.slice(0, 4), p[4] ? 0 : 1] : p); selPiece = null;   // a cloud along the tiles turns with them
   sel = null; osel = new Set(); zoom = 0; changed();
 }
 function step(from, to) {

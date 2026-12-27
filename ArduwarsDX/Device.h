@@ -69,7 +69,7 @@ uint8_t cardRunCount;
 constexpr uint32_t NoBlock = 0xFFFFFFFF;
 // The start of a map's record, as tools/dxcard.py packs it: size in tiles, the building count, the map picture (MapDraw.h): the blocks of a slab and the
 // first one's place on the card, the address of the AI's route maps, the bytes that stay in RAM.
-struct AWMapHeader { uint8_t w, h, count, blocks; uint32_t slabs, routes; uint16_t bytes; } mapHdr;
+struct AWMapHeader { uint8_t w, h, count, blocks; uint32_t slabs, routes; uint16_t bytes; uint8_t fogs; } mapHdr;
 #define mapRoutes mapHdr.routes
 uint32_t scratchBlock = NoBlock;        // the card block in the scratch buffer
 uint8_t pictureReads;                   // blocks read for this picture

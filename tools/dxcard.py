@@ -20,7 +20,7 @@ import multiprocessing, os, re, struct, sys
 from PIL import Image, ImageChops, ImageOps
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import mapconv, unitsheet, arrowart
+import mapconv, mapfog, unitsheet, arrowart
 import standin_colors as color
 import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, features, nets
 
@@ -148,7 +148,8 @@ def slabs(pic, depth, w, h, s='Map'):
         out = bytes(n)
         for i in range(7): out = either(out, (one[i:] + bytes(i)).translate(bytes(1) + bytes([1 << i]) * 255))
         return out
-    has, glass = flags(bytes(bits)), flags(seen)
+    air = flags(depth.point(lambda v: 255 * (v == 127)).convert('1', dither=0).tobytes())   # what hovers over all, units too (mapfog.py): the columns are glass and hold nothing that stands
+    has, glass = bytes(a & ~b for a, b in zip(flags(bytes(bits)), air)), either(flags(seen), air)
     W2 = W // 2
     out = b''.join(colors[y * W2 + k * 12:y * W2 + k * 12 + 84] + bits[(y * cols + k) * 6:(y * cols + k) * 6 + 42] + has[y * cols + k:y * cols + k + 1] + glass[y * cols + k:y * cols + k + 1] for k in range(count) for y in range(rows))
     return out, rows // 4
@@ -233,8 +234,8 @@ def main(names):
     pics, records = {k: colored[k] for k in mapconv.SceneryNames}, []
     bridges = [colored[i] for i in (mapconv.TerrainTiles + mapconv.SheetBridge, mapconv.TerrainTiles + mapconv.SheetBridge + 1, *mapconv.LandBridge, *mapconv.BridgeJoints)]
     strip, routeData = bytearray(), bytearray()
-    def draw(f):   # the slow part of a map: its pictures
-        path = os.path.join(MAPS, f)
+    def draw(at):   # the slow part of a map: its picture, with fog over it one for each step of the way
+        f, step = at; path = os.path.join(MAPS, f)
         w, h, tiles, blds, decks = mapconv.loadMap(path, gray, buildings)
         scenery, shifted = mapconv.loadScenery(path, w, h, tiles, decks)
         parts = mapconv.shiftedParts(shifted, w, h, tiles, decks, pics)
@@ -244,14 +245,20 @@ def main(names):
         # ponytail: one still picture of the sea (wave step 0). The glints need the other 15 on the card and reads to show them.
         depth = Image.new('L', (((w + h) * 24 + 48 + 63) // 64 * 64, ((w + h) * 12 + 48 + 63) // 64 * 64))
         pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts, depth)
+        mapfog.paint(pic, depth, mapfog.load(path, h), step)
         grid = [mapconv.terrainKind(t) for t in tiles]
         for c, r, d in decks: grid[r * w + c] = mapconv.Road | mapconv.Bridge
         return w, h, tiles, blds, grid, slabs(pic, depth, w, h)
     global job
     job = draw
-    with multiprocessing.get_context('fork').Pool() as pool: drawn = pool.map(runJob, files, 1)   # all maps side by side
-    for f, (goal, line), (w, h, tiles, blds, grid, (picture, slabBlocks)) in zip(files, goals, drawn):
-        path = os.path.join(MAPS, f)
+    with multiprocessing.get_context('fork').Pool() as pool: done = iter(pool.map(runJob, [(f, step) for f in files for step in range(mapfog.steps(os.path.join(MAPS, f)))], 1))   # all maps side by side
+    drawn = [[next(done) for _ in range(mapfog.steps(os.path.join(MAPS, f)))] for f in files]
+    fogRoom = 44 << 20   # the card file may have 256 MB (the simulator takes no bigger one), about so much is free for the other pictures of maps with moving fog
+    for f, (goal, line), copies in zip(files, goals, drawn):
+        path = os.path.join(MAPS, f); w, h, tiles, blds, grid, (picture, slabBlocks) = copies[0]
+        if len(copies) > 1:
+            if len(picture) * (len(copies) - 1) > fogRoom: copies = copies[3:4]; print(f'{f}: its fog stands still, the card has no room for more moving fog')
+            fogRoom -= len(picture) * (len(copies) - 1)
         blds.sort(key=lambda b: (b[0] + b[1], b[4]))
         money, units, late = mapconv.startSetup(path, w, h, tiles, blds)
         start = bytearray(mapconv.startData(w, h, grid, blds, mapconv.unitStarts(path), (money, units)))
@@ -267,13 +274,13 @@ def main(names):
             ram += bytes([c, r, k | mapconv.picture(k, o, m) << 4])
         ram += late
         sb = len(strip) // 512
-        strip += picture
+        for c in copies: strip += c[-1][0]   # a map with moving fog: a picture for each step, one behind the other
         routeAt = len(routeData)
         kinds = [g & 7 for g in grid]
         for b in blds:
             if b[2] == 4: kinds[b[1] * w + b[0]] = 7   # as mapconv.main
         routeData += mapconv.routes(w, h, kinds, blds)
-        records.append(struct.pack('<4B2IH2x', w, h, len(blds), slabBlocks, sb, routeAt, len(ram))   # AWMapHeader
+        records.append(struct.pack('<4B2IHBx', w, h, len(blds), slabBlocks, sb, routeAt, len(ram), len(copies) - 1)   # AWMapHeader
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
         print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, {len(picture) // 512} blocks')
     # ---- what lies over the map: every unit in 16 pictures (the front, then the back, 8 steps each), a block each, its last 2 bytes say how long it is. Then the small things and the arrow ----
@@ -432,6 +439,7 @@ def main(names):
     const('SableGray', chars['tints'][6][1])   # Sable's boxes (boxColor)
     const('MusicBlock', len(data) // 512 + pieceBlocks + len(strip) // 512)
     out = bytes(data) + b''.join(p.ljust(256, b'\0') for p in lines).ljust(pieceBlocks * 512, b'\0') + bytes(strip) + notes.ljust(-(-len(notes) // 512) * 512, b'\0')
+    if len(out) > 256 << 20: sys.exit(f'AWDATA.BIN would have {len(out) >> 20} MB, the simulator takes 256: less fogRoom')
     os.makedirs(os.path.join(GAME, 'sdcard'), exist_ok=True)
     open(os.path.join(GAME, 'sdcard/AWDATA.BIN'), 'wb').write(out)
     save = os.path.join(GAME, 'sdcard/AWSAVE.BIN')   # empty, the game writes into it. It belongs on the card next to AWDATA.BIN. One that is there stays

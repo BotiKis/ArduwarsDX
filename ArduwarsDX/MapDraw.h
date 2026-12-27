@@ -42,8 +42,8 @@ static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int 
   view.edge[0] = view.right ? low : high;
   view.edge[1] = view.right ? high : low;
   const uint32_t tall = line[31] >> 16 & 127;
-  view.tall = tall;
-  view.glass = line[31] >> 24;
+  view.tall = tall | line[31] >> 24;    // glass alone: a fog that hovers over the units, each tile's ground is dark in it for itself
+  view.glass = tall & line[31] >> 24;
   for (const uint8_t *r = view.run, *end = r + view.runs * 2; r != end; r += 2)
     for (uint32_t *o = line + r[0], *last = line + r[1]; o != last; o++) *o = dark(*o) & checker;
   for (int i = 0; i < view.mixed; i++) {
@@ -381,7 +381,9 @@ static void drawMap() {
   shownY = camY;
   const int col = (camX - originX + 24 * 64) / 24 - 64, s0 = (camY - 28 + 12 * 64) / 12 - 64;
   slabX = originX + col * 24;
-  viewBlock = mapHdr.slabs + (col + mapH + 1) * mapHdr.blocks;
+  int t = pictureCount >> 5 & 15;   // where the fog over the units is on its way, back and forth
+  if (t & 8) t ^= 15;
+  viewBlock = mapHdr.slabs + (col + mapH + 1 + (t & mapHdr.fogs) * (mapW + mapH - 1)) * mapHdr.blocks;
   view.shift = camX - slabX;
   view.odd = (s0 - col) & 1;
   view.dim = spot;

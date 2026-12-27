@@ -295,7 +295,7 @@ def loadMap(tmx, terrain, buildings):
     if len(tiles) != w * h or not all(0 <= t < TerrainTiles + len(ExtraSlots) for t in tiles): fail('every tile of the tile layer must be terrain (tiles 0-39, the decoration tiles 50-53, the river tiles 59-90 or the road ends 460-524)')
     blds, decks = [], []
     # the object layers "units" (a story map's start units) and "Goal" (its escort goal tile): tools/story.py reads them
-    for obj in (o for g in root.findall('objectgroup') if g.get('name') not in ('units', 'Scenery', 'Goal', 'Custom') for o in g.findall('object')):
+    for obj in (o for g in root.findall('objectgroup') if g.get('name') not in ('units', 'Scenery', 'Goal', 'Custom', 'Clouds') for o in g.findall('object')):
         k = int(obj.get('gid', 0)) - firstgid['tiles.tsx'] - TerrainTiles
         ox, oy = float(obj.get('x')), float(obj.get('y'))
         c, r = int((ox - 12) // 24), int((oy - 12) // 24)

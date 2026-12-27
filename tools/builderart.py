@@ -24,13 +24,15 @@ def main():
                 sheet.paste(im, (i * 26, kind * 26)); sheet.paste(ImageOps.mirror(im), (i * 26 + 52, kind * 26))
         sheet.save(os.path.join(OUT, name))
     names = sorted(f[:-4] for f in os.listdir(os.path.join(OUT, 'custom')))
+    clouds = {f[6:-4]: base64.b64encode(open(os.path.join(color.ColorArt, 'clouds', f), 'rb').read()).decode() for f in sorted(os.listdir(os.path.join(color.ColorArt, 'clouds'))) if f.endswith('.png')}
     with open(os.path.join(OUT, 'art.js'), 'w') as f:
         f.write('// Made by tools/builderart.py. Do not edit.\n'
                 f'const BLACK = {json.dumps("#%02x%02x%02x" % color.RGB[0])};   // the empty space around the map\n'
                 f'const PALETTE = {json.dumps(color.RGB[:2] + color.RGB[3:4] + color.RGB[3:])};   // the colors of the map by number, uploaded pictures take them. 2 is only for the accents of the units: it repeats 3\n'
                 f'const SAND = {json.dumps([color.RGB[i] for i in color.House])};   // an older upload in 4 grays without a color version: its shades in the game, dark to light\n'
                 f'const COLORED = {json.dumps(names)};   // pictures with a color version in custom/\n'
-                f'const LIBRARY = {json.dumps({n: b64(n) for n in names if n.startswith("custom-")})};   // the game\'s own custom scenery, offered in every map: PNG in base64\n')
+                f'const LIBRARY = {json.dumps({n: b64(n) for n in names if n.startswith("custom-")})};   // the game\'s own custom scenery, offered in every map: PNG in base64\n'
+                f'const CLOUDS = {json.dumps(clouds)};   // the fog clouds that hover above everything (tools/mapfog.py)\n')
     print('Map Builder art copied: tiles.png, units.png, unitsEnemy.png, custom/, art.js')
 
 if __name__ == '__main__': main()
