@@ -1,28 +1,29 @@
 # How the code works
 
-Arduwars FX is a turn-based strategy game for the Arduboy FX and FX Mini. It is written in C++ for Arduino.
-Start reading in [ArduwarsFX.ino](ArduwarsFX/ArduwarsFX.ino).
+Arduwars DX is a turn-based strategy game for the CHGame. It is written in C++ for Arduino. It grew out of
+Arduwars FX, the game for the Arduboy FX, and many files still have the same names and jobs.
+Start reading in [ArduwarsDX.ino](ArduwarsDX/ArduwarsDX.ino).
 
 ## The folders
 
 | Folder or file | What is in it |
 |---|---|
-| [ArduwarsFX/](ArduwarsFX) | The game's code. |
-| [ArduwarsFX/fxdata/](ArduwarsFX/fxdata) | Data for the second memory chip, the FX chip. You write `fxdata.txt` and `loca.txt` (the words on screen, but not map names, goals, story or credits). The build makes the rest. |
+| [ArduwarsDX/](ArduwarsDX) | The game's code. |
 | [Assets/](Assets) | What the game is made from: pictures, maps, the story, the music. |
-| [tools/](tools) | Python scripts that turn `Assets/` into chip data. |
-| [run.sh](run.sh) | Builds the game and starts it in the Ardens emulator. |
-| [ArduinoIDE/](ArduinoIDE/README.md) | How to build with the Arduino IDE. |
+| [tools/](tools) | Python scripts that turn `Assets/` into the file for the SD card. The main one is [dxcard.py](tools/dxcard.py). |
+| [play.sh](play.sh) | Builds the game and opens it in the CHGame simulator. Makes the card file again if something in it changed. |
 | [MapBuilder/](MapBuilder/README.md) | A web page to paint your own maps. |
 | [Manual/](Manual) | The player's manual (PDF). |
+| [ArduwarsFX/](ArduwarsFX) | The code of Arduwars FX. The DX still takes its words on screen from here, [loca.txt](ArduwarsFX/fxdata/loca.txt), but not map names, goals or story. |
+| [run.sh](run.sh), [ArduinoIDE/](ArduinoIDE/README.md) | How to build Arduwars FX. |
 
 ## How the game runs
 
 ```
- switch on                         ArduwarsFX.ino   setup()
+ switch on                         ArduwarsDX.ino   setup()
      |
      v
- start screen and menu  <----+     Title.h          (story map: Story.h)
+ start screen and menu  <----+     Title.h          titleScreens()   (story map: Story.h)
      |                       |
      v                       |
  new match or saved match    |     Turn.h           startMatch()
@@ -40,77 +41,118 @@ Start reading in [ArduwarsFX.ino](ArduwarsFX/ArduwarsFX.ino).
 ```
 
 A story mission has no result screen. It goes back to the story map. If you give up, there is none too.
-After the story's last mission the end credits roll.
 
-**The map lists.** The menu lines VS AI and VS PLAYER each pick a map from their own list. A map says in its file
-where it shows (`onePlayer`, `twoPlayer`) and under which heading (`category`). [tools/mapconv.py](tools/mapconv.py) sorts
-each list by heading, then by name, and bakes the order and the names. A map without a heading goes last, under
-OTHER. [Title.h](ArduwarsFX/Title.h) draws a heading as white letters on a black strip. The current heading stays
-pinned in the top row while its maps scroll by, and the next heading comes up from below. The cursor skips headings.
-A scroll bar shows where the cursor is in the list.
+**One round of the main loop.** While a player plays, the game draws the map, works a little on the fog, sends the
+picture to the screen, reads the buttons and thinks. It does this up to 50 times a second. The thinking must be
+short, or the picture comes late. So the computer player thinks in small pieces and shows a picture in between.
 
-The game draws the screen 100 times a second. Between two drawings it reads the buttons and thinks.
-The thinking must be short, or the picture flickers. So the computer player thinks in small pieces.
+**The computer player.** Each unit gives points to every tile it can reach and takes the best one. It only knows the
+enemy units that its own units and buildings see. Easy, Normal and Hard are three rows of numbers in
+[AI.h](ArduwarsDX/AI.h). They change how well it thinks, never its money, its luck or what it sees.
 
-The screen only knows black and white. The game switches very fast between two pictures, one dimmer.
-Your eye sees four shades.
+**The map lists.** VS AI and VS PLAYER each have their own list. A map says in its file where it shows
+(`onePlayer`, `twoPlayer`) and in which category. [mapconv.py](tools/mapconv.py) sorts each list by category, then by
+name. A map without a category goes last, under OTHER. In the map picker LEFT and RIGHT go to the next category.
+
+**The save.** The game saves at the start of each turn, into the file `AWSAVE.BIN` on the SD card. The file has room
+for two saves, written in turn. If the power goes in the middle of one, the other is still good.
+
+**The menus are finished pictures.** The strips, bands and shop panels lie on the card with their words and moving
+lines already in them. For the main menu, the options and the results, a list on the card also says which button leads
+to which picture ([nets.py](tools/nets.py)). `walk()` in [Title.h](ArduwarsDX/Title.h) follows it.
 
 ## How the map is drawn
 
-**Before the game.** [tools/mapconv.py](tools/mapconv.py) paints each map as one big picture: ground, roads,
-buildings and sea. It cuts the picture into squares of 32 by 32 pixels. Equal squares are stored only once.
-It paints the sea 16 times, each with different sun glints.
+The game keeps no finished map in memory. It makes every picture of the map new, from the SD card, one row of pixels
+after the other. So a picture is about the same work if the map stands still, moves or changes.
+
+**Before the game.** [mapconv.py](tools/mapconv.py) paints each map as one big picture: ground, roads, buildings and
+sea. [dxcard.py](tools/dxcard.py) cuts it into upright strips and packs them. The section "How the data is packed"
+below says how.
 
 **Where a tile goes.** The map is a field of diamonds, each 48 pixels wide and 24 high. Tile (column c, row r)
 sits at x = (c - r) * 24 and y = (c + r) * 12 on the map picture. The camera is the part of the picture you
-see. The D-pad moves it 2 pixels each picture, 4 while you hold A. The cursor is the tile under the middle
-of the screen.
+see. The D-pad moves it 2 pixels each picture, 4 while you hold A. The cursor is the tile a little under the middle
+of the screen. While you pick a target, it stands on the enemy's tile.
 
-**One layer.** Each layer is drawn in these steps, back to front:
+**First the lists, then the rows.** `drawMap()` in [MapDraw.h](ArduwarsDX/MapDraw.h) makes each picture like this:
 
 ```
- 1 map squares     up to 15 squares from the FX chip    MapView.h  drawMap()
- 2 fog             half of the pixels of a hidden tile  Rules.h    drawTiles()
- 3 move range      gray checker and a moving outline    Rules.h    drawTiles()
- 4 the draw list   units, flags, cursor, arrow,         MapView.h  drawMap()
-                   tops of trees, mountains, buildings
- 5 health numbers and capture bars
- 6 top bar                                              Turn.h     drawTopBar()
+ 1 notes which tiles in view have fog and which are in the move range     viewBits()
+ 2 lists what stands on the map: units, flags, cursor, arrow, numbers     listThings()
+ 3 starts to read the map's strip from the card                           runBegin()
+ 4 brings the pictures that the next rows need into memory                bringThings()
+ 5 makes the rows, from top to bottom                                     drawRows()
 ```
 
-**The draw list.** Units, flags and the cursor move, so they are not in the map picture. The game keeps a list
-of them. Each item has a key: how far back its tile is (the number c + r). Items with a small key are drawn first.
-Trees, mountains and buildings are tall. A unit right behind one must be partly hidden by it. So the list also
-holds the top of the tall tile: a piece of its picture, drawn again over the unit.
+The card sends one block after the other. While a block comes in, the game makes rows from it. It does not wait for
+the whole picture.
 
-**Make the list rarely.** Making the list takes time. The game makes it ahead, for the screen plus 32 pixels
-around it. It makes it again only when the camera leaves that area or a unit changes. The cursor's part of the
-list is made again when the cursor moves to another tile.
+**One row.** Each row goes through these steps, then it is copied into the screen's memory:
 
-**Small things.** Every 10 pictures the sea takes the next of its 16 painted versions. Each unit has 4 facings
-with 8 idle steps on the FX chip, and takes a new step every 8 pictures. A plane is drawn 14 pixels higher, with
-a shadow on its tile. The fog is one bit per tile, for the player whose turn it is.
+```
+ 1 unpack the row                              RowUnpack.h
+ 2 lay the clouds over it                      rowClouds()
+ 3 darken the tiles in the fog, draw the       rowGround()
+   outline of the move range
+ 4 lay units, flags and the cursor over it,    rowThings()
+   from the back to the front
+```
+
+**What hides a unit.** Trees, mountains and buildings are tall, and a unit behind one must be partly hidden. So each
+pixel of the map has a small number: how far in front the thing stands that it belongs to. A unit's pixel only shows
+if nothing in front of it stands there. The same numbers let the fog darken a tree as a whole, also where it
+reaches over the next tile.
+
+**The fog.** The map has 16 colors: 8 normal ones and a dark partner for each. To darken a pixel, the game
+changes one bit. In the fog every second pixel is dark and the others are black. The fog is one bit per tile, for the
+player whose turn it is. Against the computer it is always yours.
+
+**The clouds.** Some maps have clouds that drift over everything. They cover only some of the pixels, so you see what is
+under them. Your own units push them aside: around each one the clouds have a hole.
+
+**The top bar.** It stays in the screen's memory. The map leaves its pixels alone, and the game paints it again only when
+it changed.
+
+**Small things.** Each unit has 8 idle steps, but only one unit picture takes its next step in each picture, because every
+new one must come from the card. A plane is drawn 14 pixels higher, with a shadow on its tile. The glints on the sea
+are not in the map: the game puts them into the finished picture before it is sent, and takes them out again after.
+The story map is drawn from strips too.
+
+**Pictures at hand.** The pictures of units and small things that were just used stay in a part of the working memory, the
+cache. When it is full, the one that is needed last goes. If more different units stand side by side than fit, the
+game draws the rows in several runs.
 
 ## The code files
 
 | File | Its job |
 |---|---|
-| [ArduwarsFX.ino](ArduwarsFX/ArduwarsFX.ino) | Switch on, the main loop, saving the won missions. |
-| [Match.h](ArduwarsFX/Match.h) | Everything about the running match. This is also the save game. It also holds the few busiest variables, kept in spare CPU registers. |
-| [Turn.h](ArduwarsFX/Turn.h) | Letters and boxes, a player's turn, orders, buying, starting a match, the hack on map 15. |
-| [Rules.h](ArduwarsFX/Rules.h) | Walking, fighting, seeing, loading units onto carriers. Prices, strength and range of each unit, and who can hit whom. |
-| [MapView.h](ArduwarsFX/MapView.h) | The camera, the cursor and drawing the map. |
-| [Fog.h](ArduwarsFX/Fog.h) | The fog of war: which tiles you can not see. |
-| [AI.h](ArduwarsFX/AI.h) | The computer player: it moves, fights, captures, carries stuck soldiers on an Airlift or a Lander, and buys by chance: most times the unit that would destroy the most of your army's cash value, sometimes another. |
-| [Battle.h](ArduwarsFX/Battle.h) | The fight scene with its moving units. Hold A and it plays 3 times as fast. |
-| [Story.h](ArduwarsFX/Story.h) | The story map, the talking scenes and the end credits roll. |
-| [Title.h](ArduwarsFX/Title.h) | Start screen, menus and map lists, shop screen, credits card, result screen. |
-| [AWSounds.cpp](ArduwarsFX/AWSounds.cpp) | Music and beeps. |
-| [order.ld](ArduwarsFX/order.ld) | The order of the functions in program memory. [tools/order.py](tools/order.py) makes it. See trick 4. |
-| [ArduboyG.h](ArduwarsFX/ArduboyG.h), [SpritesU.hpp](ArduwarsFX/SpritesU.hpp) | Borrowed code by Peter Brown (tiberiusbrown): gray shades and picture drawing. |
+| [ArduwarsDX.ino](ArduwarsDX/ArduwarsDX.ino) | Switch on, the main loop, saving the won missions. |
+| [Match.h](ArduwarsDX/Match.h) | Everything about the running match. This is also the save game. |
+| [Turn.h](ArduwarsDX/Turn.h) | A player's turn, buying, fighting, capturing, starting and saving a match. |
+| [Orders.h](ArduwarsDX/Orders.h) | Picking a target and the list of orders. |
+| [Rules.h](ArduwarsDX/Rules.h) | Walking, damage, cover, seeing, loading units onto carriers. Prices, strength and range of each unit, and who can hit whom. |
+| [AI.h](ArduwarsDX/AI.h) | The computer player. |
+| [Leads.h](ArduwarsDX/Leads.h), [Charge.h](ArduwarsDX/Charge.h) | The characters, their ultimates, and the order SIGNAL that charges them. |
+| [MapView.h](ArduwarsDX/MapView.h) | The camera, the cursor, loading a map, the glints on the sea. |
+| [MapDraw.h](ArduwarsDX/MapDraw.h), [RowUnpack.h](ArduwarsDX/RowUnpack.h) | Drawing the map, unpacking its rows. |
+| [Fog.h](ArduwarsDX/Fog.h) | The fog's bits. Who sees what is in Rules.h. |
+| [Bar.h](ArduwarsDX/Bar.h) | The top bar. |
+| [Battle.h](ArduwarsDX/Battle.h) | The fight scene. |
+| [Story.h](ArduwarsDX/Story.h) | The story map and the talking scenes. |
+| [Title.h](ArduwarsDX/Title.h) | Start screen, menus, options, map and character picker, result screen. |
+| [Strips.h](ArduwarsDX/Strips.h), [Text.h](ArduwarsDX/Text.h) | Finished strips and bands, letters and boxes. |
+| [Music.h](ArduwarsDX/Music.h), [instruments.h](ArduwarsDX/instruments.h) | Music with 4 voices, and the sound effects. |
+| [Device.h](ArduwarsDX/Device.h) | The cache, unpacking pictures, simple drawing. |
+| [CardFile.h](ArduwarsDX/CardFile.h) | Finds the game's files on the SD card, reads them and writes the save. |
+| [Chip.h](ArduwarsDX/Chip.h) | Screen, buttons and clock of the CHGame. |
+| [Tables.h](ArduwarsDX/Tables.h) | Loads the tables of numbers from the card. |
+| [Features.h](ArduwarsDX/Features.h) | Switches for unfinished features. |
+| [SimTest.h](ArduwarsDX/SimTest.h) | Commands for tests, only in the simulator. |
+| [card.h](ArduwarsDX/card.h) | Where everything lies in the card file. `dxcard.py` makes it. |
+| [order.h](ArduwarsDX/order.h) | The order of the functions in program memory. [order.py](ArduwarsDX/tools/order.py) makes it. See trick 3. |
 
-All `.h` files are pulled into `ArduwarsFX.ino`, so the compiler sees the game as one big file.
-Only the music is compiled on its own.
+All `.h` files are pulled into `ArduwarsDX.ino`, so the compiler sees the game as one big file.
 
 ## Where the data lives
 
@@ -118,16 +160,16 @@ The game has no classes of its own. It keeps its data in simple groups, called s
 
 | Struct | What it holds | File |
 |---|---|---|
+| `AWKept` | All that is saved: the match, the characters, the options, the won missions. | Match.h |
 | `AWMatch` | The whole match. There is one, called `match`. | Match.h |
-| `AWUnit` | One unit: place, kind, health. Kinds 0 to 18, in this order: 0-2 soldiers, 3-9 vehicles, 10-13 aircraft, 14-17 boats, 18 Bulwark (a tough soldier). | Match.h |
+| `AWUnit` | One unit: place, kind, health. Kinds 0 to 20, in this order: 0-4 foot-units, 5-12 vehicles, 13-16 aircraft, 17-20 ships. | Match.h |
 | `AWBuilding` | One building: owner, how far it is captured. | Match.h |
-| `AWMapHeader` | The size of the map and where to find it on the FX chip. | MapView.h |
-| `AWDrawItem` | One thing to draw on the map. | MapView.h |
+| `AWLeads` | Who leads each side, and how far the ultimate is charged. | Match.h |
+| `AWMapHeader` | The size of the map and where to find it on the card. | Device.h |
+| `AWThing` | One thing to draw on the map. | MapDraw.h |
 | `AWList`, `AWBattle`, `AWStory` | The menu, the fight scene, the story map. | Turn.h |
 
-## How the DX packs its data
-
-This section is about Arduwars DX, the color version for the CHGame. The other sections still describe the FX game.
+## How the data is packed
 
 All pictures, maps, texts and music lie in one file on the SD card, `AWDATA.BIN`. The first version had 268 MB.
 Now it has 36.6 MB, and every picture still has all its pixels.
@@ -172,32 +214,26 @@ The game loads them into working memory, because the program memory is nearly fu
 
 ## How we made it fit
 
-The Arduboy is tiny. It has 29,696 bytes for the program and 2,560 bytes of working memory (RAM).
-The game uses 29,680 and 2,326. Here are the 10 biggest tricks.
+The CHGame has 50,944 bytes for the program and 18,416 bytes of working memory (RAM), plus 2,048 for the calls between
+functions. The game uses nearly all of both. Here are the biggest tricks.
 A number shows how many bytes a trick saved when we measured it.
 
-1. **Big things live on the FX chip.** Pictures, maps, words, story and music are there: about 9.8 MB.
-   Moving only the music there saved 353 bytes.
-2. **Strict compiler settings.** The compiler turns code into machine steps. 24 settings in
-   [platform.local.txt](ArduinoIDE/platform.local.txt) tell it to make the program small. Saves 3,308 bytes.
-   Only code that runs all the time is built to be fast. Building the code that lists what to draw
-   on the map small instead saved about 680 bytes.
-3. **USB is switched off.** The game does not talk to your computer. Saves 2,710 bytes and 138 bytes of RAM.
-   To upload a new game, hold DOWN while you switch on.
-4. **The functions sit in a clever order.** A call to a function less than 4 KB away takes 2 bytes of code.
-   A farther call takes 4. [tools/order.py](tools/order.py) finds an order that keeps functions that call each
-   other close, and writes it to [order.ld](ArduwarsFX/order.ld). `./run.sh order` makes it again. Saves 832 bytes.
-5. **Your computer does the homework.** The build paints each map in advance and finds the routes the
-   computer player follows. The Arduboy only looks them up. Preparing the start of a map this way saved 250 bytes.
-6. **The screen's memory is scratch paper.** To find where a unit can walk, the game needs 954 bytes for a
-   moment. It borrows them from the screen between two drawings, then wipes them.
-7. **Tiny, shared memory.** A unit takes 4 bytes, a building 1 byte. The whole match takes 270 bytes.
-   The top bar, the menu, the fight and the story map never show together, so they use the same bytes.
-8. **Use things twice.** The shop is the menu screen with other words (saves 380 bytes). The health number
-   on a unit is made of two boxes and a letter (saves 208 bytes).
-9. **Small numbers.** Short numbers need less code. The place of a text on screen fits in 1 byte
-   (saves 234 bytes). The place of a text on the FX chip fits in 2 bytes, not 3 (saves 264 bytes).
-10. **The busiest variables live in spare CPU registers.** The CPU has 3 spare bytes of registers that nothing
-    else uses. The game keeps its 8 busiest on/off switches and 2 busy numbers there. Reaching them takes 2 bytes
-    of code, a normal variable takes 4 to 8. Six functions also reach their block of data through one pointer.
-    Together this saves about 440 bytes.
+1. **Big things live on the SD card.** Pictures, maps, words, story, music and the tables of prices and damage are
+   there. The program memory is for code.
+2. **Our own drivers.** [Chip.h](ArduwarsDX/Chip.h) talks to the screen and the buttons itself, in place of the
+   CHGame library. Saves 2,800 bytes and 1,400 bytes of RAM.
+3. **The functions sit in a clever order.** A call to a function less than 2 KB away takes 2 bytes of code.
+   A farther call takes 4. [order.py](ArduwarsDX/tools/order.py) finds an order that keeps functions that call each
+   other close, and writes it to [order.h](ArduwarsDX/order.h). Saves about 1,500 bytes.
+4. **The two biggest blocks of memory come last.** Then all small variables lie so close together that one instruction
+   reaches them. Saves 700 bytes.
+5. **Strict compiler settings.** The compiler turns code into machine steps. 7 settings at the top of
+   [ArduwarsDX.ino](ArduwarsDX/ArduwarsDX.ino) tell it to make the program small. The last 5 save about 550 bytes.
+6. **Program parts on the card.** The program that unpacks a map row (254 bytes) and the one that draws the clouds
+   (504 bytes) come from the card into RAM.
+7. **Your computer does the homework.** The card file holds each map as a finished picture, and the routes that the
+   computer player follows. The CHGame only looks them up.
+8. **One place for many jobs.** The menu, the fight and the story map never show together, so they use the same
+   bytes. The rows on their way to the screen and the blocks from the card use the same buffer.
+9. **Use every free byte as cache.** A block of 4,120 bytes holds the map in play, and right behind it the pictures at
+   hand. A small map leaves more room for pictures.
