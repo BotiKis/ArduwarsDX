@@ -619,7 +619,7 @@ function drawTexPart(ctx, m, part, picture) {
   const [n, off, k, x, y, u, v] = part;
   ctx.save();
   if (off) { const [tx, ty] = isoPos(m, u, v); ctx.translate(tx, ty + 16); ctx.clip(groundClip(u + 1 < m.w, v + 1 < m.h)); ctx.translate(-tx, -ty - 16); }
-  const ch = at(rows(m), u, v), mask = ROUGH(ch) && ch !== '^' && roughMask(TERRAIN.find(q => q[0] === ch)[2]);
+  const ch = at(rows(m), u, v), mask = ROUGH(ch) && !MOUND(ch) && roughMask(TERRAIN.find(q => q[0] === ch)[2]);
   if (mask) {   // draw the piece alone, take away what stands on the tile, then lay it on
     const q = texCut.getContext('2d'), [tx, ty] = isoPos(m, u, v);
     q.globalCompositeOperation = 'source-over'; q.clearRect(0, 0, 48, 64);
@@ -641,8 +641,8 @@ function wallsOf(m) {
   const g = rows(m), { tiles } = tileIds(m); walls = [];
   for (let r = 0; r < m.h; r++) for (let c = 0; c < m.w; c++) {
     const [x, y] = isoPos(m, c, r), t = tiles[r * m.w + c], ch = g[r][c], land = landBridge(g, c, r);
-    if (ch === '^') walls.push([x, y, c, r, q => drawMound(q, 0, x, y)]);
-    if (['=', 'M'].includes(ch)) { const mask = raisedMask(t, ch === 'M'); if (mask) walls.push([x, y, c, r, q => q.drawImage(mask, x, y)]); }
+    if (MOUND(ch)) walls.push([x, y, c, r, q => drawMound(q, ch === 'M' ? 3 : 0, x, y)]);
+    if (ch === '=') { const mask = raisedMask(t); if (mask) walls.push([x, y, c, r, q => q.drawImage(mask, x, y)]); }
     const deck = ch === 'b' ? (jointSlot(g, c, r) ? jointSlot(g, c, r) - 40 : bridgeTile(g, c, r)) : land ? (land === 7 ? 59 : 60) : null;
     if (deck !== null) walls.push([x, y - 16, c, r, q => drawBuilding(q, deck, x, y - 16)]);
   }
@@ -670,6 +670,7 @@ function drawPlaced(ctx, m, p) {   // a piece where it stands
 }
 // A hill takes the color of the ground texture painted on its tile: the plains, the textures, then its mound in that look (tools/mapconv.py bake).
 const hillLook = n => n >= 583 && n < 647 ? 1 : n >= 647 && n < 775 ? 2 : 0;   // green, gray on rocky ground, yellow on sand and salt flats
+const MOUND = ch => ch === '^' || ch === 'M';   // a mountain stands on its ground the same way, look 3
 const drawMound = (ctx, look, x, y) => { if (art.tiles) ctx.drawImage(art.tiles, ...slot(775 + look), 48, 64, x, y - 16, 48, 64); };
 function hillLooks(m, textures) {   // "c,r" -> the slot of the texture that lies on top there
   const out = {};
@@ -680,15 +681,13 @@ function hillLooks(m, textures) {   // "c,r" -> the slot of the texture that lie
   return out;
 }
 const raisedMasks = {};
-function raisedMask(t, slope) {   // the road, hill or mountain on landscape tile t, a 48x48 picture: what differs from the plains, with the grass colors it encloses (tools/mapconv.py raised)
+function raisedMask(t) {   // the road on landscape tile t, a 48x48 picture: what differs from the plains, with the grass colors it encloses (tools/mapconv.py raised)
   const a = alphaOf('tiles'); if (!a || raisedMasks[t]) return raisedMasks[t];
   const px = (s, i) => { const [sx, sy] = slot(s), n = ((sy + 16 + Math.floor(i / 48)) * a.width + sx + i % 48) * 4; return a.data[n + 3] < 128 ? '' : a.data.slice(n, n + 3).join(); };
   let on = Array.from({ length: 2304 }, (_, i) => px(t, i) !== '' && px(t, i) !== px(15, i));
   const out = new Set(), todo = []; for (let i = 0; i < 2304; i++) if (!on[i] && (i % 48 === 0 || i % 48 === 47 || i < 48 || i >= 2256)) { out.add(i); todo.push(i); }
   while (todo.length) { const i = todo.pop(); for (const j of [i % 48 < 47 ? i + 1 : -1, i % 48 ? i - 1 : -1, i + 48, i - 48]) if (j >= 0 && j < 2304 && !on[j] && !out.has(j)) { out.add(j); todo.push(j); } }
   on = on.map((v, i) => !out.has(i) && px(t, i) !== '');
-  const near = (from, want) => from.map((_, i) => { for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) { const x = i % 48 + u, y = Math.floor(i / 48) + v; if (x >= 0 && y >= 0 && x < 48 && y < 48 && from[y * 48 + x] === want) return want; } return !want; });
-  if (slope) on = near(near(on, true), false);   // the lit side of a hill has loose grass colors
   const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d');
   on.forEach((v, i) => { if (v) x.fillRect(i % 48, Math.floor(i / 48), 1, 1); });
   return raisedMasks[t] = c;
@@ -1046,10 +1045,10 @@ function drawIso() {
       }
   }
   for (let s = 0; s < m.w + m.h - 1; s++) {
-    for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h) { const [x, y] = isoPos(m, c, r), t = tiles[r * m.w + c] === 18 ? 15 : tiles[r * m.w + c]; if (lay && stands(t)) stand(k => drawTerrain(k, t, x, y)); else drawTerrain(ictx, t, x, y); } }
+    for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h) { const [x, y] = isoPos(m, c, r), t = [18, 19].includes(tiles[r * m.w + c]) ? 15 : tiles[r * m.w + c]; if (lay && stands(t)) stand(k => drawTerrain(k, t, x, y)); else drawTerrain(ictx, t, x, y); } }
     for (const t of textures) if (t[5] + t[6] === s) drawTexPart(ictx, m, t);   // ground pieces lie on their own tile, textures in slot order under a dirt road
     for (const p of m.scenery) if (p[0] === DIRT) { const [c, r] = pieceCell(p); if (c + r === s) drawPiece(ictx, DIRT, ...pieceXY(m, p), dirtSlot(m, g, dirt, c, r)); }
-    for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && tiles[r * m.w + c] === 18) { const [x, y] = isoPos(m, c, r); stand(k => drawMound(k, m.hills?.[c + ',' + r] ?? hillLook(looks[c + ',' + r] || 0), x, y)); } }
+    for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && [18, 19].includes(tiles[r * m.w + c])) { const [x, y] = isoPos(m, c, r); stand(k => drawMound(k, tiles[r * m.w + c] === 19 ? 3 : m.hills?.[c + ',' + r] ?? hillLook(looks[c + ',' + r] || 0), x, y)); } }
     for (const [d, , p] of pieces) if (FLAT.has(p[0]) && Math.min(d + 1, m.w + m.h - 2) === s) drawPlaced(ictx, m, p);   // flat pieces lie on the ground: after the tiles around them, so no tile in front cuts them
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && g[r][c] === 'b') { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, jointSlot(g, c, r) ? jointSlot(g, c, r) - 40 : bridgeTile(g, c, r), x, y - 16)); } }
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && landBridge(g, c, r)) { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, landBridge(g, c, r) === 7 ? 59 : 60, x, y - 16)); } }
