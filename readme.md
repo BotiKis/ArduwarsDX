@@ -97,11 +97,11 @@ Take the enemy headquarters, or destroy every enemy unit. Story missions and you
 
 ## Units
 
-Your units are on the left in light blue, the enemy's are on the right in dark gray.
+You see each unit twice: yours on the left in light blue, the enemy's on the right in dark gray.
 
 ### On foot
 
-<p align="center"><img src="Assets/ReadmeAssets/units/foot.gif" width="828" alt="Four units on the map: Soldier, Mech, Specops, Bulwark. Yours on the left, the enemy\'s on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/foot.gif" width="828" alt="Four units on the map: Soldier, Mech, Specops, Bulwark. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Soldier:** cheap. Takes buildings.
 * **Mech:** slow, but made to break Tanks and Bulwarks.
@@ -110,9 +110,9 @@ Your units are on the left in light blue, the enemy's are on the right in dark g
 
 ### Vehicles
 
-<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-1.gif" width="828" alt="Four units on the map: Scout, Ram, Assist, Tank. Yours on the left, the enemy\'s on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-1.gif" width="828" alt="Four units on the map: Scout, Ram, Assist, Tank. Each one twice, yours on the left, the enemy's on the right."></p>
 
-<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-2.gif" width="828" alt="Four units on the map: Bigtank, Artillery, Rocket, Missiles. Yours on the left, the enemy\'s on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-2.gif" width="828" alt="Four units on the map: Bigtank, Artillery, Rocket, Missiles. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Scout:** a quick car that sees far.
 * **Ram:** New in DX. Breaks sandbags before it hits.
@@ -125,7 +125,7 @@ Your units are on the left in light blue, the enemy's are on the right in dark g
 
 ### Aircraft
 
-<p align="center"><img src="Assets/ReadmeAssets/units/aircraft.gif" width="828" alt="Four units on the map: Airlift, Heli, Fighter, Bomber. Yours on the left, the enemy\'s on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/aircraft.gif" width="828" alt="Four units on the map: Airlift, Heli, Fighter, Bomber. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Airlift:** flies 1 foot unit anywhere. No weapons.
 * **Heli:** flies and can hit everything.
@@ -134,7 +134,7 @@ Your units are on the left in light blue, the enemy's are on the right in dark g
 
 ### Ships
 
-<p align="center"><img src="Assets/ReadmeAssets/units/ships.gif" width="828" alt="Four units on the map: Gunboat, Lander, Cruiser, Battleship. Yours on the left, the enemy\'s on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/ships.gif" width="828" alt="Four units on the map: Gunboat, Lander, Cruiser, Battleship. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Gunboat:** a small boat. Hits land units and ships.
 * **Lander:** carries 2 foot units or vehicles over water. No weapons.
