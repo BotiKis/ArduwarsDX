@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="32" height="14" tilewidth="48" tileheight="24" infinite="0" nextlayerid="5" nextobjectid="689">
+<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="32" height="14" tilewidth="48" tileheight="24" infinite="0" nextlayerid="5" nextobjectid="795">
  <properties>
   <property name="money1" type="int" value="3000"/>
   <property name="money2" type="int" value="3000"/>
@@ -8,8 +8,8 @@
   <property name="twoPlayer" type="bool" value="true"/>
   <property name="category" value="Coast War"/>
  </properties>
- <tileset firstgid="1" source="tiles.tsx"/>
- <tileset firstgid="1000" source="units.tsx"/>
+ <tileset firstgid="1" source="../tiles.tsx"/>
+ <tileset firstgid="60" source="../units.tsx"/>
  <layer id="1" name="Terrain" width="32" height="14">
   <data encoding="csv">
 4,2,3,4,4,76,8,16,31,16,18,20,16,10,1,1,1,1,1,7,16,16,31,16,10,1,7,16,16,10,1,1,
@@ -674,89 +674,575 @@
   <object id="641" gid="96" x="542" y="272" width="48" height="64"/>
   <object id="642" gid="97" x="521" y="49" width="48" height="64"/>
   <object id="643" gid="93" x="587" y="51" width="48" height="64"/>
-  <object id="644" gid="231" x="408" y="144" width="48" height="64"/>
-  <object id="645" gid="263" x="432" y="144" width="48" height="64"/>
-  <object id="646" gid="215" x="360" y="216" width="48" height="64"/>
-  <object id="647" gid="247" x="384" y="216" width="48" height="64"/>
-  <object id="648" gid="263" x="528" y="288" width="48" height="64"/>
-  <object id="649" gid="219" x="552" y="240" width="48" height="64"/>
-  <object id="650" gid="215" x="552" y="264" width="48" height="64"/>
-  <object id="651" gid="247" x="576" y="264" width="48" height="64"/>
-  <object id="652" gid="209" x="600" y="264" width="48" height="64"/>
-  <object id="653" gid="222" x="504" y="288" width="48" height="64"/>
-  <object id="654" gid="231" x="552" y="336" width="48" height="64"/>
-  <object id="655" gid="231" x="600" y="336" width="48" height="64"/>
-  <object id="656" gid="247" x="192" y="24" width="48" height="64"/>
-  <object id="657" gid="247" x="240" y="24" width="48" height="64"/>
-  <object id="658" gid="263" x="192" y="96" width="48" height="64"/>
-  <object id="659" gid="231" x="216" y="96" width="48" height="64"/>
-  <object id="660" gid="263" x="240" y="96" width="48" height="64"/>
-  <object id="661" gid="247" x="240" y="120" width="48" height="64"/>
-  <object id="662" gid="201" x="264" y="72" width="48" height="64"/>
-  <object id="663" gid="215" x="504" y="24" width="48" height="64"/>
-  <object id="664" gid="231" x="504" y="48" width="48" height="64"/>
-  <object id="665" gid="247" x="528" y="24" width="48" height="64"/>
-  <object id="666" gid="263" x="528" y="48" width="48" height="64"/>
-  <object id="667" gid="247" x="528" y="72" width="48" height="64"/>
-  <object id="668" gid="215" x="552" y="72" width="48" height="64"/>
-  <object id="669" gid="263" x="576" y="48" width="48" height="64"/>
-  <object id="670" gid="247" x="576" y="24" width="48" height="64"/>
-  <object id="671" gid="263" x="240" y="288" width="48" height="64"/>
-  <object id="672" gid="231" x="264" y="288" width="48" height="64"/>
-  <object id="673" gid="215" x="264" y="312" width="48" height="64"/>
-  <object id="674" gid="231" x="264" y="336" width="48" height="64"/>
-  <object id="675" gid="247" x="288" y="312" width="48" height="64"/>
-  <object id="676" gid="263" x="288" y="336" width="48" height="64"/>
-  <object id="677" gid="215" x="216" y="312" width="48" height="64"/>
-  <object id="678" gid="231" x="216" y="336" width="48" height="64"/>
+  <object id="644" gid="234" x="384" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="645" gid="254" x="384" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="646" gid="236" x="384" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="647" gid="203" x="408" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="648" gid="231" x="408" y="144" width="48" height="64"/>
+  <object id="649" gid="212" x="408" y="168" width="48" height="64"/>
+  <object id="650" gid="235" x="432" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="651" gid="263" x="432" y="144" width="48" height="64"/>
+  <object id="652" gid="244" x="432" y="168" width="48" height="64"/>
+  <object id="653" gid="201" x="456" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="654" gid="225" x="456" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="655" gid="208" x="456" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="656" gid="250" x="336" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="657" gid="238" x="336" y="216" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="658" gid="252" x="336" y="240" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="659" gid="219" x="360" y="192" width="48" height="64"/>
+  <object id="660" gid="215" x="360" y="216" width="48" height="64"/>
+  <object id="661" gid="228" x="360" y="240" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="662" gid="251" x="384" y="192" width="48" height="64"/>
+  <object id="663" gid="247" x="384" y="216" width="48" height="64"/>
+  <object id="664" gid="260" x="384" y="240" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="665" gid="217" x="408" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="666" gid="209" x="408" y="216" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="667" gid="224" x="408" y="240" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="668" gid="222" x="504" y="288" width="48" height="64"/>
+  <object id="669" gid="204" x="504" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="670" gid="239" x="528" y="264" width="48" height="64"/>
+  <object id="671" gid="263" x="528" y="288" width="48" height="64"/>
+  <object id="672" gid="246" x="528" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="673" gid="215" x="552" y="264" width="48" height="64"/>
+  <object id="674" gid="229" x="552" y="288" width="48" height="64"/>
+  <object id="675" gid="211" x="552" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="676" gid="219" x="552" y="240" width="48" height="64"/>
+  <object id="677" gid="247" x="576" y="264" width="48" height="64"/>
+  <object id="678" gid="260" x="576" y="288" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="679" gid="209" x="600" y="264" width="48" height="64"/>
+  <object id="680" gid="224" x="600" y="288" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="681" gid="254" x="528" y="336" width="48" height="64"/>
+  <object id="682" gid="231" x="552" y="336" width="48" height="64"/>
+  <object id="683" gid="235" x="576" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="684" gid="263" x="576" y="336" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="685" gid="203" x="600" y="312" width="48" height="64"/>
+  <object id="686" gid="231" x="600" y="336" width="48" height="64"/>
+  <object id="687" gid="233" x="624" y="312" width="48" height="64"/>
+  <object id="688" gid="220" x="168" y="48" width="48" height="64"/>
+  <object id="689" gid="247" x="192" y="24" width="48" height="64"/>
+  <object id="690" gid="260" x="192" y="48" width="48" height="64"/>
+  <object id="691" gid="215" x="216" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="692" gid="228" x="216" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="693" gid="247" x="240" y="24" width="48" height="64"/>
+  <object id="694" gid="260" x="240" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="695" gid="209" x="264" y="24" width="48" height="64"/>
+  <object id="696" gid="224" x="264" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="697" gid="202" x="168" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="698" gid="222" x="168" y="96" width="48" height="64"/>
+  <object id="699" gid="235" x="192" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="700" gid="263" x="192" y="96" width="48" height="64"/>
+  <object id="701" gid="203" x="216" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="702" gid="231" x="216" y="96" width="48" height="64"/>
+  <object id="703" gid="235" x="240" y="72" width="48" height="64"/>
+  <object id="704" gid="263" x="240" y="96" width="48" height="64"/>
+  <object id="705" gid="247" x="240" y="120" width="48" height="64"/>
+  <object id="706" gid="201" x="264" y="72" width="48" height="64"/>
+  <object id="707" gid="225" x="264" y="96" width="48" height="64"/>
+  <object id="708" gid="203" x="504" y="24" width="48" height="64"/>
+  <object id="709" gid="231" x="504" y="48" width="48" height="64"/>
+  <object id="710" gid="235" x="528" y="24" width="48" height="64"/>
+  <object id="711" gid="263" x="528" y="48" width="48" height="64"/>
+  <object id="712" gid="247" x="528" y="72" width="48" height="64"/>
+  <object id="713" gid="201" x="552" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="714" gid="225" x="552" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="715" gid="209" x="552" y="72" width="48" height="64"/>
+  <object id="716" gid="254" x="240" y="288" width="48" height="64"/>
+  <object id="717" gid="238" x="240" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="718" gid="231" x="264" y="288" width="48" height="64"/>
+  <object id="719" gid="215" x="264" y="312" width="48" height="64"/>
+  <object id="720" gid="247" x="288" y="312" width="48" height="64"/>
+  <object id="721" gid="252" x="240" y="336" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="722" gid="228" x="264" y="336" width="48" height="64"/>
+  <object id="723" gid="260" x="288" y="336" width="48" height="64"/>
+  <object id="724" gid="695" x="768" y="264" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="725" gid="711" x="768" y="288" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="726" gid="695" x="768" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="727" gid="679" x="24" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="728" gid="663" x="24" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="729" gid="679" x="24" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="730" gid="666" x="408" y="240" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="731" gid="654" x="408" y="264" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="732" gid="668" x="408" y="288" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="733" gid="703" x="432" y="240" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="734" gid="695" x="432" y="264" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="735" gid="679" x="456" y="240" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="736" gid="682" x="432" y="216" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="737" gid="655" x="456" y="216" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="738" gid="695" x="480" y="216" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="739" gid="666" x="456" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="740" gid="699" x="480" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="741" gid="695" x="336" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="742" gid="679" x="360" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="743" gid="663" x="360" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="744" gid="681" x="384" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="745" gid="705" x="384" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="746" gid="689" x="384" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="747" gid="709" x="336" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="748" gid="676" x="360" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="749" gid="704" x="384" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="750" gid="679" x="312" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="751" gid="660" x="312" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="752" gid="688" x="336" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="753" gid="663" x="216" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="754" gid="679" x="216" y="336" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="755" gid="711" x="240" y="288" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="756" gid="693" x="240" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="757" gid="705" x="240" y="336" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="758" gid="673" x="264" y="288" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="759" gid="656" x="264" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="760" gid="654" x="552" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="761" gid="671" x="552" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="762" gid="695" x="576" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="763" gid="711" x="576" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="764" gid="663" x="552" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="765" gid="698" x="528" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="766" gid="686" x="528" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="767" gid="667" x="744" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="768" gid="663" x="744" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="769" gid="699" x="768" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="770" gid="695" x="768" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="771" gid="679" x="24" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="772" gid="660" x="24" y="216" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="773" gid="711" x="48" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="774" gid="692" x="48" y="216" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="775" gid="666" x="648" y="288" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="776" gid="699" x="672" y="288" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="777" gid="695" x="672" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="778" gid="667" x="696" y="288" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="779" gid="663" x="696" y="312" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="780" gid="711" x="96" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="781" gid="692" x="96" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="782" gid="679" x="120" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="783" gid="660" x="120" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="784" gid="688" x="144" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
  </objectgroup>
  <objectgroup id="3" name="units">
-  <object id="679" gid="1044" type="player2" x="162" y="258" width="24" height="24">
+  <object id="785" gid="104" type="player2" x="162" y="258" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="0"/>
    </properties>
   </object>
-  <object id="680" gid="1044" type="player2" x="186" y="234" width="24" height="24">
+  <object id="786" gid="104" type="player2" x="186" y="234" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="0"/>
    </properties>
   </object>
-  <object id="681" gid="1056" type="player2" x="162" y="234" width="24" height="24">
+  <object id="787" gid="116" type="player2" x="162" y="234" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="0"/>
    </properties>
   </object>
-  <object id="682" gid="1044" type="player1" x="594" y="114" width="24" height="24">
+  <object id="788" gid="104" type="player1" x="594" y="114" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="2"/>
    </properties>
   </object>
-  <object id="683" gid="1044" type="player1" x="618" y="90" width="24" height="24">
+  <object id="789" gid="104" type="player1" x="618" y="90" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="2"/>
    </properties>
   </object>
-  <object id="684" gid="1056" type="player1" x="618" y="114" width="24" height="24">
+  <object id="790" gid="116" type="player1" x="618" y="114" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="2"/>
    </properties>
   </object>
-  <object id="685" gid="1000" type="player1" x="402" y="282" width="24" height="24">
+  <object id="791" gid="60" type="player1" x="402" y="282" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="3"/>
    </properties>
   </object>
-  <object id="686" gid="1000" type="player2" x="378" y="66" width="24" height="24">
+  <object id="792" gid="60" type="player2" x="378" y="66" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="1"/>
    </properties>
   </object>
-  <object id="687" gid="1032" type="player2" x="546" y="66" width="24" height="24">
+  <object id="793" gid="92" type="player2" x="546" y="66" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="1"/>
    </properties>
   </object>
-  <object id="688" gid="1032" type="player1" x="234" y="282" width="24" height="24">
+  <object id="794" gid="92" type="player1" x="234" y="282" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="3"/>
    </properties>

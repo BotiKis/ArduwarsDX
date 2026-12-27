@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="21" height="13" tilewidth="48" tileheight="24" infinite="0" nextlayerid="5" nextobjectid="817">
+<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="21" height="13" tilewidth="48" tileheight="24" infinite="0" nextlayerid="5" nextobjectid="835">
  <properties>
   <property name="money1" type="int" value="3000"/>
   <property name="money2" type="int" value="3000"/>
@@ -844,14 +844,104 @@
   <object id="812" gid="124" x="480" y="288" width="48" height="64"/>
   <object id="813" gid="59" x="144" y="168" width="48" height="64"/>
   <object id="814" gid="59" x="384" y="168" width="48" height="64"/>
+  <object id="815" gid="590" x="216" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="816" gid="604" x="216" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="817" gid="631" x="240" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="818" gid="644" x="240" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="819" gid="599" x="264" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="820" gid="612" x="264" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="821" gid="631" x="288" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="822" gid="644" x="288" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="823" gid="593" x="312" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="824" gid="608" x="312" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="825" gid="599" x="24" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="826" gid="612" x="24" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="827" gid="625" x="48" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="828" gid="640" x="48" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="829" gid="622" x="480" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="830" gid="636" x="480" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="831" gid="599" x="504" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="832" gid="612" x="504" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
  </objectgroup>
  <objectgroup id="3" name="units">
-  <object id="815" gid="60" type="player1" x="18" y="162" width="24" height="24">
+  <object id="833" gid="60" type="player1" x="18" y="162" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="0"/>
    </properties>
   </object>
-  <object id="816" gid="60" type="player2" x="498" y="162" width="24" height="24">
+  <object id="834" gid="60" type="player2" x="498" y="162" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="2"/>
    </properties>
