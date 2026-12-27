@@ -125,6 +125,51 @@ The game has no classes of its own. It keeps its data in simple groups, called s
 | `AWDrawItem` | One thing to draw on the map. | MapView.h |
 | `AWList`, `AWBattle`, `AWStory` | The menu, the fight scene, the story map. | Turn.h |
 
+## How the DX packs its data
+
+This section is about Arduwars DX, the color version for the CHGame. The other sections still describe the FX game.
+
+All pictures, maps, texts and music lie in one file on the SD card, `AWDATA.BIN`. The first version had 268 MB.
+Now it has 36.6 MB, and every picture still has all its pixels.
+
+[tools/dxcard.py](tools/dxcard.py) makes the file and packs it. [play.sh](play.sh) runs it again after a change in `Assets/` or `tools/`.
+
+The CHGame has little memory, a picture has only 33 ms, and the card gives 512 bytes at a time (a block).
+So everything is packed in small pieces, and the game can unpack each piece without the others.
+
+| What | How it is packed | Packed by | Unpacked by |
+|---|---|---|---|
+| Full pictures: menus, story, credits, shop, battle backgrounds | Block by block | [pack.cpp](tools/pack.cpp) | `unpackBlock()` in [Device.h](ArduwarsDX/Device.h) |
+| Battle maps and the overworld | Row by row | `packRow()` and `mapStrip()` in [dxcard.py](tools/dxcard.py) | [RowUnpack.h](ArduwarsDX/RowUnpack.h), called in [MapDraw.h](ArduwarsDX/MapDraw.h) |
+| Clouds on battle maps | Behind the map's rows, laid over the map live | [mapfog.py](tools/mapfog.py) and `packRow()` | [rowclouds.S](tools/rowclouds.S), in the simulator `rowClouds()` in [MapDraw.h](ArduwarsDX/MapDraw.h) |
+
+**Full pictures.** Each block is packed in the way of LZ4, a known packing method. It is a row of steps. A step says
+"take the next bytes as they are" or "copy 3 to 66 bytes from further back in this block". Many blocks are the same:
+of 257,349 only 89,637 are different. Where 3 or more blocks in a row were there before, they are not stored again.
+A list says where each block begins. This makes 20 MB out of 132.
+
+**Maps.** A map is cut into upright strips, 176 pixels wide, one every 48 pixels. The screen is 128 pixels wide, so
+each view lies in one strip. Each row is packed in groups of 8 pixels:
+
+| The 8 pixels | Room, after 1 bit that says if they are new |
+|---|---|
+| The same as the group to the left | nothing more |
+| One color | 1 byte |
+| Two colors | 2 bytes |
+| More colors | 5 bytes |
+
+On battle maps a row also says how far in front its trees, mountains and buildings stand. So a unit can walk behind them.
+A list says where every 16th row begins. The game starts there and goes past the rows it does not need.
+
+**Clouds.** The game lays them over the map anew in each picture, so the card needs them only once.
+Painted into the maps, one copy for each step they drift, they took about 30 MB.
+The few clouds of the overworld are still painted in.
+
+**The unpackers.** The program that unpacks a map row and the one that draws the clouds lie on the card too.
+The game loads them into working memory, because the program memory is nearly full.
+
+**Not packed.** Texts, tables and music. Units and other small sprites are not packed either, they just lie there without their see-through edges.
+
 ## How we made it fit
 
 The Arduboy is tiny. It has 29,696 bytes for the program and 2,560 bytes of working memory (RAM).
