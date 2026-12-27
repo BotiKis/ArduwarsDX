@@ -24,8 +24,60 @@ static __attribute__((noinline)) bool write(uint32_t lba, const uint8_t *from) {
   release();
   return ok;
 }
+// Reading in a run at 24 MHz: the card sends one block after the other, and each comes into RAM by itself (DMA) while the program does something else.
+// The technique is the library's (sd::stream). A run costs about 0.6 ms once and 0.2 ms a block, a block alone at 12 MHz about 1.5 ms.
+static bool begin(uint32_t lba) {
+  claim();
+  spiSet(SPI_MASTER | SPE);
+  return wait(false) == 0xFF && !cmd(18, hc ? lba : lba << 9);
+}
+static __attribute__((noinline)) void end() { cmd(12, 0); release(); }
+static __attribute__((noinline)) bool blockIn(uint8_t *to) {   // the next block of the run begins to come. False: the card stopped
+  static const uint8_t fill = 0xFF;
+  if (wait(true) != 0xFE) return false;
+  DMA1_Channel2->PADDR = (uint32_t)&SPI1->DATAR;
+  DMA1_Channel2->MADDR = (uint32_t)to;
+  DMA1_Channel3->MADDR = (uint32_t)&fill;
+  DMA1_Channel2->CNTR = DMA1_Channel3->CNTR = 512;
+  DMA1_Channel2->CFGR = 0x3081;
+  SPI1->CTLR2 = 3;   // before the sending starts: an interrupt in between would lose bytes
+  DMA1_Channel3->CFGR = 0x2011;
+  return true;
+}
+static inline __attribute__((always_inline)) uint32_t missing() { return DMA1_Channel2->CNTR; }   // so many bytes of it are still to come
+static __attribute__((noinline)) void blockEnd() {
+  while (missing()) {}
+  SPI1->CTLR2 = 2;
+  DMA1_Channel2->CFGR = DMA1_Channel3->CFGR = 0;
+  xfer(0xFF);   // the CRC16, not checked
+  xfer(0xFF);
+}
+// The next block of the run into the same place, once the last one is in. False: it takes long to come, blockIn waits for it.
+RAMFUNC(awNext) static bool blockNext(uint8_t *) {
+  SPI1->CTLR2 = 2;
+  DMA1_Channel2->CFGR = DMA1_Channel3->CFGR = 0;
+  auto swap = [] { SPI1->DATAR = 0xFF; while (!(SPI1->STATR & RXNE)) {} return SPI1->DATAR & 255; };
+  swap();
+  swap();
+  for (int n = 200; swap() != 0xFE;) if (!--n) return false;
+  DMA1_Channel2->CNTR = DMA1_Channel3->CNTR = 512;
+  DMA1_Channel2->CFGR = 0x3081;
+  SPI1->CTLR2 = 3;
+  DMA1_Channel3->CFGR = 0x2011;
+  return true;
+}
 }
 #pragma GCC pop_options
+#else   // the simulator's card: a block is there at once
+namespace card {
+static uint32_t next;
+static bool begin(uint32_t lba) { next = lba; return true; }
+static bool blockIn(uint8_t *to) { return sd::read(next++, to); }
+static uint32_t missing() { return 0; }
+static void end() {}
+static void blockEnd() {}
+static bool blockNext(uint8_t *to) { return blockIn(to); }
+}
 #endif
 constexpr uint32_t SaveBlock = 0x80000000;   // cardBlock(SaveBlock + 0 or 1): the save's blocks
 static uint32_t saveLba;
@@ -45,7 +97,9 @@ static __attribute__((noinline)) uint32_t nextCluster(uint32_t c, uint8_t *b) {
   const uint32_t n = volume.wide ? *(const uint32_t *)p & 0xFFFFFFF : half(p), last = volume.wide ? 0xFFFFFF7 : 0xFFF7;   // from there on: bad, or the end
   return n < last ? n : 0;
 }
+static void runEnd();
 static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in too many pieces
+  runEnd();
   saveLba = 0;
   if (!sd::init() || !sd::read(0, b)) return 0;
   uint32_t base = 0;
@@ -107,17 +161,44 @@ static int cardOpen(uint8_t *b) {   // how many runs, 0: no card, no file, or in
 static uint8_t simSave[2][512];
 static bool saveWrite(int i, const uint8_t *b) { memcpy(simSave[i], b, 512); return true; }
 #else
-static bool saveWrite(int i, const uint8_t *b) { return card::write(saveLba + i, b); }
+static bool saveWrite(int i, const uint8_t *b) { runEnd(); return card::write(saveLba + i, b); }
 #endif
-static bool cardRead(uint32_t n, int count, uint8_t *b) {
-#ifdef CHSIM
-  if (n >= SaveBlock) { memcpy(b, simSave[n & 1], 512); return true; }
-#else
-  if (n >= SaveBlock) return sd::read(saveLba + (n & 1), b);
-#endif
-  for (int i = 0; i < count; i++) {
-    if (n < cardRuns[i].blocks) return sd::read(cardRuns[i].lba + n, b);
-    n -= cardRuns[i].blocks;
-  }
+// The run that is open: its next block, 0 for none, and where its piece of the file ends.
+static uint32_t runNext, runLast;
+static __attribute__((noinline)) void runEnd() { if (runNext) card::end(); runNext = 0; }   // before anything else uses the wires
+// The card looks for block n of the file, half a millisecond: it can be asked before there is time for the block. Nothing to do when it is the open run's next one.
+static __attribute__((noinline)) bool runBegin(uint32_t n, int count) {
+  if (runNext && n == runNext && n != runLast) return true;
+  runEnd();
+  uint32_t at = n;
+  int i = 0;
+  for (; i < count && at >= cardRuns[i].blocks; i++) at -= cardRuns[i].blocks;
+  if (i >= count) return false;
+  runLast = n - at + cardRuns[i].blocks;
+  runNext = n;
+  if (card::begin(cardRuns[i].lba + at)) return true;
+  runEnd();
   return false;
+}
+// Block n begins to come into b (card::missing, card::blockEnd).
+static __attribute__((noinline)) bool blockComes(uint32_t n, int count, uint8_t *b) {
+  if (!runBegin(n, count)) return false;
+  runNext = n + 1;
+  if (card::blockIn(b)) return true;
+  runEnd();
+  return false;
+}
+static bool cardRead(uint32_t n, int count, uint8_t *b) {
+  if (n >= SaveBlock) {
+#ifdef CHSIM
+    memcpy(b, simSave[n & 1], 512);
+    return true;
+#else
+    runEnd();
+    return sd::read(saveLba + (n & 1), b);
+#endif
+  }
+  if (!blockComes(n, count, b)) return false;
+  card::blockEnd();
+  return true;
 }

@@ -3,6 +3,7 @@
 constexpr uint8_t NoOrder = 254;
 static uint8_t placeTarget;   // ATTACK: the enemy
 static void sight(int x, int y, bool on, int tick) {    // x odd or even: a picture for each
+  if (y < BarH + 20) barDrawn = false;   // over the top bar: it is painted again
   if (on) stamp(SightStamp + ((tick >> 3 & 1) * 2 + (x & 1)) * 5, (x & ~1) - 20, y - 20, 41);
   else stamp(DotStamp + (x & 1) * 3, (x & ~1) - 20, y - 11, 23);
 }
@@ -13,27 +14,20 @@ static __attribute__((noinline)) uint8_t aimFirst() {
   auto fx = [&](int i) { return unitX(enemy(foes[i])) + 12; };
   auto fy = [&](int i) { return unitTop(enemy(foes[i])) + 12; };
   uint8_t result;
-  int was = -1;   // the enemy in the last picture
   aimOn = cursorOn = cursorShown = true;   // the map draws its cursor on the enemy's tile, in its place among the units
   for (int tick = 0; ; tick++) {
     AWUnit &e = enemy(foes[chosen]);
     cursorC = e.c;
     cursorR = e.r;
-    if (was != chosen) { face(selected(), e.c, e.r); mapChanged = true; }   // the unit looks at the enemy under the sight
+    face(selected(), e.c, e.r);   // the unit looks at the enemy under the sight
     const int cx = fx(chosen), cy = fy(chosen);
-    const bool moved = glideTo(within(camX, cx - WIDTH + 28, cx - 28), within(camY, cy - HEIGHT + 44, cy - BarH - 24));   // only as far as the enemy needs
-    if (was != chosen) prepareCursor();
+    glideTo(within(camX, cx - WIDTH + 28, cx - 28), within(camY, cy - HEIGHT + 44, cy - BarH - 24));   // only as far as the enemy needs
     drawScene();
-    if (was != chosen || moved) viewAgain();
-    else redrawPart({ cx - 24, cy - 21, cx + 25, tileY(e.c, e.r) + 41, 0 });   // still: a clean map only under the sight. All of it is too slow
-    was = chosen;
-    setClip(0, 0, WIDTH, HEIGHT);
     for (int i = 0; i < count; i++) if (i != chosen) sight(fx(i) - camX, fy(i) - camY, false, tick);
     sight(cx - camX, cy - camY, true, tick);
     stamp(HintStamp, 0, HintTop, 16);
     hint(HintStamp + 2, army());
     noClip();
-    over = { 0, HEIGHT, 0, HEIGHT };   // no box: the map moves on under it
     nextPicture();
     if (confirmed()) { result = OAttack; break; }
     if (justPressed(A_BUTTON)) { result = NoOrder; break; }
@@ -49,7 +43,6 @@ static __attribute__((noinline)) uint8_t aimFirst() {
   }
   placeTarget = foes[chosen];
   aimOn = cursorShown = false;
-  prepareCursor();
   drawAll = true;
   return result;
 }
@@ -69,9 +62,8 @@ static uint8_t orderList(int shown, int backX, int backY) {
   uint8_t result;
   while (true) {
     drawScene();
-    if (cardHit) { viewAgain(); cardHit = false; }   // the map under it hits it
+    cardHit = false;
     s.draw(y);
-    coverAll();
     nextPicture();
     if (confirmed()) { result = list[s.chosen]; break; }
     if (shown >> OReturn & 1 && backed()) { result = OReturn; break; }
@@ -80,7 +72,7 @@ static uint8_t orderList(int shown, int backX, int backY) {
     s.chosen = stepChoice(was, s.count);
     if (s.chosen != was) cardHit = true;
   }
-  closeCard(0, HEIGHT);
+  spot = 0;
   if (result != OAttack) glideCam(backX, backY);   // ATTACK: the camera stays for the target
   return result;
 }

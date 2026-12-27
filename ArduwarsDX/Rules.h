@@ -335,52 +335,13 @@ static void buildPath(uint8_t c, uint8_t r) {
   arrowOn = true;
 }
 
-// ---- Drawing, in the clip rectangle ----
+// ---- The arrow ----
 
-// Fills tiles: the move range or the fog. Both are a set of ground diamonds.
-// The range: thin dotted lines between the tiles in light blue, and an outline with marching
-// dashes runs around the whole area.
-// The fog: a black checker over the dark colors, no outline. It sticks to the map.
-static bool inTiles(int8_t c, int8_t r, bool fog) { return fog ? uint8_t(c) < mapW && uint8_t(r) < mapH && isFog(c, r) : inRange(c, r); }
-// Ground first, then the outline over all of it: `ground` picks which.
-static void drawTiles(uint8_t phase, bool fog, bool ground) {
-  int sLo = max((camY + clipY0 - 40) / 12, 0), sHi = min((camY + clipY1 - 16) / 12, mapW + mapH - 2);
-  uint32_t keep[2];   // for even and odd rows on screen: 8 pixels, the first one is even
-  for (int i = 0; i < 2; i++) keep[i] = (i + camX + camY) & 1 ? 0x07070707u : 0x70707070u;   // the fog
-  const int s4 = ((camX + phase) & 7) * 4;
-  const uint32_t march = 0x99990000u >> s4 | 0x99990000u << (-s4 & 31);   // the outline: 4 pixels of each color
-  for (int s = sLo; s <= sHi; s++) {
-    int middle = s * 12 + 28 - camY;
-    for (int c = max(s - mapH + 1, 0); c <= min(s, mapW - 1); c++) {
-      int r = s - c;
-      int x = tileX(c, r) - camX;
-      if (x >= clipX1 || x + 48 <= clipX0 || !inTiles(c, r, fog)) continue;
-      if (middle - 12 >= clipY1 || middle + 12 < clipY0) continue;
-      if (ground && !fog) {   // on the two upper sides of each tile
-        for (int d = 0; d <= 12; d++) for (int k = 0; k < 2; k++) { const int at = x + (k ? 47 - 2 * d : 2 * d); span(middle - d, at, at + 1, 0, 0xEEEEEEEEu); }
-        continue;
-      }
-      if (ground) for (int dy = max(-12, clipY0 - middle), last = min(12, clipY1 - 1 - middle); dy <= last; dy++) {
-        int d = dy < 0 ? -dy : dy;
-        int y = middle + dy;
-        span(y, x + (d ? 2 * d - 1 : 0), x + min(49 - 2 * d, 48), keep[y & 1], 0);
-      }
-      if (ground) continue;
-      // The outline: 2 rows along each side whose neighbor is not in the range.
-      static const int8_t near[4][2] = { { -1, 0 }, { 0, -1 }, { 0, 1 }, { 1, 0 } };   // up left, up right, down left, down right
-      for (int d = 0; d < 4; d++) {
-        if (inTiles(c + near[d][0], r + near[d][1], false)) continue;
-        for (int h = -1; h <= 12; h++)
-          span(d & 2 ? middle + h : middle - h, x + (d & 1 ? max(45 - 2 * h, 24) : max(2 * h - 1, 0)), x + (d & 1 ? min(49 - 2 * h, 48) : min(2 * h + 3, 24)), 0, march);
-      }
-    }
-  }
-}
-
-// The arrow: one tile picture per step of the path, in path order, later tiles over earlier ones.
+// One tile picture per step of the path, in path order, later tiles over earlier ones: f(tile picture, c, r) for each.
 // Tiles from Assets/Gamesprites/map/arrow_48x24.png (tools/arrowart.py): starts 0-3 by direction, straights
 // 4-5 by axis, corners 6-9 by the two neighbors they join, heads 10-13 by direction.
-static __attribute__((noinline)) void drawArrow() {
+bool arrowNew;   // the path changed since its pieces came into RAM
+template <class F> static void arrowSteps(F f) {
   uint8_t c = startC, r = startR, from = 0;
   for (int i = 0; i <= pathLength; i++) {
     int d = i < pathLength ? pathDir[i] : from, tile;
@@ -391,12 +352,28 @@ static __attribute__((noinline)) void drawArrow() {
       int back = from ^ 2;   // the neighbors it joins are next to each other: the lower one names the corner
       tile = 6 + (((back + 1) & 3) == d ? back : d);
     }
-    int x = tileX(c, r) - camX, y = tileY(c, r) + 16 - camY;
-    if (inClip(x, y, x + 48, y + 24)) drawPicture(PicArrow + tile, x, y, loading ? DrawWhole : 0);
+    f(tile, c, r);
     c += dirCR[d][0];
     r += dirCR[d][1];
     from = d;
   }
+}
+static int arrowPack(uint8_t *to) {   // the pieces this path needs, two halves a tile, into the cache: where each one lies, then the pieces
+  uint32_t need = 0;
+  arrowSteps([&](int tile, int, int) { need |= 3 << tile * 2; });
+  uint16_t at[ArrowParts + 1];
+  memcpy(at, cardBlock(StripBlock + ArrowBlocks), sizeof at);
+  int n = 2 * ArrowParts;
+  for (int k = 0; k < int(ArrowParts); k++) if (need >> k & 1) {
+    ((uint16_t *)to)[k] = n;
+    for (int j = at[k]; j < at[k + 1] && n < ArrowRoom; j++) to[n++] = cardBlock(StripBlock + ArrowBlocks + j / 512)[j % 512];
+  }
+  return n;
+}
+static void drawArrow() {   // over the cursor, under the units
+  if (arrowNew) { const int s = findSlot(ArrowTag); if (s != NoSlot) dropSlot(s); }
+  arrowNew = false;
+  arrowSteps([](int tile, int c, int r) { for (int i = 0; i < 2; i++) addThing(0, ArrowTag, tileX(c, r), tileY(c, r) + 16, 99, 0, tile * 2 + i); });
 }
 
 // ---- Sight, from Arduwars 1.1 ----
@@ -411,7 +388,6 @@ static int sightOf(const AWUnit &u) { return unitSight[u.kind()] + u.high; }
 
 static void setFog(uint8_t c, uint8_t r, bool fog) {
   if (fog == bitAt(fogBits, r * 32 + c)) return;
-  fogChanged = true;
   if (fog) setBit(fogBits, r * 32 + c);
   else clearBit(fogBits, r * 32 + c);
 }
@@ -461,7 +437,6 @@ static void labCheck() {
   }
 }
 
-static __attribute__((noinline)) void fogReady() { fogDone = fogChanged; fogChanged = false; }   // a piece of fog work is through
 
 static bool seenBy(uint8_t side, int c, int r) {
   int me = side + 1;
@@ -495,7 +470,7 @@ static void fogSweepStart() {
 }
 static void fogSweep(int tiles) {
   for (; tiles; tiles--) {
-    if (sweepR == mapH) { fogSweeping = false; fogReady(); return; }
+    if (sweepR == mapH) { fogSweeping = false; cardHit = true; return; }   // under a band the map stands still until here
     setFog(sweepC, sweepR, !seenBy(viewer, sweepC, sweepR));
     if (++sweepC == mapW) { sweepC = 0; sweepR++; }
   }
@@ -503,7 +478,7 @@ static void fogSweep(int tiles) {
 static void computeFog() {
   fogSweepStart();
   while (fogSweeping) fogSweep(255);
-  mapChanged = true;
+  barDrawn = false;
 }
 
 // After a change (a walk, a lost unit, a capture) the tiles around up to 2 places are checked again in the
@@ -524,7 +499,7 @@ static void fogStep(int tiles) {
     work.fog.row = 0;
     work.fog.c[0] = work.fog.c[1];
     work.fog.r[0] = work.fog.r[1];
-    if (!--work.fog.jobs) fogReady();
+    work.fog.jobs--;
   }
 }
 

@@ -17,7 +17,7 @@
 # - the nets of the screens made of finished pictures (nets.py), in the data part: where each button leads.
 # - the songs (block MusicBlock on), made by songs.py from Assets/Music/tunes.txt, 16 pieces of 32 bytes a block.
 import multiprocessing, os, re, struct, sys
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, unitsheet, arrowart
@@ -77,27 +77,6 @@ def outline(rows, plane=False):   # a plane has no room for it above its first r
     ring = lambda x, y: 9 if (y >= 0 or not plane) and any(at(x + a, y + b) is not None for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))) else None
     return [[ring(x, y) if at(x, y) is None else at(x, y) for x in range(-1, w + 1)] for y in range(-1, h + 1)]
 
-def twoPieces(rows, x0, y0):   # one piece, else cut across or down, as near the middle as each half has at most 7 colors, else two that overlap. None: it does not fit
-    def cut(rows, x, y):   # three pieces when a row has more than 7 colors: too many
-        try: return pieces(rows, x, y)
-        except ValueError: return [None] * 3
-    p = cut([r[:] for r in rows], x0, y0)
-    if len(p) == 1: return p
-    for down in (False, True):
-        n = len(rows[0]) if down else len(rows)
-        for c in sorted(range(1, n), key=lambda c: abs(2 * c - n)):
-            p = (cut([r[:c] for r in rows], x0, y0) + cut([r[c:] for r in rows], x0 + c, y0) if down
-                 else cut([r[:] for r in rows[:c]], x0, y0) + cut([r[:] for r in rows[c:]], x0, y0 + c))
-            if len(p) == 2: return p
-    n, has = len(rows), lambda part: {v for r in part for v in r if v is not None}   # else both halves hold the rows from b to a and share their colors there, as few rows as it takes
-    for a, b in sorted(((a, b) for a in range(1, n + 1) for b in range(a)), key=lambda q: (q[0] - q[1], abs(sum(q) - n))):
-        up, low = has(rows[:b]), has(rows[a:])
-        for v in sorted(has(rows) - up - low): (up if len(up) < 7 else low).add(v)
-        if max(len(up), len(low)) > 7: continue
-        p = (cut([r[:] if y < b else [v if v in up else None for v in r] for y, r in enumerate(rows[:a])], x0, y0)
-             + cut([r[:] if y >= a else [None if v in up else v for v in r] for y, r in enumerate(rows)][b:], x0, y0 + b))
-        if len(p) == 2: return p
-
 def fewest(rows):   # a big colorful picture: cut in two from top to bottom where that takes the fewest pieces, each half in rows as long as 7 colors and the room last
     def stack(rows, x0):
         out, y = [], 0
@@ -118,11 +97,6 @@ def fewest(rows):   # a big colorful picture: cut in two from top to bottom wher
         cuts.append(None if a is None or b is None else a + b)
     return min((c for c in cuts if c), key=len)
 
-def box(parts):   # around the pieces: x0, y0, x1, y1
-    s = lambda v: v - (v > 127) * 256
-    return (min(s(p[2]) for p in parts), min(s(p[3]) for p in parts),
-            max(s(p[2]) + p[0] * 8 for p in parts), max(s(p[3]) + p[1] for p in parts))
-
 def paint(parts, w, h, x0=0, y0=0):   # the check: pieces back to rows
     out = [[None] * w for _ in range(h)]
     for p in parts:
@@ -133,29 +107,75 @@ def paint(parts, w, h, x0=0, y0=0):   # the check: pieces back to rows
                 if v: out[y - y0 + j][x - x0 + i] = p[4 + v // 2] >> v % 2 * 4 & 15
     return out
 
-def lift(g): return 5 if g & 8 else 9 if g & 15 == 2 else 4 if g & 15 == 6 else 0   # liftAt in MapView.h
-
-def layouts(pic, w, h, grid, s='Map'):   # the map picture as V, H, S, U, C, the start of each and blocks per row of V, H, S
-    W, H = (w + h) * 24 + 2 * Left, (w + h) * 12 + 48 + Top
-    W, H = (W + 255) // 256 * 256, (H + 255) // 256 * 256
-    big = Image.new('RGB', (W, H), color.rgb(color.Sets[s][0]))
-    big.paste(pic.convert('RGB').crop((0, 0, W - Left, H - Top)), (Left, Top))
+CloudSlab, Clouds = 14, ((520, 82), (568, 84), (612, 84), (487, 42), (535, 42), (583, 42))   # the clouds of the overworld and the first slab with one of them
+SlabLeft, SlabTop = 48, 44   # black columns left of and rows above the map picture: the camera goes no further (updateMapView in MapView.h)
+def slabs(pic, depth, w, h, s='Map'):
+    """The map picture as the game reads it (MapDraw.h): a slab every 24 columns, 7 columns of 24 pixels each. A row is 128 bytes, 4 rows a block:
+    84 bytes of colors, 2 pixels each, then for each column 2 x 3 bytes, bit 0 and bit 1 of a number for each pixel: how many diagonals in front of the
+    tile whose ground is there the tile stands that the thing on the pixel belongs to (0: the ground, 3: 3 and more). Then a byte that says which
+    columns have such things and one for those a unit shows through.
+    -> the slabs one behind the other, the blocks of one."""
+    wide, rows = (w + h) * 24, (SlabTop + (w + h) * 12 + 63 + 3) // 4 * 4
+    count = (wide - 32) // 24 + 1
+    W = count * 24 + 144
     known = {**color.Index[s], (0, 0, 0): 0}
-    px = [known[v] for v in big.getdata()]
-    def cut(x, y, bw, bh):   # 2 pixels a byte, the left one low, as the screen buffer
-        out = bytearray()
-        for j in range(y, y + bh):
-            row = [px[j * W + i] if 0 <= i < W and 0 <= j < H else 0 for i in range(x, x + bw)]
-            out += bytes(row[i] | row[i + 1] << 4 for i in range(0, bw, 2))
-        return bytes(out).ljust(512, b'\0')
-    parts = [b''.join(cut(x, y, bw, bh) for y in range(0, H, bh) for x in range(0, W, bw)) for bw, bh in ((4, 256), (256, 4), (32, 32))]
-    at = lambda c, r: ((c - r) * 24 + (h - 1) * 24 + Left, (c + r) * 12 + Top)
-    tiles = [(*at(c, r), lift(grid[r * w + c])) for r in range(h) for c in range(w)]
-    parts.append(b''.join(cut(x + 11, y + 10 - l - 14, 26, 39) for x, y, l in tiles))
-    parts.append(b''.join(cut(x, y + 16, 48, 12) + cut(x, y + 28, 48, 12) for x, y, l in tiles))
-    return parts, px, W
+    def frame(im, mode): out = Image.new(mode, (W, rows)); out.paste(im, (SlabLeft, SlabTop)); return out
+    idx = bytes(known[v] for v in frame(pic.convert('RGB').crop((0, 0, wide, min(pic.height, rows - SlabTop))), 'RGB').getdata())
+    either = lambda a, b: (int.from_bytes(a, 'little') | int.from_bytes(b, 'little')).to_bytes(len(a), 'little')
+    colors = either(idx[::2], idx[1::2].translate(bytes(v << 4 & 255 for v in range(256))))
+    if depth:
+        depth = frame(depth.crop((0, 0, wide, min(pic.height, rows - SlabTop))), 'L')
+        ground = Image.new('L', (W, rows))   # the diagonal of the tile whose ground is there, + 8, as the game cuts it
+        edge = [Image.new('L', (24, 12)) for _ in range(2)]
+        for y in range(12):
+            for x in range(24): edge[0].putpixel((x, y), 255 * (x < 2 * y)); edge[1].putpixel((x, y), 255 * (x >= 24 - 2 * y))
+        cut = [Image.new('L', (W, 12)) for _ in range(2)]
+        for k in range(W // 24): cut[k & 1].paste(edge[0], (k * 24, 0)); cut[k & 1 ^ 1].paste(edge[1], (k * 24, 0))
+        for d in range(-6, w + h + 8):   # column 0 of the frame is the map's column -2 - (h - 1)
+            y = d * 12 + 28 + SlabTop
+            ground.paste(max(d + 8, 0), (0, y, W, y + 12)); ground.paste(max(d + 9, 0), (0, y, W, y + 12), cut[(d + h - 1) & 1])
+        code = ImageChops.subtract(depth.point(lambda v: v & 127), ground).point(lambda v: min(v, 3))
+    else: depth = code = Image.new('L', (W, rows))
+    turned = bytes(int(f'{v:08b}'[::-1], 2) for v in range(256))
+    plane = [code.point(lambda v, b=b: 255 * (v >> b & 1)).convert('1', dither=0).tobytes().translate(turned) for b in (0, 1)]
+    seen = ImageChops.darker(code, depth.point(lambda v: v >> 7)).point(lambda v: 255 * v).convert('1', dither=0).tobytes()
+    cols = W // 24; n = cols * rows
+    bits = bytearray(n * 6)
+    for j in range(3): bits[j::6] = plane[0][j::3]; bits[3 + j::6] = plane[1][j::3]
+    def flags(a):   # a: 3 or 6 bytes a column. For each column: a bit for each of the 7 from it on that is not empty
+        step = len(a) // n; one = bytes(n)
+        for j in range(step): one = either(one, a[j::step])
+        out = bytes(n)
+        for i in range(7): out = either(out, (one[i:] + bytes(i)).translate(bytes(1) + bytes([1 << i]) * 255))
+        return out
+    has, glass = flags(bytes(bits)), flags(seen)
+    W2 = W // 2
+    out = b''.join(colors[y * W2 + k * 12:y * W2 + k * 12 + 84] + bits[(y * cols + k) * 6:(y * cols + k) * 6 + 42] + has[y * cols + k:y * cols + k + 1] + glass[y * cols + k:y * cols + k + 1] for k in range(count) for y in range(rows))
+    return out, rows // 4
 
-def topPictures(mapsDir):   # the tops and covers of mapconv.main, as pictures: (rows, x, y)
+Clear = 3   # what see-through is in the pictures below: no unit, mark or cursor has this number
+def packed(rows, x0=0, y0=0):
+    """A small picture over the map (rowThings in MapDraw.h): rows, y, x (int8), then for each row a byte, the first pair of pixels * 16 + how many pairs,
+    and the pairs, the left pixel low, all turned by Clear so that see-through is 0."""
+    ys = [y for y, r in enumerate(rows) if any(v is not None for v in r)]
+    if not ys: return bytes(3)
+    out = bytearray([ys[-1] - ys[0] + 1, (y0 + ys[0]) & 255, x0 & 255])
+    for r in rows[ys[0]:ys[-1] + 1]:
+        xs = [x for x, v in enumerate(r) if v is not None]
+        if not xs: out.append(0); continue
+        a, b = xs[0] // 2, xs[-1] // 2
+        q = (r + [None])[a * 2:b * 2 + 2]
+        assert a < 16 and b - a < 15 and Clear not in q, 'a picture over the map is too wide or has the color 3'
+        out.append(a << 4 | b - a + 1)
+        q = [Clear if v is None else v for v in q]
+        out += bytes((q[i] | q[i + 1] << 4) ^ Clear * 17 for i in range(0, len(q), 2))
+    return bytes(out)
+def together(pics):   # where each one and the end of the last lies, 2 bytes each, then all of them
+    at, out = 2 * len(pics) + 2, b''
+    for p in pics: out += struct.pack('<H', at); at += len(p)
+    return out + struct.pack('<H', at) + b''.join(pics)
+
+def mapArt(mapsDir):   # the terrain's gray sheet and pictures, the buildings'
     gray, sheet = mapconv.loadSheet(mapsDir)
     S = mapconv
     colored = color.cells(color.art('tiles.png'), 48, 64)
@@ -163,56 +183,7 @@ def topPictures(mapsDir):   # the tops and covers of mapconv.main, as pictures: 
     terrain = [colored[i].crop((0, 16, 48, 64)) for i in slots]
     sheet = [colored[i] for i in (*range(S.TerrainTiles, S.TerrainTiles + 10), *S.NewHQSlots)]
     buildings = sheet[:S.SheetHQ2] + [sheet[S.SheetLab], sheet[S.SheetHQ2], ImageOps.mirror(sheet[4])]
-    newHQs = sheet[-2:]
-    out, topOf = [S.cutTop(b) for b in buildings], {}
-    for i, t in enumerate(terrain[:S.TerrainTiles]):
-        top = S.cutTop(t) if i != S.HillTile else None
-        if top: topOf[i] = len(out); out.append(top)
-    out += [out[-1]] * (S.NewHQ1 - len(out)) + [S.cutTop(b) for b in newHQs]
-    buildings += [Image.new('RGBA', (48, 64))] * (S.NewHQ1 - len(buildings)) + newHQs
-    hqs = (0, S.HQ2, S.NewHQ1, S.NewHQ2)
-    for i in hqs: out[i] = (S.seeThrough(out[i][0]),) + out[i][1:]
-    # the airport's runway lies flat over the next tile: only the map picture holds that part, a unit there stands on it
-    Airport = S.BuildingKinds.index('Airport')
-    def flat(p, x0, y0):
-        p = p.copy()
-        for y in range(p.height):
-            for x in range(p.width):
-                if x + x0 >= 32 and y + y0 >= 20: p.putpixel((x, y), (0, 0, 0, 0))
-        return p
-    out[Airport] = (flat(*out[Airport]),) + out[Airport][1:]
-    covers = []
-    for i, b in enumerate(buildings):
-        f = b.convert('RGBA').crop((0, b.height - 68, 48, b.height - 20))
-        for y in range(48):
-            for x in range(48):
-                if i in hqs and (x + y) % 2 and y - 20 + 1.5 < 16 + abs(x + 0.5 - 24) / 2: f.putpixel((x, y), (0, 0, 0, 0))
-        covers.append((flat(f, 0, -20) if i == Airport else f, 0, -20))
-    return gray, terrain, buildings, out + covers, topOf
-
-TilePieces, CoverAt = 12, 4   # pieces per tile of a map: 4 for its top, 8 for a building's whole picture (cover)
-def seven(r):   # a row cut out of a map can hold trees and grass in front too: over 7 colors, the rarest take the nearest other color
-    used = sorted({v for v in r if v is not None}, key=lambda v: (r.count(v), v))
-    keep = used[-7:]; near = {v: v if v in keep else min(keep, key=lambda k: sum((a - b) ** 2 for a, b in zip(color.RGB[v], color.RGB[k]))) for v in used}
-    return [None if v is None else near[v] for v in r]
-def tileTops(px, W, w, h, grid, blds, topPics):   # every top and cover cut out of the map picture itself, so it looks the same drawn over a unit
-    out = [bytes(8)] * (w * h * TilePieces)
-    def put(c, r, at, room, top, x, y):
-        im, dx, dy = topPics[top]
-        rows = [[None if v is None or y + dy + Top + j < 0 else px[(y + dy + Top + j) * W + x + dx + Left + i] for i, v in enumerate(q)] for j, q in enumerate(indexes(im))]
-        p = pieces([seven(r) for r in rows], dx, dy)
-        if len(p) > room:   # trees in front of a building: 7 colors for the whole cut instead of a row
-            all7 = seven([v for r in rows for v in r]); p = pieces([all7[i:i + len(rows[0])] for i in range(0, len(all7), len(rows[0]))], dx, dy)
-        if len(p) > room: sys.exit(f'the top on tile {c},{r} takes {len(p)} pieces')
-        for i, q in enumerate(p): out[(r * w + c) * TilePieces + at + i] = q[:4] + bytes([q[4] | len(p) - 1 - i]) + q[5:]   # its unused nibble: how many follow
-    for r in range(h):
-        for c in range(w):
-            g = grid[r * w + c]
-            if g >> 4: put(c, r, 0, 4, (g >> 4) - 1, (c - r) * 24 + (h - 1) * 24, (c + r) * 12)
-    for b in blds:
-        n = mapconv.picture(*b[2:4], *b[6:])
-        put(b[0], b[1], 0, 4, n, b[4], b[5]); put(b[0], b[1], CoverAt, 8, n + 16, b[4], b[5])
-    return out
+    return gray, terrain, buildings + [Image.new('RGBA', (48, 64))] * (S.NewHQ1 - len(buildings)) + sheet[-2:]
 
 def texts():   # loca.txt: (name or None, text)
     out = []
@@ -227,32 +198,11 @@ def runJob(f): return job(f)
 def main(names):
     head = ['// Made by tools/dxcard.py. Do not edit. The places of everything in AWDATA.BIN on the SD card.', '#pragma once', '#include <stdint.h>']
     const = lambda name, v: head.append(f'constexpr uint32_t {name} = {v};')
-    gray, terrain, buildings, topPics, topOf = topPictures(MAPS)
+    gray, terrain, buildings = mapArt(MAPS)
 
     # ---- the pieces ----
-    lines, table = [], []
-    for side in range(2):
-        for kind in range(Kinds):
-            for col in range(16):   # front-right steps 0-7, back-right steps 0-7
-                rows = unitRows(side, kind, col)
-                p = twoPieces(rows, -1, -1)
-                if not p: sys.exit(f'player {side + 1}, unit row {SheetOrder.index(kind) + 1}, column {col + 1}: too many colors')
-                assert [r[:26] for r in paint(p, 40, 26, -1, -1)] == rows
-                lines += [q[:4] + bytes([q[4] | len(p) - 1 - i]) + q[5:] for i, q in enumerate(p)] + [bytes(8)] * (2 - len(p))   # the unused nibble: how many follow
-    def add(name, pics):
-        head.append(f'constexpr uint8_t {name} = {len(table)};')
-        for im, x, y in pics:
-            p = pieces(indexes(im), x, y)
-            table.append((len(lines), len(p)))
-            lines.extend(p)
-    def frames(f, w, h): return color.cells(color.art(f), w, h)
-    add('PicTops', topPics)   # 16 tops, then 16 covers
-    add('PicCursor', [(im, 0, 0) for im in frames('cursor_48x24.png', 48, 24)])
-    add('PicMarks', [(im, 0, 0) for im in frames('marks_16x16.png', 16, 16)])
-    add('PicSandbags', [(im, 0, 0) for im in frames('sandbags_24x8.png', 24, 8)])
-    arrows = color.art('arrow_48x24.png')
-    add('PicArrow', [(arrowart.slot(arrows, i), 0, 0) for i in arrowart.SLOTS])
-
+    lines = []
+    frames = lambda f, w, h: color.cells(color.art(f), w, h)
     # ---- the story's pictures: a fixed room of pieces each, how many follow in the piece's unused nibble ----
     A = lambda f: Image.open(os.path.join(ART, 'story', f)).convert('RGBA')
     def cells(name, sheet, boxes, s='Story', done=False):   # s: the screen whose colors they are in, done: it already has them
@@ -264,11 +214,10 @@ def main(names):
         print(f'{name}: {len(ps)} pictures of {room} pieces')
     grid = lambda s, w, h: [(x, y, x + w, y + h) for y in range(0, s.height, h) for x in range(0, s.width, w)]
     C = lambda f: Image.open(os.path.join(ROOT, 'Assets/GamespritesColor/story', f)).convert('RGBA')
-    for name, f, w in (('Face', 'portraits_56x80.png', (56, 80)), ('Flag', 'storyFlag_32x32.png', (32, 32)), ('Badge', 'victoryBadge_32x32.png', (32, 32)), ('Fog', 'continentFog_72x72.png', (72, 72))): cells(name, C(f), grid(C(f), *w), done=True)
+    for name, f, w in (('Face', 'portraits_56x80.png', (56, 80)), ('Flag', 'storyFlag_32x32.png', (32, 32)), ('Badge', 'victoryBadge_32x32.png', (32, 32))): cells(name, C(f), grid(C(f), *w), done=True)
     const('FlagFrames', C('storyFlag_32x32.png').width // 32)
     screens.sprites(cells, color, ART, head, dict(texts()))   # battle, menus, dust
-    if len(lines) % 2: lines.append(bytes(8))   # a map's pieces start a block
-    const('MapPieces', len(lines))
+    cells('Cursor', color.art('cursor_48x24.png'), [(0, 0, 48, 24)], 'Map', True)   # the overworld's
 
     # ---- the maps: records and strips ----
     files = [f for f in mapconv.mapFiles(MAPS) if not f.startswith('Story/') and mapconv.mapName(f) in names]
@@ -280,12 +229,10 @@ def main(names):
     for _, line in goals:
         if line and line not in text: text.append(line)
     number = lambda i: 1 + sum(len(t) + 1 for t in text[:i])
-    commonPieces = len(lines)
     colored = color.cells(color.art('tiles.png'), 48, 64)
     pics, records = {k: colored[k] for k in mapconv.SceneryNames}, []
     bridges = [colored[i] for i in (mapconv.TerrainTiles + mapconv.SheetBridge, mapconv.TerrainTiles + mapconv.SheetBridge + 1, *mapconv.LandBridge, *mapconv.BridgeJoints)]
     strip, routeData = bytearray(), bytearray()
-    off = [0, 0]   # how far a building's picture sits off its tile at most, on all maps
     def draw(f):   # the slow part of a map: its pictures
         path = os.path.join(MAPS, f)
         w, h, tiles, blds, decks = mapconv.loadMap(path, gray, buildings)
@@ -295,18 +242,16 @@ def main(names):
         custom = {k: color.custom(k[1], im) for k, im in custom.items()}
         scenery = sorted(scenery + under, key=lambda p: p[3])
         # ponytail: one still picture of the sea (wave step 0). The glints need the other 15 on the card and reads to show them.
-        pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts)
-        grid = [((topOf[t] + 1) << 4 if t in topOf else 0) | mapconv.terrainKind(t) for t in tiles]
+        depth = Image.new('L', (((w + h) * 24 + 48 + 63) // 64 * 64, ((w + h) * 12 + 48 + 63) // 64 * 64))
+        pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts, depth)
+        grid = [mapconv.terrainKind(t) for t in tiles]
         for c, r, d in decks: grid[r * w + c] = mapconv.Road | mapconv.Bridge
-        parts, px, W = layouts(pic, w, h, grid)
-        return w, h, tiles, blds, grid, parts, W, tileTops(px, W, w, h, grid, blds, topPics)
+        return w, h, tiles, blds, grid, slabs(pic, depth, w, h)
     global job
     job = draw
     with multiprocessing.get_context('fork').Pool() as pool: drawn = pool.map(runJob, files, 1)   # all maps side by side
-    for f, (goal, line), (w, h, tiles, blds, grid, parts, W, tops) in zip(files, goals, drawn):
+    for f, (goal, line), (w, h, tiles, blds, grid, (picture, slabBlocks)) in zip(files, goals, drawn):
         path = os.path.join(MAPS, f)
-        mapBlocks = (len(lines) - commonPieces) // 2
-        lines += tops
         blds.sort(key=lambda b: (b[0] + b[1], b[4]))
         money, units, late = mapconv.startSetup(path, w, h, tiles, blds)
         start = bytearray(mapconv.startData(w, h, grid, blds, mapconv.unitStarts(path), (money, units)))
@@ -317,29 +262,58 @@ def main(names):
         end = 142 + 2 * mapconv.MaxUnits * 4   # mapconv packs a unit in 4 bytes, and its tall tiles (the first 128) are not needed: the grid says it
         start = bytes(start[128:142]) + b''.join(unit(start[i:i + 4]) for i in range(142, end, 4)) + bytes(start[end:])
         late = bytes(late[:1]) + b''.join(bytes(late[i:i + 2]) + unit(late[i + 2:i + 6]) for i in range(1, len(late), 6))
-        ram = bytearray(grid)
-        for b in blds: ram[b[1] * w + b[0]] |= 0xF0   # a building's tile is tall tile number 15: its top is the building's own (drawFront in MapView.h)
-        ram = bytes(ram)
+        ram = bytes(grid)
         for c, r, k, o, px, py, m in blds:   # AWBld (MapView.h)
-            dx, dy = px - (c - r) * 24 - (h - 1) * 24, py - (c + r) * 12
-            off[:] = max(off[0], abs(dx)), max(off[1], abs(dy))
-            ram += bytes([c, r, k + 16 * mapconv.picture(k, o, m)]) + struct.pack('2b', dx, dy)
+            ram += bytes([c, r, k | mapconv.picture(k, o, m) << 4])
         ram += late
         sb = len(strip) // 512
-        starts = [sb + sum(map(len, parts[:i])) // 512 for i in range(5)]
-        strip += b''.join(parts)
+        strip += picture
         routeAt = len(routeData)
         kinds = [g & 7 for g in grid]
         for b in blds:
             if b[2] == 4: kinds[b[1] * w + b[0]] = 7   # as mapconv.main
         routeData += mapconv.routes(w, h, kinds, blds)
-        records.append(struct.pack('<4B7IH2x', w, h, len(blds), W // 256, *starts, mapBlocks, routeAt, len(ram))   # AWMapHeader
+        records.append(struct.pack('<4B2IH2x', w, h, len(blds), slabBlocks, sb, routeAt, len(ram))   # AWMapHeader
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
-        print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, map blocks {[len(p) // 512 for p in parts]}')
-    parts, _, W = layouts(C('continentIso_128x128.png'), 16, 17, [0] * 272, 'Story')   # 768x384
-    const('ContinentStrip', len(strip) // 512); const('ContinentWide', W // 256)
-    head.append('const uint16_t continentPart[3] = { ' + ', '.join(str(sum(map(len, parts[:i])) // 512) for i in range(3)) + ' };')
-    strip += b''.join(parts[:3])
+        print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, {len(picture) // 512} blocks')
+    # ---- what lies over the map: every unit in 16 pictures (the front, then the back, 8 steps each), a block each, its last 2 bytes say how long it is. Then the small things and the arrow ----
+    const('LookBlocks', len(strip) // 512)
+    for side in range(2):
+        for kind in range(Kinds):
+            for col in range(16):
+                b = packed([[None] * 3 + r + [None] * 3 for r in unitRows(side, kind, col)], -4, -1)   # from an even column on
+                assert len(b) <= 510; strip += b.ljust(510, b'\0') + struct.pack('<H', len(b))
+    halves = lambda im: [packed([r[x:x + 24] for r in indexes(im)], x) for x in range(0, im.width, 24)]
+    ring = indexes(color.art('cursor_48x24.png'))
+    small = halves(color.art('cursor_48x24.png')) + [packed([[None] * (i < 3) + r for r in indexes(im)]) for i, im in enumerate(frames('marks_16x16.png', 16, 16) + frames('sandbags_24x8.png', 24, 8))]   # the flags and the star stand on odd columns
+    for n in range(1, 10):   # the health badge of a hurt unit: a black box of 6x8, white inside, the digit in black
+        rows = [[0 if not x or not y else 9 for x in range(6)] for y in range(8)]
+        for y, bits in enumerate(boxfont.Data[(223 + n) * 16 + 1:(223 + n) * 16 + 10]):
+            for x in range(8):
+                if bits >> x & 1: rows[y + 2][x + 2] = 0
+        small.append(packed(rows))
+    for i, b in enumerate(buildings):   # the cursor on a building's tile, for each building: it hides some of the back
+        hides = lambda x, y: y < 12 and b.getpixel((x, y + 32))[3] >= 128 and not (i == 3 and x >= 32 and y >= 4)   # the airport's runway lies flat
+        small += [packed([[None if hides(x + j, y) else ring[y][x + j] for j in range(24)] for y in range(24)], x) for x in (0, 24)]
+    small = together(small); const('SmallBlocks', len(strip) // 512); strip += small + bytes(-len(small) % 512)
+    arrows = color.art('arrow_48x24.png'); arrow = together(sum((halves(arrowart.slot(arrows, i)) for i in arrowart.SLOTS), []))
+    const('ArrowBlocks', len(strip) // 512); const('ArrowParts', 2 * len(arrowart.SLOTS)); strip += arrow + bytes(-len(arrow) % 512)
+    print(f'over the map: small things {len(small)} bytes, the arrow {len(arrow)}')
+
+    # the overworld, as slabs too (768x384, nothing on it stands up). Then the slabs with the clouds over the last missions once more for each of the 24 places the clouds drift through (cloudCopy in Story.h)
+    land = [r + [0] * 24 for r in indexes(C('continentIso_128x128.png').crop((0, 0, 768, 384)), 'Story')]
+    clouds = [indexes(f, 'Story') for f in color.cells(C('continentFog_72x72.png'), 72, 72)[:3]]
+    slab = lambda px, k: b''.join(bytes(a | b << 4 for a, b in zip(r[k * 24:k * 24 + 168:2], r[k * 24 + 1:k * 24 + 168:2])).ljust(128, b'\0') for r in px)
+    const('ContinentStrip', len(strip) // 512); const('CloudSlabs', 27 - CloudSlab)
+    for k in range(27): strip += slab(land, k)
+    for t in [n * 32 + m for n in range(8) for m in (0, 11, 22)]:
+        px = [r[:] for r in land]
+        for i, (x0, y0) in enumerate(Clouds):
+            n = (t + i % 3 * 85 & 255) >> 5; x0 += 7 - n if n & 4 else n
+            for y, r in enumerate(clouds[i % 3]):
+                for x, v in enumerate(r):
+                    if v is not None: assert x0 + x >= CloudSlab * 24 + 144; px[y0 + y][x0 + x] = v
+        for k in range(CloudSlab, 27): strip += slab(px, k)
     src = features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()).replace('ARDUWARS FX', 'ARDUWARS DX')   # the FX game's script, with this game's name
     end = C('endCard_128x128.png'); assert end.size == (128, 128), 'the end picture is one screen'
     cast, _, credits, _ = story.parse(src)
@@ -435,14 +409,12 @@ def main(names):
     net, again, netNumbers = nets.build(menu, menuData, len(strip) // 512 - menuAt - menu['bake']); strip += again
     assert len(data) < 65536
     data += bytes(-len(data) % 512)
-    tables = b''.join(struct.pack('<H5bx', a, n, *box(lines[a:a + n])) for a, n in table[32:])   # Tables.h: AWTables, in its order
-    tables += numberTable('fogSpots', 'h')
-    tables += b''.join(struct.pack('4b', *box(lines[a:a + n])) for a, n in table[:32])
+    tables = b''   # Tables.h: AWTables, in its order
     for name in 'instruments attackTable unitStats unitSounds unitMove unitPrice unitSight shopOrder'.split(): tables += numberTable(name)
     tables += bytes(len(tables) % 2)   # the struct ends on an even place
     const('TablesBlock', len(data) // 512); const('TablesSize', len(tables))
-    data += tables.ljust(1024, b'\0'); assert len(tables) <= 1024
-    const('pairColors', len(data)); data += b''.join(struct.pack('<16H', *s) for s in pairSets); data += bytes(-len(data) % 512)   # 64 bytes a pair: the map, the black screen
+    data += tables.ljust(512, b'\0'); assert len(tables) <= 512
+    const('pairColors', len(data)); data += b''.join(struct.pack('<16H', *s) for s in pairSets); data += bytes(-len(data) % 512)   # 96 bytes a pair: the map, the black screen, the battle
     const('Nets', len(data)); data += net.data(); assert len(data) < 1 << 22, 'the game reads the data part up to 4 MB'
     for name, n in netNumbers.items(): const(name, n)
     const('SoundBlock', len(data) // 512); data += effects()
@@ -452,20 +424,13 @@ def main(names):
     const('PieceBlock', len(data) // 512)
     const('StripBlock', len(data) // 512 + pieceBlocks)
     for a in recordAt:   # the places on the card, now that they are known
-        v = struct.unpack_from('<7I', data, a + 4); struct.pack_into('<7I', data, a + 4, *(x + len(data) // 512 + pieceBlocks for x in v[:5]), v[5], v[6] + routeStart)
+        v = struct.unpack_from('<2I', data, a + 4); struct.pack_into('<2I', data, a + 4, v[0] + len(data) // 512 + pieceBlocks, v[1] + routeStart)
     const('NewColors', (len(data) // 512 + pieceBlocks + menuAt) * 512); const('BakeBlock', len(data) // 512 + pieceBlocks + menuAt + menu['bake'])   # the menus' colors and pictures
     const('ColorsChar', (charAt - menuAt) * 16)   # the 9 leaders on the dark map, the picker and VS screen, the dark battle: what leadSets starts from
     for name, n in chars['at'].items(): const(name, charAt - menuAt - menu['bake'] + n)   # from BakeBlock on, as the menus' pictures
     const('LeadStrip', charAt + chars['at']['CharScreen'])   # the picker's screens, from StripBlock on
     const('SableGray', chars['tints'][6][1])   # Sable's boxes (boxColor)
     const('MusicBlock', len(data) // 512 + pieceBlocks + len(strip) // 512)
-    head.append('struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them')
-    pic = lambda rows: ', '.join(f'{{ {a}, {n}, {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in rows)
-    head.append('// Of the 32 tops only the box is needed.\nstruct AWBox { int8_t x0, y0, x1, y1; };')
-    head.append('const AWBox topBoxes[] = { ' + ', '.join(f'{{ {", ".join(map(str, box(lines[a:a + n])))} }}' for a, n in table[:32]) + ' };')
-    tops = [box(lines[a:a + n]) for a, n in table[:16]]   # edgeTops (MapView.h) looks only at the tiles whose top can reach a rectangle
-    head.append(f'constexpr int8_t TopsX0 = {min(b[0] for b in tops) - off[0]}, TopsY0 = {min(b[1] for b in tops) - off[1]}, TopsX1 = {max(b[2] for b in tops) + off[0]}, TopsY1 = {max(b[3] for b in tops) + off[1]};   // the box around every top, a building as far off its tile as any is')
-    head.append(f'const AWPicture morePictures[] = {{ {pic(table[32:])} }};\n#define pictures (morePictures - 32)')
     out = bytes(data) + b''.join(p.ljust(256, b'\0') for p in lines).ljust(pieceBlocks * 512, b'\0') + bytes(strip) + notes.ljust(-(-len(notes) // 512) * 512, b'\0')
     os.makedirs(os.path.join(GAME, 'sdcard'), exist_ok=True)
     open(os.path.join(GAME, 'sdcard/AWDATA.BIN'), 'wb').write(out)
@@ -626,9 +591,8 @@ def test():
     assert all(len(q) <= MaxPiece for q in p) and [r[:60] for r in paint(p, 80, 50, 3, -9)] == rows
     rows = [[(x + y) // 5 % 11 if (x - 28) ** 2 + (y - 40) ** 2 < 1500 else None for x in range(56)] for y in range(80)]
     assert paint(fewest(rows), 56, 80) == rows
-    rows = [[x // 12 + y // 4 if (x + y) % 23 else None for x in range(24)] for y in range(24)]   # up to the edges, 7 colors and the outline
-    p = twoPieces(outline(rows), -1, -1)
-    assert len(p) == 2 and [r[:26] for r in paint(p, 40, 26, -1, -1)] == outline(rows)
+    rows = [[None] * 5, [None, 5, 9, None, 7], [None] * 5, [None, None, None, 1, None]]
+    assert packed(rows, -4, 2) == bytes([3, 3, 252, 0x03, 0x60, 0x0A, 0x04, 0, 0x11, 0x20])
     assert outline([[5]]) == [[None, 9, None], [9, 5, 9], [None, 9, None]] and outline([[5]], True)[0] == [None] * 3
     print('dxcard: test ok')
 

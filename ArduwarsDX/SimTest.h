@@ -84,9 +84,9 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
   if (cmd == 'Z') { sim_out(heard, sizeof heard); return true; }
   if (cmd == 'X') return powerOff = true;
   if (cmd == 'E') return turnOver = true;
-  if (cmd == 'I') { AWUnit &u = match.units[match.side][0]; u.c = number(args); u.r = number(args); setHigh(u); centerOnUnit(u); updateMapView(); return mapChanged = true; }
+  if (cmd == 'I') { AWUnit &u = match.units[match.side][0]; u.c = number(args); u.r = number(args); setHigh(u); centerOnUnit(u); updateMapView(); barDrawn = false; return true; }
   if (cmd == 'D') { randomState = number(args); return true; }
-  if (cmd == 'U') { int s = number(args) & 1; match.units[s][0].type = number(args); return mapChanged = true; }
+  if (cmd == 'U') { int s = number(args) & 1; match.units[s][0].type = number(args); barDrawn = false; return true; }
   if (cmd == 'J') {   // what the skills change, for the first unit of each side: the hit, the hit back, the tiles it reaches, the tiles its side sees
     if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) {
       const int s = match.side, was = selUnit, side = selSide; int reach = 0, sees = 0;
@@ -104,16 +104,16 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
 #endif
 #ifdef CHSIM
   if (cmd == 'C') {   // C 1 starts the check, C LABEL prints and restarts it
-    if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) { fprintf(f, "%-22s compared %4u pictures, wrong %3u (%u pixels), marching pixels %u, not compared (work left) %u\n", args, checked, wrongPictures, wrongPixels, marching, skipped); fclose(f); }
-    checking = true; checked = skipped = wrongPictures = wrongPixels = marching = 0;
+    if (FILE *f = fopen(getenv("AWLOG") ? getenv("AWLOG") : "/dev/null", "a")) { fprintf(f, "%-22s compared %4u pictures, wrong %3u (%u pixels), \n", args, checked, wrongPictures, wrongPixels); fclose(f); }
+    checking = true; checked = wrongPictures = wrongPixels = 0;
     return true;
   }
 #endif
   if (cmd == 'R') { drawAll = true; return true; }
   int a = number(args), b = number(args);
-  if (cmd == 'H') { match.units[a & 1][0].health = b; mapChanged = true; return true; }
+  if (cmd == 'H') { match.units[a & 1][0].health = b; barDrawn = false; return true; }
   if (cmd == 'G') { camX += a; camY += b; return true; }
-  if (cmd == 'F') { for (uint16_t i = 0; i < mapH * 4; i++) fogBits[i] = a ? (i >> 2 & 1 ? 0xAA : 0x55) : 0; mapChanged = true; return true; }
+  if (cmd == 'F') { for (uint16_t i = 0; i < mapH * 4; i++) fogBits[i] = a ? (i >> 2 & 1 ? 0xAA : 0x55) : 0; barDrawn = false; return true; }
   if (cmd == 'A') {
     match.unitCount[0] = match.unitCount[1] = 0;
     uint32_t rnd = b;
@@ -129,7 +129,7 @@ static bool __attribute__((unused)) testCommand(char cmd, const char *args) {
           u.health = i % 5 ? 10 : 6; u.fortified = i % 7 == 0;
           i++;
         }
-    mapChanged = true;
+    barDrawn = false;
     return true;
   }
   return false;
@@ -178,7 +178,7 @@ static void measure() {
   while (true) {
     drawMap();
 #if AWCYCLES == 2
-    if (!work.fog.jobs && !some(later)) { memset(fogBits, 0xFF, mapH * 4); refog(cursorC, cursorR); }
+    if (!work.fog.jobs) { memset(fogBits, 0xFF, mapH * 4); refog(cursorC, cursorR); }
     fogWork();
 #endif
     nextPicture();
@@ -191,7 +191,7 @@ static void measure() {
     updateMapView();
 #if AWCYCLES == 3
     if (buttonsNow & (START_BUTTON | SELECT_BUTTON)) { selSide = 0; selUnit = 3; floodRange(); turn = AWTurn::Selected; arrowOn = false; }
-    if (turn == AWTurn::Selected && (cursorC != c || cursorR != r)) { newPath(); prepareCursor(); }
+    if (turn == AWTurn::Selected && (cursorC != c || cursorR != r)) { newPath(); }
 #endif
     (void)c; (void)r;
   }
@@ -200,9 +200,6 @@ static void measure() {
 #endif
 
 #ifdef CHSIM   // The tables from the card are those of the headers (Tables.h). The last lines of the file: here the names mean the headers' again
-#undef morePictures
-#undef fogSpots
-#undef topBoxes
 #undef instruments
 #undef attackTable
 #undef unitStats
@@ -213,9 +210,6 @@ static void measure() {
 #undef shopOrder
 static void checkTables() {
   bool same = true;
-  same &= sizeof tables.morePictures == sizeof morePictures && !memcmp(tables.morePictures, morePictures, sizeof morePictures);
-  same &= sizeof tables.fogSpots == sizeof fogSpots && !memcmp(tables.fogSpots, fogSpots, sizeof fogSpots);
-  same &= sizeof tables.topBoxes == sizeof topBoxes && !memcmp(tables.topBoxes, topBoxes, sizeof topBoxes);
   same &= sizeof tables.instruments == sizeof instruments && !memcmp(tables.instruments, instruments, sizeof instruments);
   same &= sizeof tables.attackTable == sizeof attackTable && !memcmp(tables.attackTable, attackTable, sizeof attackTable);
   same &= sizeof tables.unitStats == sizeof unitStats && !memcmp(tables.unitStats, unitStats, sizeof unitStats);

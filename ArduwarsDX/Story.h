@@ -1,7 +1,7 @@
 #pragma once
 // Story mode, carried over from Arduwars FX (see Story.h there): the continent with its missions, the scenes, the end credits.
-// New for this device: the picture is changed in small steps, because everything comes from the card. The continent lies there
-// like a map (V, H, S blocks), flags, portraits and fog as pieces, the end credits as one tall picture. No map is loaded meanwhile: the whole pool is cache.
+// New for this device: everything comes from the card. The continent lies there like a match map (slabs) and is made fresh for every picture,
+// flags and portraits are pieces, the end credits one tall picture. No map is loaded meanwhile: the whole pool is cache.
 // The speakers stand on their box, head to hips. The end credits have their own 16 colors, those of the end picture.
 constexpr uint8_t FogMission = 10, SnapDistance = 32;
 constexpr uint8_t DPad = UP_BUTTON | DOWN_BUTTON | LEFT_BUTTON | RIGHT_BUTTON;
@@ -28,7 +28,7 @@ constexpr uint8_t FlagStep = 48 / FlagFrames;   // pictures per frame, a whole w
 static uint8_t markBeat(uint8_t m) { return story.wave + m * 9; }   // 221 at most
 static void drawMark(uint8_t m) {
   int x = spotX(m), y = spotY(m);
-  if (m == story.shown) drawPicture(PicCursor, x - 24, y - 12);
+  if (m == story.shown) drawCells(x - 24, y - 12, 48, 24, CursorPieces, 0);
   if (isWon(m)) drawCells(x - 7, y - 25, 32, 32, FlagPieces + markBeat(m) / FlagStep % FlagFrames * FlagRoom, 0);
   else {
     if (markBeat(m) & 16) { fillRect(x - 5, y - 5, 10, 10, Black); fillRect(x - 4, y - 4, 8, 8, White); }
@@ -51,119 +51,73 @@ static void storyLetters(uint8_t top, uint8_t from, uint8_t to) {
     else printX += *letter(c);
   }
 }
-// The fog over the last missions: 6 clouds drift 0 to 3 pixels to the right and back, each its own beat. The time stands still while the camera moves.
-const int16_t fogSpots[] = { 520, 82, 568, 84, 612, 84, 487, 42, 535, 42, 583, 42 };   // x, y
-#define fogSpots tables.fogSpots
-uint8_t fogTime;
-static int fogDrift(uint8_t i) { uint8_t t = uint8_t(fogTime + i * 85) >> 5; return t & 4 ? 7 - t : t; }
+// The clouds over the last missions drift 0 to 3 pixels to the right and back, in three beats. They are painted into copies of the continent (tools/dxcard.py).
+uint8_t cloudTime;
+static int cloudCopy() { const int t = cloudTime & 31; return (cloudTime >> 5) * 3 + (t >= 11) + (t >= 22); }
 constexpr uint8_t CardTop = 48, SceneTop = 81, FaceTop = SceneTop - 80, BarTop = 85, BadgeTop = 63;
 static void storyPrompt() { hint(PromptStamp, isWon(story.shown) ? PromptReplay : PromptStart); }
-// A part of the screen from scratch.
-static __attribute__((noinline)) void storyRedraw(int x0, int y0, int x1, int y1) {
-  setClip(x0, y0, x1, y1);
-  if (clipX0 >= clipX1 || clipY0 >= clipY1) return noClip();   // the prompt is drawn after it
-  bool card = story.speaker == 2;
-  if (card) {
-    fillRect(0, 0, WIDTH, HEIGHT, Black);
-    textWhite = true;
-  } else {
-    fillMap(clipX0, clipY0, clipX1, clipY1);
-    if (!isWon(FogMission)) {
-      for (uint8_t i = 0; i < 6; i++) drawCells(fogSpots[i * 2] + fogDrift(i) - camX, fogSpots[i * 2 + 1] - camY, 72, 72, FogPieces + i % 3 * FogRoom, 0);
-    }
-    for (uint8_t m = 0, n = MissionCount; m < n; m++) {
-      if (!isShown(m)) continue;
-      int x = spotX(m), y = spotY(m);
-      if (inClip(x - 24, y - 25, x + 25, y + 12)) drawMark(m);
-    }
-  }
-  if (story.speaker < 3) {
-    for (uint8_t side = 0; side < 2; side++)
-      if (story.faces[side] != 255) drawCells(side * 72, FaceTop, 56, 80, FacePieces + story.faces[side] * FaceRoom, side * DrawMirror | (side == story.speaker ? 0 : DrawDone));
-    if (!card) {   // black below, the name on a tag on the speaker's side
-      fillRect(0, SceneTop, WIDTH, HEIGHT - SceneTop, Black);
-      const int tag = boxByte();   // who speaks, and on which side (tools/story.py)
-      stamp(TagStamp + tag * 2, tag & 1 ? 32 : 0, SceneTop - 5, 13);
-      textWhite = true;
-    }
-    storyLetters(card ? CardTop : SceneTop + 10, 0, story.typed);
-  } else if (story.shown < 16 && clipY1 > BadgeTop) {
-    noClip();   // the finished bar (tools/prompts.py) is as wide as the screen
-    film(BarFilm + story.shown * 5, BarTop, 36);
-    if (!story.box) {   // no list over it
-      storyPrompt();
-      if (isWon(story.shown)) drawCells(100, BadgeTop, 32, 32, BadgePieces, 0);
-    }
-  }
-  textWhite = false;
+// The continent and its marks down to row `end` of the screen.
+static __attribute__((noinline)) void drawContinent(int end) {
+  int slab = camX / 24;
+  view.shift = camX - slab * 24;
+  view.dim = view.bar = false;
+  if (slab >= 27 - CloudSlabs && !isWon(FogMission)) slab += (cloudCopy() + 1) * CloudSlabs;
+  viewBlock = StripBlock + ContinentStrip + slab * 96 - TopRows / 4;
+  thingCount = 0;
+  memset(fogOf, 0, sizeof fogOf);
+  memset(rangeOf, 0, sizeof rangeOf);
+  litGone();
+  while (!drawRows(camY, camY + end)) readBlock(viewBlock);
+  setClip(0, 0, WIDTH, end);
+  for (uint8_t m = 0, n = MissionCount; m < n; m++) if (isShown(m)) drawMark(m);
   noClip();
 }
-static __attribute__((noinline)) void redrawMark(uint8_t m) { int x = spotX(m), y = spotY(m); storyRedraw(x - 24, y - 25, x + 25, y + 12); }
-
-// The marks that change in this picture: of a flag only the cloth, of an open mission the blinking ring.
-static void stepMarks() {
-  for (uint8_t m = 0, n = MissionCount; m < n; m++) {
-    if (!isShown(m) || markBeat(m) % (isWon(m) ? FlagStep : 16)) continue;
-    int x = spotX(m), y = spotY(m);
-    if (isWon(m)) storyRedraw(x - 2, y - 20, x + 21, y - 6); else storyRedraw(x - 5, y - 5, x + 5, y + 5);
-  }
-}
-
-// One picture: what changed since the last one.
+// One picture. A scene stands still but for its letters, and so does what lies under a box.
 static __attribute__((noinline)) void drawStory() {
-  int cx = story.camX * 2, cy = story.camY, dx = camX - cx, dy = camY - cy;
-  if (dx > 32 || dx < -32 || dy > 32 || dy < -32) drawAll = true;
-  uint8_t was = story.shown;
-  if (story.speaker > 3) story.shown = dx || dy ? 255 : story.chosen;
+  const int cx = story.camX * 2, cy = story.camY;
+  const bool all = drawAll, card = story.speaker == 2;
+  const uint8_t was = story.shown, top = card ? CardTop : SceneTop + 10;
+  if (story.speaker > 3) story.shown = cx != camX || cy != camY ? 255 : story.chosen;   // the name box and the cursor only where it stands still
   shownX = camX = cx;
   shownY = camY = cy;
-  if (drawAll) {
-    drawAll = false;
-    storyRedraw(0, 0, WIDTH, HEIGHT);
-    story.drawn = story.typed;
-    return;
-  }
-  if (story.speaker < 3) {   // a scene: the next letters
-    bool card = story.speaker == 2;
+  drawAll = false;
+  if (story.speaker < 3) {
     textWhite = true;
-    storyLetters(card ? CardTop : SceneTop + 10, story.drawn, story.typed);
+    if (all) {
+      if (card) fillRect(0, 0, WIDTH, HEIGHT, Black); else drawContinent(SceneTop);
+      for (uint8_t side = 0; side < 2; side++)
+        if (story.faces[side] != 255) drawCells(side * 72, FaceTop, 56, 80, FacePieces + story.faces[side] * FaceRoom, side * DrawMirror | (side == story.speaker ? 0 : DrawDone));
+      if (!card) {   // black below, the name on a tag on the speaker's side
+        fillRect(0, SceneTop, WIDTH, HEIGHT - SceneTop, Black);
+        const int tag = boxByte();   // who speaks, and on which side (tools/story.py)
+        stamp(TagStamp + tag * 2, tag & 1 ? 32 : 0, SceneTop - 5, 13);
+      }
+      story.drawn = 0;
+    }
+    storyLetters(top, story.drawn, story.typed);
     textWhite = false;
     story.drawn = story.typed;
-    if (story.full) {   // the arrow blinks
+    if (story.full && !all) {   // the arrow blinks
       printGray = pictureCount & 16 ? White : Black;
       printCharAt(115, 121, '&');
       printGray = Black;
     }
     return;
   }
-  if (story.shown != was) {   // the name box and the cursor come or go, where they stand in the old picture
-    camX += dx; camY += dy;
-    storyRedraw(0, BadgeTop, WIDTH, HEIGHT);
-    if (was < 16) redrawMark(was);
-    if (story.shown < 16) redrawMark(story.shown);
-    camX = cx; camY = cy;
-  }
-  if (dx || dy) {
-    gfx_scroll(0, HEIGHT, dx, dy);
-    if (dy) storyRedraw(0, dy > 0 ? 0 : HEIGHT + dy, WIDTH, dy > 0 ? dy : HEIGHT);
-    if (dx) storyRedraw(dx > 0 ? 0 : WIDTH + dx, 0, dx > 0 ? dx : WIDTH, HEIGHT);
-  } else if (!story.box) {
-    fogTime++;
-    if (!isWon(FogMission))
-      for (int i = 0; i < 6; i++)   // a cloud that takes its next step
-        if (!(uint8_t(fogTime + i * 85) & 31)) { int16_t x = fogSpots[i * 2] - camX, y = fogSpots[i * 2 + 1] - camY; storyRedraw(x, y, x + 75, y + 72); }
-  }
-  if (story.box) return;   // a box lies over it
-  stepMarks();
-  if (story.shown < 16) storyPrompt();   // its lines move
-#ifdef CHSIM
-  checkScreen(HEIGHT, [] { storyRedraw(0, 0, WIDTH, HEIGHT); });
-#endif
+  if (story.box && !all) return;
+  cloudTime++;
+  const bool named = story.shown < 16;
+  const bool fresh = all || story.shown != was;
+  drawContinent(named && !fresh ? BarTop : HEIGHT);
+  if (!named) return;
+  if (fresh) film(BarFilm + story.shown * 5, BarTop, 36);   // the finished bar (tools/prompts.py) is as wide as the screen
+  if (story.box) return;
+  storyPrompt();   // its lines move
+  if (isWon(story.shown)) drawCells(100, BadgeTop, 32, 32, BadgePieces, 0);
 }
 
 static void storyBegin() {   // no map from here on: all of the pool is cache
   enter(AWScene::Story);
-  mapHdr = { 0, 0, 0, ContinentWide, { StripBlock + ContinentStrip + continentPart[0], StripBlock + ContinentStrip + continentPart[1], StripBlock + ContinentStrip + continentPart[2] } };
   clearCache(0);
   drawAll = true;
 }

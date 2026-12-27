@@ -1,8 +1,7 @@
 #pragma once
 // The CHGame under the game: the SD card and its cache, drawing into the 16 color screen, buttons, sound, save.
 //
-// COLOR TEST: the screen buffer holds 4 bits a pixel and all 4 show: 16 colors. There is no clean copy of the map in it.
-// What a thing uncovers comes from the card again, laid out so that it takes few blocks (fillMap in MapView.h).
+// The screen buffer holds 4 bits a pixel and all 4 show: 16 colors. There is no clean copy of the map in it: every picture of it is made fresh (MapDraw.h).
 // The colors are 8 pairs: 8 + n is the normal color, n the same color in the fog. So darkening is clearing bit 3.
 //
 // The card shares its wires with the screen: it is read only while no picture is being sent (gfx_wait).
@@ -31,7 +30,6 @@
 #define gfx_flushAsync screenOut
 #define gfx_flush awFlush
 #define gfx_setPalette awSetPalette
-#define gfx_scroll awScroll
 #include "Chip.h"
 #endif
 #undef max
@@ -52,28 +50,26 @@ struct AWCount { uint32_t reads, map, restored, spans, pieces, pixels; } count;
 
 // ---- The card ----
 
-constexpr uint8_t SlotSize = 224;
-constexpr uint8_t MaxSlots = 17;
-constexpr uint16_t PoolSize = 4440;     // the map in play in front (at most 1206 bytes), cache slots in the rest
+constexpr uint8_t MaxSlots = 24, NoSlot = 255;
+constexpr uint16_t PoolSize = 4180;     // the map in play in front (at most 1206 bytes), then the cache. From the end on down the list of what the view shows (AWThing in MapDraw.h)
 alignas(4) AW_LAST uint8_t pool[PoolSize];
 uint16_t slotTag[MaxSlots], slotUsed[MaxSlots], slotClock;
-uint8_t crowded;   // 2: the part's first picture is still to come, the slot used last holds what the part before drew last, so that one takes the oldest slot. 1: a part of the view is drawn that may need more pictures than there are slots: a new one takes the slot used last (it is drawn already), not the one used the longest time ago (the next one needed)
-uint8_t *slots = pool;
-uint8_t slotCount;
+bool crowded;   // the start screen needs more windows than there is room for: a new one takes the place of the one used last, not of the one used the longest time ago (the next one needed)
 #ifndef CHSIM   // the simulator does not read tools/game.py, and has RAM enough
 static_assert(GFX_CHUNK_ROWS == 1, "build with tools/game.py: the RAM is counted for it");
 #endif
-constexpr uint16_t NoTag = 0xFFFF, DataTag = 0x8000;   // DataTag + n: 128 bytes of the data part. Else a piece number.
+// DataTag + n: 128 bytes of the data part. LookTag + n: a unit's picture. SmallTag + n: a small thing on the map (SmallBlocks in tools/dxcard.py).
+// ArrowTag: the pieces the arrow needs now. Else a piece number.
+constexpr uint16_t NoTag = 0xFFFF, DataTag = 0x8000, LookTag = 0x4000, SmallTag = 0x3FC0, ArrowTag = SmallTag - 1;
+enum : uint8_t { SmallMarks = 2, SmallBags = 7, SmallHealth = 8, SmallUnder = 18 };   // 0, 1: the cursor's halves. Marks: the owners' flags, the escort's star, the crate, the arrow over a unit. SmallHealth + 1 to 9: the badges. SmallUnder: the cursor on each building
 constexpr uint8_t WindowSize = 128;
 
 #include "CardFile.h"
 uint8_t cardRunCount;
 constexpr uint32_t NoBlock = 0xFFFFFFFF;
-// The start of a map's record, as tools/dxcard.py packs it: size in tiles, the building count, the width of the map picture on the card in 256 pixels, the card
-// blocks of the picture as V, H, S, U, C, the blocks between piece MapPieces and the map's first one, the address of the AI's route maps, the bytes that stay in RAM.
-struct AWMapHeader { uint8_t w, h, count, wide; uint32_t pics[5], pieces, routes; uint16_t bytes; } mapHdr;
-#define mapPics mapHdr.pics
-#define mapPieces mapHdr.pieces
+// The start of a map's record, as tools/dxcard.py packs it: size in tiles, the building count, the map picture (MapDraw.h): the blocks of a slab and the
+// first one's place on the card, the address of the AI's route maps, the bytes that stay in RAM.
+struct AWMapHeader { uint8_t w, h, count, blocks; uint32_t slabs, routes; uint16_t bytes; } mapHdr;
 #define mapRoutes mapHdr.routes
 uint32_t scratchBlock = NoBlock;        // the card block in the scratch buffer
 uint8_t pictureReads;                   // blocks read for this picture
@@ -106,36 +102,76 @@ static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) { return b
 
 #include "Tables.h"
 
-// Slots from byte `from` of the pool on, all empty.
-static void clearCache(int from) {
-  from = (from + 3) & ~3;
-  slots = pool + from;
-  slotCount = min((PoolSize - from) / SlotSize, MaxSlots);
+// The cache: things of any size one behind the other, from byte poolFrom of the pool on. A slot is one of them.
+static uint16_t slotAt[MaxSlots], slotSize[MaxSlots], poolFrom, poolEnd, poolTop = PoolSize - 16;   // poolTop: where the list begins, one entry at least
+static uint8_t *slotData(int s) { return pool + slotAt[s]; }
+static void clearCache(int from) {   // all slots empty
+  poolFrom = poolEnd = (from + 3) & ~3;
   memset(slotTag, 0xFF, sizeof(slotTag));
 }
-static int findSlot(int tag) {
-  for (int i = 0; i < slotCount; i++) if (slotTag[i] == tag) return i;
-  return -1;
+static __attribute__((noinline)) int findSlot(int tag) {
+  for (int i = 0; i < MaxSlots; i++) if (slotTag[i] == tag) return i;
+  return NoSlot;
 }
-// A piece or a data window, from its slot or the card. Stays valid until the next call.
+static __attribute__((noinline)) int findLook(int look) {   // a unit's picture, in any of its 8 steps
+  for (int i = 0; i < MaxSlots; i++) if ((slotTag[i] & ~7) == look) return i;
+  return NoSlot;
+}
+static __attribute__((noinline)) void dropSlot(int s) {   // the ones behind it move up
+  const int at = slotAt[s], n = slotSize[s];
+  poolEnd -= n;
+  memcpy(pool + at, pool + at + n, poolEnd - at);
+  slotTag[s] = NoTag;
+  for (int i = 0; i < MaxSlots; i++) if (slotTag[i] != NoTag && slotAt[i] > at) slotAt[i] -= n;
+}
+static int arrowPack(uint8_t *to);   // Rules.h
+constexpr int ArrowRoom = 600;       // the most it takes
+// An empty slot and n bytes of room. The ones used the longest time ago go, but none of time `now`. NoSlot: no room.
+static __attribute__((noinline)) int makeRoom(int n, uint16_t now) {
+  while (true) {
+    int s = NoSlot, old = -1, most = 0;
+    for (int i = 0; i < MaxSlots; i++) {
+      if (slotTag[i] == NoTag) { s = i; continue; }
+      if (slotUsed[i] == now) continue;
+      const uint16_t age = slotClock - slotUsed[i];
+      if (old < 0 || (crowded ? age < most : age > most)) { old = i; most = age; }
+    }
+    if (s != NoSlot && poolEnd + n <= poolTop) return s;
+    if (old < 0) return NoSlot;
+    dropSlot(old);
+  }
+}
+// Brings a thing in. NoSlot: no room.
+static __attribute__((noinline)) int bring(int tag, uint16_t now) {
+  const uint8_t *from = 0;
+  int n, at = 0;
+  if (tag & DataTag) { from = cardBlock((tag & 0x7FFF) >> 2) + (tag & 3) * WindowSize; n = WindowSize; }
+  else if (tag & LookTag) { from = cardBlock(StripBlock + LookBlocks + (tag & 0x3FF)); n = *(const uint16_t *)(from + 510); }
+  else if (tag >= SmallTag) { const uint16_t *places = (const uint16_t *)cardBlock(StripBlock + SmallBlocks) + tag - SmallTag; at = places[0]; n = places[1] - at; }
+  else if (tag == ArrowTag) n = ArrowRoom;
+  else { from = cardBlock(PieceBlock + (tag >> 1)) + (tag & 1) * 256; n = 8 + from[0] * from[1] * 3; }
+  n = (n + 3) & ~3;
+  const int s = makeRoom(n, now);
+  if (s == NoSlot) return s;
+  uint8_t *to = pool + poolEnd;
+  if (from) memcpy(to, from, n);
+  else if (tag == ArrowTag) n = (arrowPack(to) + 3) & ~3;
+  else for (int i = 0; i < n; i++, at++) to[i] = cardBlock(StripBlock + SmallBlocks + at / 512)[at % 512];
+  slotAt[s] = poolEnd;
+  slotSize[s] = n;
+  slotTag[s] = tag;
+  slotUsed[s] = now;
+  poolEnd += n;
+  return s;
+}
+// A thing, from its slot or the card. Stays valid until the next call.
 static __attribute__((noinline)) const uint8_t *cached(int tag) {
   static uint8_t last;   // texts ask for the same slot again and again
   int s = slotTag[last] == tag ? last : findSlot(tag);
-  if (s < 0) {   // the slot used the longest time ago
-    s = 0;
-    for (int i = 0; i < slotCount; i++) {
-      if (slotTag[i] == NoTag) { s = i; break; }
-      if (crowded == 1 ? uint16_t(slotClock - slotUsed[i]) < uint16_t(slotClock - slotUsed[s]) : uint16_t(slotClock - slotUsed[i]) > uint16_t(slotClock - slotUsed[s])) s = i;
-    }
-    const uint8_t *from = tag & DataTag ? cardBlock((tag & 0x7FFF) >> 2) + (tag & 3) * WindowSize
-                                        : cardBlock(PieceBlock + (tag < MapPieces ? 0 : mapPieces) + (tag >> 1)) + (tag & 1) * 256;
-    memcpy(slots + s * SlotSize, from, tag & DataTag ? WindowSize : SlotSize);
-    slotTag[s] = tag;
-  }
+  if (s == NoSlot) s = bring(tag, slotClock + 1);
   slotUsed[s] = ++slotClock;
   last = s;
-  if (crowded) crowded = 1;
-  return slots + s * SlotSize;
+  return slotData(s);
 }
 
 // Reading the data part byte by byte: cardSeek, then cardByte.
@@ -150,7 +186,7 @@ static __attribute__((noinline)) uint8_t cardByte() {
 
 int clipX0, clipY0, clipX1 = WIDTH, clipY1 = HEIGHT;   // nothing is drawn outside
 struct AWRect { int x0, y0, x1, y1, x; };   // x: a big one is drawn in parts, its first row is done up to here
-AWRect over;             // what was drawn since the map was drawn (boxes, wipes, menus): drawMap repairs it
+AWRect over;             // what a list covered of a menu: drawMenu repairs it
 
 static void grow(AWRect &a, int x0, int y0, int x1, int y1) {
   if (a.x0 >= a.x1) { a = { x0, y0, x1, y1, x0 }; return; }
@@ -160,25 +196,14 @@ static void grow(AWRect &a, int x0, int y0, int x1, int y1) {
   if (y1 > a.y1) a.y1 = y1;
   a.x = a.x0;
 }
-static __attribute__((noinline)) void growRect(AWRect &a, const AWRect &r, int dx, int dy) { if (r.x0 < r.x1) grow(a, r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy); }   // r moved by dx, dy joins a
-// The dry run of the map's redraw (ready in MapView.h): `loading` only brings the pieces into RAM, `missing` says that one could not be read now.
-// It loads as it always did, a little more than the redraw draws: it looks past the screen's edge too.
-bool loading, missing;
 static __attribute__((noinline)) void setClip(int x0, int y0, int x1, int y1) {
-  if (!loading) {
-    x0 = max(x0, 0);
-    y0 = max(y0, 0);
-    x1 = min(x1, WIDTH);
-    y1 = min(y1, HEIGHT);
-  }
-  clipX0 = x0;
-  clipY0 = y0;
-  clipX1 = x1;
-  clipY1 = y1;
+  clipX0 = max(x0, 0);
+  clipY0 = max(y0, 0);
+  clipX1 = min(x1, WIDTH);
+  clipY1 = min(y1, HEIGHT);
 }
 // Any of the rectangle is inside the clip rectangle.
 static __attribute__((noinline)) bool inClip(int x0, int y0, int x1, int y1) { return x0 < clipX1 && x1 > clipX0 && y0 < clipY1 && y1 > clipY0; }
-static __attribute__((noinline)) bool meets(const AWRect &r, int x0, int y0, int x1, int y1) { return x0 < r.x1 && x1 > r.x0 && y0 < r.y1 && y1 > r.y0; }
 static void noClip() { setClip(0, 0, WIDTH, HEIGHT); }
 
 // Row y from x0 up to x1: every pixel becomes (pixel & keep) | set. keep and set hold
@@ -201,16 +226,13 @@ static __attribute__((noinline)) void span(int y, int x0, int x1, uint32_t keep,
   COUNT(spans, 1);
   rowSpan(y, x0, x1, keep, set);
 }
-// How a piece is drawn, bits: mirrored in a box 24 wide, the dark colors of a unit that is done, black and white swapped, all white.
-enum : uint8_t { DrawMirror = 1, DrawDone = 2, DrawSwap = 4, DrawFlash = 8, DrawWhole = 16 };   // DrawWhole: drawPicture does not look at the picture's box
+enum : uint8_t { DrawMirror = 1, DrawDone = 2 };   // how a piece is drawn, bits: mirrored in a box 24 wide, in the dark colors
 // Rows of a piece (tools/dxcard.py) at screen x, y, a cell of 8 pixels at a time: a word of the screen buffer holds 8.
 // The clip rectangle comes as numbers: from SRAM they are cheaper.
 RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, int how, int cx0, int cy0, int cx1, int cy1) {
   int wide = p[0], rows = p[1], ox = int8_t(p[2]), left = how & DrawMirror ? x + 16 - ox : x + ox, step = how & DrawMirror ? -8 : 8;
   uint32_t colors = *(const uint32_t *)(p + 4);
   if (how & DrawDone) colors &= 0x77777777u;
-  if (how & DrawSwap) colors ^= 0x99999999u;
-  if (how & DrawFlash) colors = 0x99999999u;
   y += int8_t(p[3]);
   p += 8;
   if (y < cy0) { p += (cy0 - y) * wide * 3; rows -= cy0 - y; y = cy0; }
@@ -240,35 +262,18 @@ RAMFUNC(awPiece) static void pieceRows(const uint8_t *p, int x, int y, int how, 
     }
   }
 }
-// The card reads of a picture have a limit while the camera moves, so it never comes late: at the new edge a unit that
-// needs one more read shows a picture later. The cursor's place is drawn once its units are in RAM (ready).
-constexpr uint8_t ReadLimit = 3, ReadyLimit = 6;
-static bool noRead(int piece, int limit);
 // Draws a piece. Returns how many pieces of its picture follow it.
 static __attribute__((noinline)) int drawPiece(int piece, int x, int y, int how) {
-  if (loading && (missing || noRead(piece, ReadyLimit))) { missing = true; return 0; }
   const uint8_t *p = cached(piece);
-  if (!loading) {
-    COUNT(pieces, 1);
-    COUNT(pixels, p[0] * 8 * p[1]);
-    pieceRows(p, x, y, how, clipX0, clipY0, clipX1, clipY1);
-  }
+  COUNT(pieces, 1);
+  COUNT(pixels, p[0] * 8 * p[1]);
+  pieceRows(p, x, y, how, clipX0, clipY0, clipX1, clipY1);
   return p[4] & 15;
 }
-// Picture n of the units (tools/dxcard.py): 1 or 2 pieces in one block, the first one's unused nibble says if one follows.
-static __attribute__((noinline)) void drawUnitPic(int n, int x, int y, int how) {
-  n *= 2;
-  if (drawPiece(n, x, y, how)) drawPiece(n + 1, x, y, how);
-}
-static __attribute__((noinline)) void drawPicture(int picture, int x, int y, int how = 0) {
-  const AWPicture &p = pictures[picture];
-  if (!(how & DrawWhole) && !inClip(x + p.x0, y + p.y0, x + p.x1, y + p.y1)) return;   // not worth a read
-  for (int i = 0; i < p.count; i++) drawPiece(p.first + i, x, y, how);
-}
-
 enum : uint8_t { Black = 0, Dark = 8, Light = 1, White = 9 };   // palette numbers (standin_colors.py)
 static __attribute__((noinline)) void fillRect(int x, int y, int w, int h, uint8_t gray) {
   grow(over, x, y, x + w, y + h);
+  if (y < BarH) barDrawn = false;
   for (int r = y; r < y + h; r++) span(r, x, x + w, 0, gray * 0x11111111u);
 }
 
@@ -280,16 +285,15 @@ static __attribute__((noinline)) bool justPressed(int b) { return buttonsNow & ~
 #ifdef CHSIM
 static void soundPicture();   // Music.h
 #endif
-#ifdef CHSIM   // the library's driver knows no top bar and no wipe: they go into the buffer until the picture is sent
+#ifdef CHSIM   // the library's driver knows no wipe and no lines at the sides: they go into the buffer until the picture is sent
 static void barIn(bool on) {
   static uint8_t under[HEIGHT * GFX_FB_STRIDE];
   static bool in;
   if (!on && in) memcpy(gfx_fb, under, sizeof under);
-  in = on && (barOn || shut || lineSide);
+  in = on && (shut || lineSide);
   if (!in) return;
   memcpy(under, gfx_fb, sizeof under);
   for (int y = 0; y < HEIGHT; y++) if (y < shut || y >= HEIGHT - shut) memset(gfx_fb + y * GFX_FB_STRIDE, 0, GFX_FB_STRIDE);
-  if (barOn) for (int y = 0; y < BarH; y++) barLine(y, (uint32_t *)(under + y * GFX_FB_STRIDE), (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE));
   for (int y = 0; y < HEIGHT; y++) if (lineRow(y)) sideLines(y, (uint32_t *)(gfx_fb + y * GFX_FB_STRIDE));
 }
 #endif

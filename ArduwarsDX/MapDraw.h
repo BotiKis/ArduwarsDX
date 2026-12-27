@@ -1,0 +1,427 @@
+#pragma once
+// The match map on the screen. Every picture is made fresh, row by row, in one run from the card: while a block comes in, the rows of the one before are made.
+// Nothing scrolls and nothing is patched, so every picture takes the same time.
+// The card holds the map as slabs, one every 24 pixels, each 7 columns of 24 pixels (slabs in tools/dxcard.py). A row is 128 bytes: 21 words of colors,
+// then 7 x 6 bytes that say for each pixel how many diagonals in front of the ground there the thing stands that it shows (0: the ground itself).
+// With them a tree, a mountain or a building is dark in the fog as a whole and hides what stands behind it.
+constexpr int TopRows = 44;                         // black rows over the map (SlabTop in tools/dxcard.py), 2 black columns left of it
+constexpr uint8_t MaxThings = 120, MaxLive = 28;    // ponytail: more things than that in one view or on one row are left out. 46 units side by side, all hurt and dug in: 76 and 20
+enum : uint8_t { HowMirror = 1, HowDone = 2, HowSwap = 4, HowFlash = 8 };   // the dark colors of a unit that is done, black and white swapped, all white
+// A picture over the map. p: its next row, in its slot. x: its left edge in the slab, in pixels, then in bytes. y: its first row on the map picture.
+// sum: the diagonal it stands on, from the view's first one on: what stands more in front hides it.
+// The last four are no part of it, but lists as long: order: the things from the back to the front, byRow: by their first row, rank: a thing's place in order.
+struct AWThing { uint16_t p; int16_t x, y; uint16_t tag; uint8_t rows, slot, how; int8_t sum; uint8_t key, order, byRow, rank; };
+static_assert(sizeof(AWThing) == 16, "poolTop in Device.h");
+static inline __attribute__((always_inline)) AWThing &thing(int i) { return ((AWThing *)(pool + PoolSize))[~i]; }   // the first one at the pool's end
+static uint8_t live[MaxLive], thingCount;
+static int slabX;                                   // the slab's first column on the map picture
+static uint32_t viewBlock;                          // its first block on the card
+static bool cardLost;                               // the card stopped in the middle of a picture
+static struct {
+  uint32_t edge[2], tall, glass;    // this row: the pixels of the next diagonal's tile, for even and odd columns. The columns with something that stands up, those a unit shows through
+  uint32_t march;                   // the outline of the range: 4 pixels of each color
+  uint32_t m0, m1;                  // the top bar stays in the picture: what the map leaves alone in its first and its last word of a row
+  uint8_t i0, i1, shift, right, odd, runs, mixed, lines;   // those words. right: the border of the two tiles in column 0 runs down to the right
+  bool bar, dim;                    // dim: the dark map under a card
+  uint8_t run[8], col[7], fog[7], at[7], kind[7];   // this band: words that lie in the fog from, to. The columns with some fog, and which diagonals. The columns with the range's lines
+} view;
+static uint32_t fogOf[7], rangeOf[7];               // of each column of the slab: a bit for each diagonal, from the view's first one on
+
+#pragma GCC push_options
+#pragma GCC optimize ("Os", "move-loop-invariants", "tree-loop-im", "tree-loop-optimize", "caller-saves")
+RAMFUNC(awWide) static uint32_t wide(uint32_t m) {   // 8 bits, each becomes 4
+  m = (m | m << 12) & 0x000F000F;
+  m = (m | m << 6) & 0x03030303;
+  m = (m | m << 3) & 0x11111111;
+  return (m << 4) - m;
+}
+static inline __attribute__((always_inline)) uint32_t dark(uint32_t v) { return (v & 0x77777777) | (v >> 3 & v >> 1 & ~(v | v >> 2) & 0x11111111); }   // the colors of the fog. Number 10 turns into 3
+// The ground of a row in the slab: the fog, a black checker over dark colors, and the lines of the range.
+static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int dy, uint32_t checker) {
+  const uint32_t low = (1u << 2 * dy) - 1, high = 0xFFFFFF & ~(0xFFFFFFu >> 2 * dy);
+  view.edge[0] = view.right ? low : high;
+  view.edge[1] = view.right ? high : low;
+  const uint32_t tall = line[31] >> 16 & 127;
+  view.tall = tall;
+  view.glass = line[31] >> 24;
+  for (const uint8_t *r = view.run, *end = r + view.runs * 2; r != end; r += 2)
+    for (uint32_t *o = line + r[0], *last = line + r[1]; o != last; o++) *o = dark(*o) & checker;
+  for (int i = 0; i < view.mixed; i++) {
+    const int col = view.col[i];
+    uint32_t f = view.fog[i], m = view.edge[col & 1];
+    if (tall >> col & 1) {   // the fog of the tile that the pixel belongs to
+      const uint16_t *k = (const uint16_t *)(line + 21) + col * 3;
+      const uint32_t e = m, h1 = k[1], b0 = k[0] | (h1 & 255) << 16, b1 = h1 >> 8 | k[2] << 8;
+      m = 0;
+      for (int j = 0; j < 2; j++, f >>= 1) {
+        const uint32_t a = ((-(f & 1) & ~b0) | (-(f >> 1 & 1) & b0)) & ~b1 | ((-(f >> 2 & 1) & ~b0) | (-(f >> 3 & 1) & b0)) & b1;
+        m |= j ? a & e : a & ~e;
+      }
+    } else {
+      f &= 3;
+      if (!f) continue;
+      if (f == 3) m = ~0u; else if (f == 1) m = ~m;
+    }
+    m &= 0xFFFFFF;
+    for (uint32_t *o = line + col * 3; m; o++, m >>= 8) if (m & 255) *o ^= (*o ^ (dark(*o) & checker)) & wide(m & 255);
+  }
+  for (int i = 0; i < view.lines; i++) {   // the outline is 4 pixels wide in a row, the dots between two tiles 1
+    const int r = view.kind[i];
+    int u = view.at[i] + (r & 4 ? 2 * dy - 2 : 22 - 2 * dy);
+    uint32_t set = view.march, n = 0xFFFF;
+    if (r & 8) { u += r & 4 ? 1 : 2; set = 0xEEEEEEEE; n = 15; }
+    if (u < 0) continue;
+    uint32_t *at = line + (u >> 3);
+    const int s = (u & 7) * 4;
+    *at ^= (*at ^ set) & n << s;
+    if (s > 16 && at < line + 20) at[1] ^= (at[1] ^ set) & n >> (32 - s);
+  }
+}
+// The things of a row into a row of `size` bytes. Their bytes (packed in tools/dxcard.py) are read as a stream of words, moved to where the row's words begin.
+RAMFUNC(awThings) static void rowThings(uint32_t *line, int size, int y, int band, int count) {
+  for (const uint8_t *l = live, *lEnd = live + count; l != lEnd; l++) {
+    AWThing &t = thing(*l);
+    if (unsigned(y - t.y) >= t.rows) continue;
+    const uint8_t *p = pool + t.p;
+    const int head = *p++, how = t.how;
+    int n = head & 15, a = head >> 4;
+    t.p += 1 + n;
+    if (!n) continue;
+    const int mirror = how & HowMirror;
+    if (mirror) { a = 16 - a - n; p += n - 1; }
+    a += t.x;   // its first byte in the row
+    if (a < 0) { n += a; if (mirror) p += a; else p -= a; a = 0; }
+    if (n > size - a) n = size - a;
+    if (n <= 0) continue;
+    const int in = a & 3, words = (in + n + 3) >> 2, at = a >> 2;
+    uint32_t allow[5];
+    for (int i = 0; i < words; i++) allow[i] = ~0u;
+    if (view.tall) {   // something stands up in this row
+      const int front = t.sum - band;
+      if (front < 4) for (int i = 0; i < words; i++) {
+        const int col = (at + i) * 11 >> 5;
+        if (!(view.tall >> col & 1)) continue;
+        const int w = at + i - col * 3;
+        const uint8_t *z = (const uint8_t *)(line + 21) + col * 6 + w;
+        const uint32_t b0 = z[0], b1 = z[3], any = b0 | b1, e = view.edge[col & 1] >> w * 8;
+        if (!any) continue;
+        uint32_t here = any, next = any;   // from 1 on, from 2 on, 3
+        if (front >= 1) here = front == 1 ? b1 : front == 2 ? b0 & b1 : 0;
+        if (front >= 2) next = front == 2 ? b1 : b0 & b1;
+        allow[i] = ~wide(((here & ~e) | (next & e)) & 255);
+        if (view.glass >> col & 1) allow[i] |= y & 1 ? 0xF0F0F0F0 : 0x0F0F0F0F;   // an HQ's top: every other pixel
+      }
+    }
+    allow[0] &= ~0u << in * 8;
+    allow[words - 1] &= ~0u >> (-(in + n) & 3) * 8;
+    const uint32_t keep = how & HowDone ? 0x77777777 : how & HowFlash ? 0 : ~0u, turn = how & HowFlash ? 0x99999999 : how & HowSwap ? 0xAAAAAAAA : 0x33333333;
+    uint32_t *w = line + at;
+    const uint32_t *h = allow, *hEnd = allow + words;
+    const uintptr_t z = uintptr_t(p) + (mirror ? in : -in);   // the byte that goes to the first word's first place
+    const uint32_t *q = (const uint32_t *)(z & ~uintptr_t(3));
+    const int s = (mirror ? 3 - (z & 3) : z & 3) * 8, back = 31 - s;
+    uint32_t now = *q;
+    do {
+      const uint32_t next = mirror ? *--q : *++q;
+      uint32_t v;
+      if (mirror) {   // the pixels the other way round
+        v = now << s | next >> 1 >> back;
+        v = v >> 16 | v << 16;
+        v = (v >> 8 & 0x00FF00FF) | (v & 0x00FF00FF) << 8;
+        v = (v >> 4 & 0x0F0F0F0F) | (v & 0x0F0F0F0F) << 4;
+      } else v = now >> s | next << 1 << back;
+      now = next;
+      uint32_t m = v | v >> 1;
+      m |= m >> 2;
+      m &= 0x11111111;
+      m = (m << 4) - m;
+      *w ^= (*w ^ (v & keep) ^ turn) & m & *h++;
+      w++;
+    } while (h != hEnd);
+  }
+}
+static __attribute__((noinline)) void slowBlock(uint8_t *b) { cardLost |= !blockComes(runNext, cardRunCount, b); }   // the file goes on elsewhere on the card, or the card takes its time
+static __attribute__((noinline)) void barEdge(int y) {   // between the strips in row y of the screen
+  int l, r;
+  if (y < BarDay) { l = bar.day - (y >> 1); r = bar.cash - (y >> 1); }
+  else { const int j = (y - BarDay) >> 1; l = bar.units ? bar.units - j : 0; r = bar.charge > FullCharge ? 128 : 86 - j; }
+  view.i0 = l >> 3; view.i1 = (r + 7) >> 3;
+  view.m0 = (1u << (l & 7) * 4) - 1; view.m1 = r & 7 ? ~0u << (r & 7) * 4 : 0;
+}
+// n rows of the block that comes into b, from its row r on, to `to` in the screen buffer. y: the first one on the map picture, dy rows below the band's start.
+// The last row of a block is taken out of its way: then the next block comes in while that row is made.
+RAMFUNC(awBlock) static void blockRows(uint32_t *b, int r, int n, uint32_t *to, int y, int band, int dy, int count, bool more) {
+  uint32_t last[32];
+  for (; n; n--, r++, y++, dy++, to += 16) {
+    uint32_t *line = b + r * 32;
+    if (r < 3) while (card::missing() > (3 - r) * 128u) {}
+    else {
+      while (card::missing()) {}
+      for (int i = 0; i < 32; i += 4) { const uint32_t a = line[i], c = line[i + 1], d = line[i + 2], e = line[i + 3]; last[i] = a; last[i + 1] = c; last[i + 2] = d; last[i + 3] = e; }
+      line = last;
+      if (!more || runNext == runLast) card::blockEnd();
+      if (more) { if (runNext != runLast && card::blockNext((uint8_t *)b)) runNext++; else slowBlock((uint8_t *)b); }
+    }
+    rowGround(line, dy, y & 1 ? 0x0F0F0F0F : 0xF0F0F0F0);
+    if (count) rowThings(line, 84, y, band, count);
+    int i0 = 0, i1 = 16;
+    if (view.bar && to < (uint32_t *)gfx_fb + BarH * 16) { barEdge((to - (uint32_t *)gfx_fb) >> 4); i0 = view.i0; i1 = view.i1; }   // the top bar's pixels stay
+    const uint32_t k0 = to[i0], k1 = to[i1 - 1], *from = line + (view.shift >> 3) + i0;
+    const int s = (view.shift & 7) * 4, back = 31 - s;
+    const bool dim = view.dim;
+    uint32_t now = *from;
+    for (uint32_t *w = to + i0, *end = to + i1; w != end; w++) {
+      const uint32_t a = *++from;
+      uint32_t v = now >> s | a << 1 << back;
+      if (dim) v = dark(v);
+      *w = v;
+      now = a;
+    }
+    if (i0 || i1 < 16) { to[i0] ^= (to[i0] ^ k0) & view.m0; to[i1 - 1] ^= (to[i1 - 1] ^ k1) & view.m1; }
+  }
+}
+#pragma GCC pop_options
+
+// Something joins the picture. key: what comes later covers it. part: which one of the arrow's pieces.
+static __attribute__((noinline)) void addThing(int key, int tag, int x, int y, int sum, int how = 0, int part = 0) {
+  x -= slabX;
+  if (x + (tag >= LookTag ? 28 : 48) <= view.shift || x - 4 >= view.shift + WIDTH || y <= camY - 26 || y >= camY + HEIGHT || thingCount == MaxThings) return;
+  int i = thingCount;
+  poolTop = PoolSize - (i + 1) * sizeof(AWThing);
+  if (poolEnd > poolTop) makeRoom(0, slotClock + 1);
+  thing(i) = { uint16_t(part), int16_t(x), int16_t(y), uint16_t(tag), 0, uint8_t(findSlot(tag)), uint8_t(how), int8_t(sum), uint8_t(key) };
+  for (; i > 0 && thing(thing(i - 1).order).key > key; i--) thing(i).order = thing(i - 1).order;
+  thing(i).order = thingCount++;
+}
+static __attribute__((noinline)) void addSmall(int key, int n, int x, int y, int sum, int how = 0) { addThing(key, SmallTag + n, x, y, sum, how); }
+
+// A thing's picture begins: its first row and where it stands. The rows above row `top` of the map picture are over.
+static __attribute__((noinline)) void beginThing(AWThing &t, int top) {
+  const uint8_t *p = slotData(t.slot), *q = p;
+  if (t.tag == ArrowTag) q += ((const uint16_t *)p)[t.p];
+  t.rows = q[0];
+  t.y += int8_t(q[1]);
+  t.x = (t.x + int8_t(q[2])) >> 1;
+  for (q += 3; t.rows && t.y < top; t.y++, t.rows--) q += 1 + (*q & 15);
+  t.p = q - p;
+  if (!t.rows) { t.rows = 1; t.y = -999; }   // all of it is over
+}
+// What the things from row y on need comes into RAM, as far as there is room. Returns the row to draw to.
+// slotUsed is the time less the rows until a picture is needed again, in this picture or the next one: the one needed last makes room.
+static int bringThings(int y, int end) {
+  const uint16_t now = slotClock += 512;
+  for (int i = 0; i < thingCount; i++) {
+    const AWThing &t = thing(i);
+    if (t.slot == NoSlot || slotTag[t.slot] != t.tag) continue;
+    const int rows = t.y > y ? t.y - y : t.rows && t.y + t.rows <= y ? max(t.y - y + HEIGHT, 1) : 0;
+    if (uint16_t(now - slotUsed[t.slot]) > rows) slotUsed[t.slot] = now - rows;
+  }
+  bool full = false;
+  for (int i = 0; i < thingCount; i++) {
+    AWThing &t = thing(thing(i).order);
+    if (t.y >= end || (t.rows && t.y + t.rows <= y)) continue;   // not now
+    if (t.slot == NoSlot || slotTag[t.slot] != t.tag) t.slot = findSlot(t.tag);
+    if (t.slot == NoSlot) t.slot = bring(t.tag, now);
+    if (t.slot == NoSlot) {
+      if (t.y > y) end = t.y;
+      else full = true;   // too many different ones side by side: it begins as soon as another one is over
+      continue;
+    }
+    slotUsed[t.slot] = now;
+    if (!t.rows) beginThing(t, y);
+  }
+  if (full) for (int i = 0; i < thingCount; i++) { const AWThing &t = thing(i); if (t.rows && t.y + t.rows > y) end = min(end, t.y + t.rows); }
+  return end;
+}
+static void slotPlaces(int sign) { for (int i = 0; i < thingCount; i++) { AWThing &t = thing(i); if (t.slot != NoSlot && t.rows) t.p += sign * slotAt[t.slot]; } }   // p: from the pool's start on, or from the slot's
+
+// What the rows between two diagonals have in common.
+static __attribute__((noinline)) void bandOf(int band) {
+  view.right = ~(band + view.odd) & 1;
+  int runs = 0, mixed = 0, lines = 0;
+  for (int i = 0; i < 7 - (view.shift <= 16); i++) {
+    const int f = fogOf[i] >> band & 31, r = rangeOf[i] >> band & 3;
+    if (f == 31) {
+      if (runs && view.run[runs * 2 - 1] == i * 3) view.run[runs * 2 - 1] = i * 3 + 3;
+      else { view.run[runs * 2] = i * 3; view.run[runs * 2 + 1] = i * 3 + 3; runs++; }
+    } else if (f) { view.col[mixed] = i; view.fog[mixed++] = f; }
+    if (r) { view.at[lines] = i * 24; view.kind[lines++] = ((i & 1) ^ view.right) << 2 | (r == 3) << 3; }
+  }
+  view.runs = runs; view.mixed = mixed; view.lines = lines;
+}
+// Rows y up to `end` of the map picture. False: the card stopped.
+static __attribute__((noinline)) bool drawRows(int y, int end) {
+  int row = y + TopRows;
+  uint8_t *b = scratch();
+  runBegin(viewBlock + (row >> 2), cardRunCount);
+  slotPlaces(1);
+  for (int i = 0; i < thingCount; i++) {   // nearly in order already
+    const uint8_t me = thing(i).order;
+    int k = i;
+    thing(me).rank = i;
+    for (; k > 0 && thing(thing(k - 1).byRow).y > thing(me).y; k--) thing(k).byRow = thing(k - 1).byRow;
+    thing(k).byRow = me;
+  }
+  const int from = y - 28 + 12 * 64;
+  int band = from / 12 - (camY - 28 + 12 * 64) / 12, dy = from % 12;
+  cardLost = !blockComes(viewBlock + (row >> 2), cardRunCount, b);
+  bool fresh = true;
+  int count = 0, next = 0;   // live: the things that began and are not over, from the back to the front
+  while (y < end && !cardLost) {
+    const int stop = (row | 3) + 1 - TopRows, n = min(min(end, stop) - y, 12 - dy);
+    if (fresh) bandOf(band);
+    int k = 0;
+    for (int i = 0; i < count; i++) { const AWThing &t = thing(live[i]); if (t.y + t.rows > y) live[k++] = live[i]; }
+    count = k;
+    for (; next < thingCount; next++) {
+      const uint8_t me = thing(next).byRow;
+      const AWThing &t = thing(me);
+      if (t.y >= y + n) break;
+      if (t.slot == NoSlot || !t.rows || t.y + t.rows <= y || count == MaxLive) continue;
+      int i = count++;
+      for (; i > 0 && thing(live[i - 1]).rank > t.rank; i--) live[i] = live[i - 1];
+      live[i] = me;
+    }
+    blockRows((uint32_t *)b, row & 3, n, (uint32_t *)gfx_fb + (y - camY) * 16, y, band, dy, count, stop < end);
+    y += n; row += n; dy += n;
+    fresh = dy == 12;
+    if (fresh) { dy = 0; band++; }
+  }
+  if (row & 3 && !cardLost) card::blockEnd();
+  slotPlaces(-1);
+  return !cardLost;
+}
+
+// One picture alone, over what is on the screen already: screen x (even), y, inside the clip's rows.
+static __attribute__((noinline)) void drawThing(int tag, int x, int y, int how) {
+  cached(tag);
+  AWThing &t = thing(0);
+  t = { 0, int16_t(x), int16_t(y), uint16_t(tag), 0, uint8_t(findSlot(tag)), uint8_t(how), 0 };
+  thingCount = 0;
+  if (y < BarH) barDrawn = false;
+  beginThing(t, clipY0);
+  t.p += slotAt[t.slot];
+  live[0] = view.tall = 0;
+  for (; t.rows && t.y < clipY1; t.y++, t.rows--) { const int row = t.y; if (row >= 0) rowThings((uint32_t *)gfx_fb + row * 16, 64, row, 0, 1); }
+}
+static int lookOf(int side, int kind, int facing) { return LookTag | ((side * KindCount + kind) * 2 + (facing >> 1 & 1)) * 8; }   // the unit's 8 steps (LookBlocks)
+static int turned(int facing) { return (facing + 1) >> 1 & 1; }   // HowMirror
+static int beat() { return pictureCount >> 3 & 7; }   // the step all units want
+// A unit's picture, step by step, on a strip, a band or in the shop. x even.
+static __attribute__((noinline)) void unitPic(int unit, int step, int x, int y, int how) { drawThing(LookTag | unit * 16 | step, x, y, how); }   // unit: its side * KindCount + its kind
+
+// The fog and the range of the view, a bit a tile.
+static __attribute__((noinline)) void viewBits(int col, int s0) {
+  memset(fogOf, 0, sizeof fogOf);
+  memset(rangeOf, 0, sizeof rangeOf);
+  for (int i = 0; i < 14; i++) {   // the tiles of every other diagonal, one below the other: each step is a column and a row more
+    const int k = i >> 1, first = i & 1, s = s0 + first, d = col + k - ((s - col - k) & 1);
+    int c = (s + d) >> 1, r = (s - d) >> 1;
+    for (int n = first; n < 16; n += 2, c++, r++) {
+      if (unsigned(c) >= mapW || unsigned(r) >= mapH) continue;
+      if (isFog(c, r)) fogOf[k] |= 1 << n;
+      if (rangeOn && inRange(c, r)) rangeOf[k] |= 1 << n;
+    }
+  }
+}
+// All that lies on the map in the view. Returns a bit for each slot whose unit steps.
+static __attribute__((noinline)) uint32_t listThings(int col, int s0) {
+  uint32_t moving = 0;
+  thingCount = 0;
+  const int cursorSum = cursorOn && cursorShown ? cursorC + cursorR : -99;
+  for (int side = 0; side < 2; side++)
+    for (int i = 0; i < match.unitCount[side]; i++) {
+      const AWUnit &u = unitOf(side, i);
+      const bool walks = walking && side == selSide && i == selUnit;
+      const int c = walks ? walkC : u.c, r = walks ? walkR : u.r, sum = c + r - s0, n = &u - match.units[0];
+      if (unsigned(sum + 1) > 16 || unsigned(c - r - col + 2) > 9 || inside(side, i) || (side != viewer && isFog(c, r)) || n + 1 == spot) continue;
+      const int x = walks ? walkX : unitX(u), y = walks ? walkY : unitY(u), key = (c + r) * 4 + 3, lift = planeLift(u.kind());
+      const bool done = u.moved && !walks;
+      int tag = lookOf(side, u.kind(), u.facing);
+      const int s = findLook(tag);
+      if (s == NoSlot) tag |= beat();
+      else { tag = slotTag[s]; if (!done && !spot) moving |= 1 << s; }
+      addThing(key, tag, x, y - lift, sum, turned(u.facing) | done * HowDone | (n + 1 == flash) * HowFlash);
+      if (lift || (u.fortified && !walks)) addSmall(key, SmallBags + (lift != 0), x, y + 15, sum);   // sandbags, or a plane's shadow
+      if (u.health < 10) addSmall(255, SmallHealth + u.health, x + 18, y + 16, 99);   // over everything, so nothing in front can hide it
+      if (walks) continue;
+      if (capacity(u.kind())) for (int k = 0, at = 0; (k = cargoAt(side, c, r, k)) != 255; k++, at += 8) addSmall(key, SmallMarks + 3, x + at, y + 18, sum);   // a box per unit inside
+      if (!n && match.goal[0] == GoalEscort) addSmall(key, SmallMarks + 2, x + 6, y - 11, sum);   // a story mission: the escort's star over its head
+      if (cursorSum == c + r && c == cursorC && !aimOn && !lift) addSmall(key, SmallMarks + 4, x + 8, y - 8, sum);   // it hides the cursor: a still arrow over its head. Not over a plane, that flies above the cursor
+    }
+  int under = 0;   // the cursor's pictures: a building on its tile hides some of its back half
+  for (int i = 0; i < buildingCount; i++) {
+    const AWBld &m = mapBlds[i];
+    if (m.c + m.r == cursorSum && m.c == cursorC) under = SmallUnder + (m.kind >> 4) * 2;
+    if (const int owner = ownerOf(i)) if (!isFog(m.c, m.r)) addSmall((m.c + m.r) * 4 + 1, SmallMarks + owner - 1, tileX(m.c, m.r) + 32, tileY(m.c, m.r) + 7, 99);   // the flag at its top right
+  }
+  if (cursorSum >= 0) for (int i = 0; i < 2; i++)   // in halves. Black and white swap every 10 to 11 pictures
+    addSmall(arrowOn ? 0 : cursorSum * 4 + 2, under + i, tileX(cursorC, cursorR), tileY(cursorC, cursorR) + 16, 99, pictureCount * 3 >> 5 & 1 ? HowSwap : 0);
+  if (arrowOn) drawArrow();
+  return moving;
+}
+static __attribute__((noinline)) void stepLook(uint32_t moving) {   // one look takes its next step
+  for (int i = 0; i < MaxSlots; i++) {
+    const int tag = slotTag[i], next = (tag & ~7) | beat();
+    if (!(moving >> i & 1) || tag == next || tag == NoTag) continue;   // NoTag: it made room for the list
+    runBegin(StripBlock + LookBlocks + (next & 0x3FF), cardRunCount);
+    dropSlot(i);
+    bring(next, slotClock);
+    for (int k = 0; k < thingCount; k++) if (thing(k).tag == tag) thing(k).tag = next;
+    return;
+  }
+}
+// The view, from the card. Under an open card (spot) the map is dark and stands still, it is drawn again only when the card changed its shape (cardHit).
+static void drawMap() {
+  const int step = spot && spot != NoUnit ? beat() : 0;
+  static uint8_t shownStep;
+  if (spot && !cardHit && !drawAll && camX == shownX && camY == shownY && step == shownStep) { sent(); return; }
+  shownStep = step;
+  shownX = camX;
+  shownY = camY;
+  const int col = (camX - originX + 24 * 64) / 24 - 64, s0 = (camY - 28 + 12 * 64) / 12 - 64;
+  slabX = originX + col * 24;
+  viewBlock = mapHdr.slabs + (col + mapH + 1) * mapHdr.blocks;
+  view.shift = camX - slabX;
+  view.odd = (s0 - col) & 1;
+  view.dim = spot;
+  view.bar = barDrawn && !wiping;
+  barDrawn = view.bar;
+  const int turn = (pictureCount >> 1 & 7) * 4;
+  view.march = 0x99990000u >> turn | 0x99990000u << (-turn & 31);
+  viewBits(col, s0);
+  uint32_t moving = listThings(col, s0);
+  gfx_wait();   // from here on the card
+#ifdef CHSIM
+  barIn(false);
+#endif
+  litGone();
+  stepLook(moving);
+  runBegin(viewBlock + ((camY + TopRows) >> 2), cardRunCount);
+  for (int y = camY; y < camY + HEIGHT;) {
+    const int end = bringThings(y, camY + HEIGHT);
+    if (drawRows(y, end)) { y = end; continue; }
+    readBlock(viewBlock);   // starts the card anew, or tells that there is none
+    listThings(col, s0);
+    y = camY;
+  }
+  if (spot && spot != NoUnit) {   // the one the card is about stands in the light, with all that is on it (as in listThings)
+    const AWUnit &u = match.units[0][spot - 1];
+    const int side = spot > MaxUnits, kind = u.kind(), lift = planeLift(kind), x = unitX(u) - camX, y = unitY(u) - camY;
+    auto small = [&](int n, int dx, int dy) { drawThing(SmallTag + n, x + dx, y + dy, 0); };
+    unitPic(side * KindCount + kind, (u.facing & 2) * 4 | step, x, y - lift, turned(u.facing));
+    if (lift || u.fortified) small(SmallBags + (lift != 0), 0, 15);
+    if (u.health < 10) small(SmallHealth + u.health, 18, 16);
+    if (capacity(kind)) for (int k = 0, at = 0; (k = cargoAt(side, u.c, u.r, k)) != 255; k++, at += 8) small(SmallMarks + 3, at, 18);
+    if (spot == 1 && match.goal[0] == GoalEscort) small(SmallMarks + 2, 6, -11);
+  }
+  // A building under capture: a bar under its tile's unit, 1 pixel per point left
+  for (int i = 0; i < buildingCount; i++) {
+    const AWBld &m = mapBlds[i];
+    const int points = match.buildings[i].capture, x = tileX(m.c, m.r) - camX, y = tileY(m.c, m.r) - camY;
+    if (points >= fullCapture(m.kind & 15) || isFog(m.c, m.r) || !inClip(x + 13, y + 35, x + 35, y + 39)) continue;
+    fillRect(x + 13, y + 35, points + 2, 4, Black);
+    fillRect(x + 14, y + 36, points, 2, spot ? Light : White);
+  }
+  drawAll = false;
+}

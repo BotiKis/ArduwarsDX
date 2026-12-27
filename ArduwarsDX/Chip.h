@@ -6,38 +6,38 @@
 #error "Chip.h knows only the pins of CHGame Rev1"
 #endif
 alignas(4) AW_LAST static uint8_t gfx_fb[GFX_FB_BYTES];
-static uint16_t gfx_pal[16], sendColors[16];   // sendColors: 4 bits each of red, green, blue
+static uint16_t gfx_pal[16];
+static void runEnd();   // CardFile.h: the card lets go of the wires
 static uint16_t rowsOut[2 * 128];              // 2 rows of 96 values for the screen, round and round. As the scratch buffer it holds a card block
 static volatile uint8_t sendRow;               // the next row to convert, 0: nothing is being sent
 constexpr int RowOut = 96, SendEnd = 130;      // row n went out when sendRow is n + 2
 static __attribute__((noinline)) void gfx_wait() { while (sendRow) {} }
 static inline uint8_t *gfx_chunkScratch() { return (uint8_t *)rowsOut; }
 
-// One row, 4 pixels become 3 values of 16 bits.
-RAMFUNC(awRow) static void convertRow(const uint16_t *s, uint16_t *o) {
-  for (const uint16_t *end = s + 32; s != end; o += 3) {
-    uint32_t w = *s++, b = sendColors[w >> 4 & 15], c = sendColors[w >> 8 & 15];
-    o[0] = sendColors[w & 15] << 4 | b >> 8;
-    o[1] = b << 8 | c >> 4;
-    o[2] = c << 12 | sendColors[w >> 12];
+// One row, 8 pixels become 3 words. A pixel goes out as its number three times, for red, green and blue: the screen looks the color up itself (colorTable).
+#pragma GCC push_options
+#pragma GCC optimize ("O2")
+RAMFUNC(awRow) static void convertRow(const uint32_t *s, uint32_t *o) {
+  for (const uint32_t *end = s + 16; s != end; o += 3) {
+    const uint32_t w = *s++, b = w >> 4 & 15, c = w >> 8 & 15, f = w >> 20 & 15, g = w >> 24 & 15;
+    o[0] = (w & 15) * 0x1110 + b * 0x11000001 + (c << 16) + (c << 20);
+    o[1] = (c << 12) + (w >> 12 & 15) * 0x111 + (w >> 16 & 15) * 0x11100000 + (f << 16);
+    o[2] = f * 0x1100 + g * 0x10000011 + (w >> 28) * 0x01110000;
   }
 }
-// Row `row` of the screen buffer on its way out. The top bar comes over it here (Bar.h).
+#pragma GCC pop_options
+// Row `row` of the screen buffer on its way out.
 static __attribute__((noinline)) void sendLine(int row) {
   uint16_t *out = rowsOut + (row & 1) * RowOut;
-  uint32_t *line = (uint32_t *)(out + 64);   // the row with the top bar, at the end of its own place: the colors overtake it only at the last value
-  const uint32_t *s = (const uint32_t *)(gfx_fb + row * GFX_FB_STRIDE);
   if (row < shut || row >= 128 - shut) {
-    const uint32_t c = sendColors[0];
-    for (uint16_t *o = out, *end = out + RowOut; o != end; o += 3) { o[0] = c << 4 | c >> 8; o[1] = c << 8 | c >> 4; o[2] = c << 12 | c; }
+    for (uint32_t *o = (uint32_t *)out, *end = o + RowOut / 2; o != end; o++) *o = 0;   // color 0: black
     return;
   }
-  if (barOn && row < BarH) { barLine(row, s, line); s = line; }
-  uint32_t *w = (uint32_t *)s;
+  uint32_t *w = (uint32_t *)(gfx_fb + row * GFX_FB_STRIDE);
   const uint32_t left = w[0], right = w[15];
   const bool lines = lineRow(row);
   if (lines) sideLines(row, w);
-  convertRow((const uint16_t *)s, out);
+  convertRow(w, (uint32_t *)out);
   if (lines) { w[0] = left; w[15] = right; }   // nobody else saw it: the game draws when all is sent, and this is an interrupt
 }
 static void spiIdle() { while (!(SPI1->STATR & 2)) {} while (SPI1->STATR & 0x80) {} }
@@ -57,25 +57,16 @@ static __attribute__((noinline)) void screenBytes(const uint8_t *p) {   // comma
 static __attribute__((noinline)) void gfx_flushAsync() {
   static const uint8_t window[] = { 0x2A, 4, 0, 2, 0, 129, 0x2B, 4, 0, 3, 0, 130, 0x2C, 0, 0 };
   gfx_wait();
+  runEnd();
   screenBytes(window);
   SPI1->CTLR1 = 0x0B04;            // 16 bits at a time, off and on again
   SPI1->CTLR1 = 0x0B44;
-  int row = 0;
-  for (; barOn && row < BarH; row++) {   // the rows with the top bar take longer than the wire: one by one, the screen waits
-    sendLine(row);
-    while (row && DMA1_Channel3->CNTR) {}   // before the first row it is not running, and the count stands still
-    DMA1_Channel3->CFGR = 0;
-    DMA1_Channel3->MADDR = (uint32_t)(rowsOut + (row & 1) * RowOut);
-    DMA1_Channel3->CNTR = RowOut;
-    DMA1_Channel3->CFGR = 0x3591;  // once, no interrupt
-  }
-  sendLine(row);                   // BarH is even: it goes where the DMA starts
-  while (row && DMA1_Channel3->CNTR) {}
-  sendLine(row + 1);
+  sendLine(0);
+  sendLine(1);
   DMA1_Channel3->CFGR = 0;
   DMA1_Channel3->MADDR = (uint32_t)rowsOut;
-  DMA1->INTFCR = 0xF << 8;         // what the single rows left
-  sendRow = row + 2;
+  DMA1->INTFCR = 0xF << 8;
+  sendRow = 2;
   DMA1_Channel3->CNTR = 2 * RowOut;
   DMA1_Channel3->CFGR = 0x35B7;    // round and round, half and full interrupt
 }
@@ -95,9 +86,17 @@ extern "C" void DMA1_Channel3_IRQHandler(void) {   // a row went out: the next b
   sendRow = r + 1;
 }
 static void gfx_flush() { gfx_flushAsync(); gfx_wait(); }
-static void gfx_setPalette(const uint16_t *p, int) {
+// The screen's own color table: 32 red, 64 green, 32 blue, 6 bits each. A pixel of 4 bits a color asks only for the first 16 of each.
+static __attribute__((noinline)) void gfx_setPalette(const uint16_t *p, int) {
   gfx_wait();
-  for (int i = 0; i < 16; i++) { int c = p[i]; sendColors[i] = (c >> 4 & 0xF00) | (c >> 3 & 0xF0) | (c >> 1 & 15); }
+  runEnd();
+  GPIOA->BCR = 1 << 4;
+  spiIdle(); GPIOB->BCR = 1 << 4; spiPut(0x2D); spiIdle(); GPIOB->BSHR = 1 << 4;
+  for (int i = 0; i < 128; i++) {
+    const int c = p[i & 15];
+    spiPut(i < 32 ? c >> 10 | c >> 15 : i < 96 ? c >> 5 & 63 : (c & 31) << 1 | (c >> 4 & 1));
+  }
+  spiIdle(); GPIOA->BSHR = 1 << 4;
 }
 static __attribute__((noinline)) void chipBegin() {
   static const uint8_t start[] = {
@@ -127,9 +126,7 @@ static __attribute__((noinline)) void chipBegin() {
   delay(20); GPIOB->BSHR = 1 << 12;
   delay(150);
   screenBytes(start);
-  // the screen's own color table: 32 red, 64 green, 32 blue
-  spiIdle(); GPIOB->BCR = 1 << 4; spiPut(0x2D); spiIdle(); GPIOB->BSHR = 1 << 4;
-  for (int i = 0; i < 128; i++) { int k = i < 32 ? i : i < 96 ? i - 32 : i - 96; spiPut(k < 16 ? k << 2 | k >> 2 : 0x3F); }
+  gfx_setPalette(gfx_pal, 16);
   gfx_flush();
   screenBytes(on);
   spiIdle(); GPIOA->BSHR = 1 << 4;
@@ -152,23 +149,6 @@ static uint32_t now() { return *(volatile uint32_t *)&msTick; }
 static __attribute__((noinline)) uint8_t readButtons() {
   int b = ~GPIOB->INDR, c = ~GPIOC->INDR;
   return (b >> 11 & 1) | (b >> 5 & 2) | (b & 3) << 2 | (c << 1 & 16) | (c & 1) << 5 | (b >> 2 & 64) | (b & 128);   // A B UP DOWN LEFT RIGHT START SELECT
-}
-// Moves rows y up to y + h of the screen buffer by dx, dy pixels. What it uncovers is drawn anew by the caller.
-RAMFUNC(awScroll) static void gfx_scroll(int y, int h, int dx, int dy) {
-  int step = dy > 0 ? -1 : 1, end = y + h, r = dy > 0 ? end - 1 : y, turn = (-dx & 7) * 4, far = -dx >> 3;
-  for (; h; h--, r += step) {
-    int s = r - dy;
-    if (s < y || s >= end) continue;
-    uint32_t *to = (uint32_t *)gfx_fb + r * 16;
-    const uint32_t *from = (const uint32_t *)gfx_fb + s * 16;
-    int i = dx > 0 ? 15 : 0, on = dx > 0 ? -1 : 1;
-    for (int n = 16; n; n--, i += on) {
-      int j = i + far;
-      uint32_t v = uint32_t(j) < 16 ? from[j] >> turn : 0;
-      if (turn && uint32_t(j + 1) < 16) v |= from[j + 1] << (32 - turn);
-      to[i] = v;
-    }
-  }
 }
 #undef gfx_chunkScratch
 uint8_t *gfx_chunkScratch() { return (uint8_t *)rowsOut; }

@@ -1,20 +1,17 @@
 #pragma once
 // The top bar: slanted strips over the map in its top corners. The day, under it the units that can still act (none: no strip) or
 // ENEMY TURN, on the right the cash, under it the charge of the skill. In the colors of the side they tell about, the AI's while it plays (user, 2026-12-24).
-// They are never in the screen buffer: each row gets them on its way to the screen (barLine). The map under them stays whole,
-// so it scrolls as if they were not there.
+// They stand in the screen buffer: the map leaves their place alone (barEdge in MapDraw.h) and they are painted only when they changed or something covered them.
 constexpr int BarDay = 16, BarH = 28;   // the rows of the upper strips, and down to where the lower one reaches, with their black lines
 constexpr uint8_t FullCharge = 240;   // the bar shows it as 6 steps and fills them in finer parts
 struct AWBar {
-  uint32_t upper[11][4], lower[9][2];   // the pixels of the letters, a bit each. upper: row 1 (a bright line), then rows 4 to 13 (the last one a line again). lower: rows 18 to 26
-  uint32_t right[9][2];                 // the same rows from column 64 on: the bolt, READY
   uint8_t day, units, cash;             // where the strips end in their first row, after the black line. units 0: no strip. cash: where it starts
-  uint8_t side;
   uint8_t charge;                       // of the skill, 255: no strip
+  bool hide;                            // the shop's title stands in its place
 };
 static AWBar bar;
+static bool barDrawn;   // it stands in the screen buffer as it should be. False when units, owners or money change, or something covered it
 static volatile uint8_t shut;   // the wipe: so many rows at the top and the bottom go out black
-static volatile bool barOn;   // the picture being sent has it
 // While an ultimate is on, lines in its character's color race up both sides of the map (user, 2026-12-25), on their way to the screen as the bar.
 // Rows below the bar go out by interrupt, 64 us each, and the conversion takes 50. So: only the outer 8 columns, a word on each side, worked out once
 // for 2 rows, all that a whole picture shares in lineStart (spikes/characters/test/tear.sh checks it).
@@ -54,56 +51,12 @@ static __attribute__((noinline)) void barStrip(uint32_t *w, int x, uint32_t fill
   w[i] = (w[i] & ~(0xFFFFFFu << s)) | end << s;
   if (s > 8) w[i + 1] = (w[i + 1] & ~(0xFFFFFFu >> (32 - s))) | end >> (32 - s);
 }
-// `words` words of bits onto the row at w, in one color.
 static __attribute__((noinline)) uint32_t spread(uint32_t m) {   // 8 bits, each becomes 4
   m = (m | m << 12) & 0x000F000F;
   m = (m | m << 6) & 0x03030303;
   return ((m | m << 3) & 0x11111111) * 15;
 }
-static __attribute__((noinline)) void barPaint(uint32_t *w, const uint32_t *bits, int words, uint32_t color) {
-  for (; words; words--) {
-    uint32_t b = *bits++;
-    for (int i = 0; i < 4; i++, b >>= 8, w++) {
-      uint32_t m = b & 255;
-      if (!m) continue;
-      m = spread(m);
-      *w = (*w & ~m) | (color & m);
-    }
-  }
-}
-// Row y of the screen, from `from`, with its part of the strips into w. Every 2 rows they lean 1 pixel to the left. Takes about 30 us.
-static __attribute__((noinline)) void barLine(int y, const uint32_t *from, uint32_t *w) {
-  for (int i = 0; i < 16; i++) w[i] = from[i];
-  // the strip, its letters, its edge and lines, the units' strip, its letters. Numbers of the map's colors:
-  // Aldren light steel with white and steel, the enemy dark gray with red and black
-  static const uint32_t looks[2][5] = { { 0xEEEEEEEE, 0, 0x99999999, 0x66666666, 0x99999999 }, { 0x88888888, 0x99999999, 0xFFFFFFFF, 0, 0x99999999 } };
-  const uint32_t *look = looks[bar.side], *bits = 0;
-  uint32_t color = 0;
-  if (y < BarDay) {
-    bool line = y == BarDay - 1;
-    uint32_t fill = line ? 0 : look[0], edge = line ? 0 : look[2];
-    barStrip(w, bar.day - 6 - (y >> 1), fill, edge & 0xFFFFF, false);
-    barStrip(w, bar.cash - (y >> 1), fill, edge & 0xFFFFF0, true);
-    if (y == 1 || (y > 3 && y < 14)) bits = bar.upper[y == 1 ? 0 : y - 3];
-    color = look[y > 3 && y < 13 ? 1 : 2];
-    if (bits) barPaint(w, bits, 4, color);
-    return;
-  }
-  const int j = y - BarDay;
-  const bool line = y == BarH - 1, letters = unsigned(j - 2) < 9;
-  if (bar.units) {
-    const uint32_t fill = line ? 0 : look[3];
-    barStrip(w, bar.units - 6 - (j >> 1), fill, fill & 0xFFFFF, false);
-    if (letters) barPaint(w, bar.lower[j - 2], 2, look[4]);
-  }
-  if (bar.charge > FullCharge) return;
-  const bool full = bar.charge == FullCharge;   // white with black letters, else 6 steps that lean as the strip does
-  const uint32_t fill = line ? 0 : full ? 0x99999999 : look[3];
-  barStrip(w, 86 - (j >> 1), fill, fill & 0xFFFFF0, true);
-  if (letters) barPaint(w + 8, bar.right[j - 2], 2, full ? 0 : look[4]);
-  if (full || unsigned(j - 3) > 5) return;
-  const int lean = (8 - j) >> 1;
-  const uint32_t all = 0x1EF7BDEF, lit = all & ((1u << bar.charge * 30 / FullCharge) - 1), rest = (all ^ lit) << lean, on = lit << lean;   // 4 pixels each, 1 between
-  barPaint(w + 12, &rest, 1, bar.side ? 0x88888888 : 0);
-  barPaint(w + 12, &on, 1, look[4]);
+// The bits of a word onto the row at w, 32 pixels, in one color.
+static __attribute__((noinline)) void barBits(uint32_t *w, uint32_t bits, int color) {
+  for (; bits; bits >>= 8, w++) { const uint32_t m = spread(bits & 255); *w = (*w & ~m) | (color * 0x11111111u & m); }
 }

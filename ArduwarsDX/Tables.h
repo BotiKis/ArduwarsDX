@@ -6,17 +6,12 @@
 struct AWInstrument { uint8_t width, volume, sustain, decay, kind, chord; };   // decay: volume lost per 8 ms. chord: two steps in half tones
 constexpr uint8_t Kinds = 20;   // as KindCount (Match.h)
 struct AWTables {   // in the order of dxcard.py, the ones with 16 bits first
-  AWPicture morePictures[sizeof ::morePictures / sizeof(AWPicture)];
-  int16_t fogSpots[12];
-  AWBox topBoxes[32];
   AWInstrument instruments[19];
   uint8_t attackTable[Kinds][10], unitStats[Kinds][3], unitSounds[Kinds], unitMove[Kinds], unitPrice[Kinds], unitSight[Kinds], shopOrder[Kinds];
 };
 static_assert(sizeof(AWTables) == TablesSize, "a table changed: run tools/dxcard.py");
 AW_LAST static AWTables tables;
 static void loadTables() {
-  memcpy(&tables, cardBlock(TablesBlock), 512);
-  memcpy((uint8_t *)&tables + 512, cardBlock(TablesBlock + 1), sizeof tables - 512);
+  memcpy(&tables, cardBlock(TablesBlock), sizeof tables);
 }
-#define morePictures tables.morePictures
-#define topBoxes tables.topBoxes
+

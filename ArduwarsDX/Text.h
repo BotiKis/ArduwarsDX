@@ -1,7 +1,7 @@
 #pragma once
 // The letters come from the SD card (boxFont, tools/boxfont.py): 16 bytes each, how far the next one is, then 9 rows of 8 pixels.
 // Capitals are 7 rows high, 2 more hang below the line. The ^ is a pawn: the top bar's mark for units that can still act.
-constexpr uint8_t Pine = 3, Line = 10, Green = 11, Moss = 2, Blue = 4, LetterH = 9, SmallDigits = 223;   // SmallDigits + 1 to 9: the health badge
+constexpr uint8_t Pine = 3, Line = 10, Green = 11, Moss = 2, Blue = 4, LetterH = 9;
 uint8_t printY;
 bool textBold;
 uint8_t printGray;   // the letters' color, black by default. textWhite goes over it
@@ -57,14 +57,6 @@ static void drawDisc(int cx, int cy, int r, uint8_t gray) {
   }
 }
 
-// The health badge of a hurt unit at screen x, y: a black box of 6x8, white inside, the digit in black.
-static void drawBadge(int x, int y, uint8_t health) {
-  fillRect(x, y - 1, 6, 8, Black);
-  fillRect(x + 1, y, 5, 7, White);
-  if (x < -6 || x > WIDTH) return;
-  printCharAt(x + 2, y + 1, SmallDigits + health);   // printX is read as int8_t: it may start off the left edge
-}
-
 // The card does not answer or holds no AWDATA.BIN: a white card with a black ! on it. The letters are on the card.
 static void cardError() {
   if (!gfx_pal[White]) { gfx_pal[White] = 0xFFFF; gfx_setPalette(gfx_pal, 16); }   // at the start: the colors come from the card too
@@ -74,5 +66,5 @@ static void cardError() {
   fillRect(62, 52, 4, 14, Black);
   fillRect(62, 70, 4, 4, Black);
   gfx_flush();
-  mapNew = drawAll = true;
+  drawAll = true;
 }

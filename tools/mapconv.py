@@ -63,7 +63,7 @@
 # - mapNRoutes.bin: the AI's route maps of map N, see routes().
 import base64, io, os, re, sys, tempfile
 import xml.etree.ElementTree as ET
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from graysprite import convert, lit, shade, LAYERS
 
@@ -442,7 +442,20 @@ def landBridgeArt(mapsDir):
     pieces = LandBridge + BridgeJoints
     return [sheet[i] for i in pieces] if len(sheet) > pieces[-1] else []
 
-def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=(), pieces=(), over=(), parts=()):
+Low = (*range(110, 116), *Stones)   # tufts and stones: too low to hide anything
+LowCustom = ('custom-fog-', 'custom-jetties')   # custom sprites that lie flat
+def standing(t, lawn):   # what stands up on a tall tile, as a mask: not the grass that lies over the edge of the tiles behind
+    a = t.getchannel('A').point(lambda v: 255 if v >= 128 else 0); p, q = a.load(), t.load()
+    for y in range(48):
+        for x in range(48):
+            if q[x, y][:3] == lawn and abs(x + 0.5 - 24) >= 2 * min(y - 16, 40 - y): p[x, y] = 0
+    return a
+def hqTop():   # an HQ's top, as a mask on its 48x64: a unit behind it shows through (seeThrough)
+    return Image.frombytes('L', (48, 64), bytes(255 * (y - 14.5 < 16 + abs(x + 0.5 - 24) / 2) for y in range(64) for x in range(48)))
+
+def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=(), pieces=(), over=(), parts=(), depth=None):
+    # depth: a picture of the same size, mode L, all 0 (tools/dxcard.py). Every pixel becomes 0 for flat ground, or 8 + the diagonal of the tile that
+    # what stands there belongs to, and 128 more where a unit behind shows through.
     # Back to front, one diagonal s = c+r at a time: its tiles, then the buildings standing on it.
     # black for 48 pixels past the right edge and 24 past the bottom: the camera may go a tile past the map
     cols, rows = ((w + h) * 24 + 48 + 63) // 64, ((w + h) * 12 + 48 + 63) // 64
@@ -450,7 +463,16 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
     # Custom sprites that are not on top go onto their own sheet, laid over the picture at the end: flat ground in
     # front never covers them, only what stands up does (it is cut out of the sheet).
     lay = Image.new('RGBA', pic.size) if any(isinstance(p[0], tuple) for p in scenery) else None
-    tall = {t: cutTop(terrain[t]) is not None for t in set(tiles)} if lay else {}
+    tall = {t: cutTop(terrain[t]) is not None for t in set(tiles)} if lay or depth else {}
+    lawn, solid, laid = depth and terrain[15].getpixel((24, 28))[:3], {}, depth and Image.new('L', pic.size)   # laid: the depth of `lay`
+    high = {t: standing(terrain[t], lawn) for t in tall if tall[t]} if depth else {}
+    def mark(n, im, x, y, mask=None, to=depth, stands=True):
+        if not depth: return
+        if not mask:
+            if id(im) not in solid: solid[id(im)] = im, im.getchannel('A').point(lambda a: 255 if a >= 128 else 0)
+            mask = solid[id(im)][1]
+        to.paste(n, (x, y, x + im.width, y + im.height), mask)
+        if to is depth and stands: laid.paste(0, (x, y, x + im.width, y + im.height), mask)   # as `lay`
     def stand(art, x, y):
         pic.alpha_composite(art, (x, y))
         if lay: lay.paste((0, 0, 0, 0), (x, y, x + art.width, y + art.height), art.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
@@ -470,6 +492,8 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
                 t, x = tiles[r * w + c], (c - r) * 24 + (h - 1) * 24
                 if tall.get(t): stand(terrain[t], x, s * 12)
                 else: pic.alpha_composite(terrain[t], (x, s * 12))
+                mark(0, terrain[t], x, s * 12, stands=tall.get(t))
+                if t in high: mark(s + 8, terrain[t], x, s * 12, high[t])
         ground = []
         for k, px, py, key in scenery:
             if k in GroundSlots and key == 24 * s + 48:
@@ -481,17 +505,28 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
         for k, px, py, key in scenery:   # a flat piece lies over the diagonals before and after its own: right after the terrain of the next one
             if k in FlatSlots and min(min(max(round(key / 24 - 2), 0), w + h - 2) + 1, w + h - 2) == s: pic.alpha_composite(pieces[k], (px, py + 48 - pieces[k].height))
         for c, r, d in decks:
-            if c + r == s: stand(bridges[d], (c - r) * 24 + (h - 1) * 24, s * 12 - 16)
+            if c + r == s: stand(bridges[d], (c - r) * 24 + (h - 1) * 24, s * 12 - 16); mark(s + 8, bridges[d], (c - r) * 24 + (h - 1) * 24, s * 12 - 16)
         for b in sorted((b for b in blds if b[0] + b[1] == s), key=lambda b: b[4]):
             art = buildings[picture(*b[2:4], *b[6:])]   # each side its own HQ, the mirrored shipyard
             stand(art, b[4], b[5] + 48 - art.height)
+            mark(s + 8, art, b[4], b[5] + 48 - art.height)
+            if b[2] == 0: mark(s + 136, art, b[4], b[5] - 16, ImageChops.multiply(hqTop(), solid[id(art)][1]) if depth else None)
+            if b[2] == 3 and depth: mark(0, r := art.crop((32, 36, 48, 64)), b[4] + 32, b[5] + 20, r.getchannel('A').point(lambda a: 255 if a >= 128 else 0))   # the airport's runway lies flat
         for k, px, py, key in scenery:   # free pieces, back to front, after the buildings of the diagonal their middle is on
             if k in FlatSlots or k in GroundSlots or min(max(round(key / 24 - 2), 0), w + h - 2) != s: continue
-            if isinstance(k, tuple): lay.alpha_composite(pieces[k], (px, py + 48 - pieces[k].height))   # a custom sprite
-            else: stand(pieces[k], px, py + 48 - pieces[k].height)   # a piece on the map's edge may round past the first or last diagonal
+            y = py + 48 - pieces[k].height
+            if isinstance(k, tuple):   # a custom sprite
+                lay.alpha_composite(pieces[k], (px, y))
+                mark(0 if k[1].startswith(LowCustom) else s + 8, pieces[k], px, y, to=laid)
+                continue
+            stand(pieces[k], px, y)   # a piece on the map's edge may round past the first or last diagonal
+            u = px - h * 24 + 24   # x - y of its place, key: x + y. It belongs to the tile it stands on: a unit there stands in front of it
+            mark(0 if k in Low else 8 + int(((key + u) / 2 - 12) // 24) + int(((key - u) / 2 - 12) // 24), pieces[k], px, y)
     if lay: pic.alpha_composite(lay)
+    if depth: depth.paste(laid, (0, 0), laid.point(lambda v: 255 if v else 0))
     for k, px, py, key in over:   # custom sprites painted on top of the whole picture
         pic.alpha_composite(pieces[k], (px, py + 48 - pieces[k].height))
+        if not k[1].startswith(LowCustom): mark(8 + min(max(round(key / 24 - 2), 0), w + h - 2), pieces[k], px, py + 48 - pieces[k].height)
     return pic, cols, rows
 
 # The sea: plain light gray with sun glints that grow and fade, WaveSteps pictures a round (user, 2026-11-29).

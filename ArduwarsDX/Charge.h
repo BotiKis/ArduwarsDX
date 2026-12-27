@@ -28,8 +28,11 @@ static __attribute__((noinline)) void signalNow() {
   playSound(SoundCaptured);
   for (int t = PicturesPerSecond; t--;) {
     drawMap();
-    if (charge < FullCharge && !aiTurn) bar.charge = charge - (t >> 2 & 1) * n;   // the new steps blink
+    const int less = charge < FullCharge && !aiTurn && t >> 2 & 1 ? n : 0;   // the new steps blink
+    charge -= less;
+    barDrawn = false;
     nextPicture();
+    charge += less;
   }
   if (!aiTurn && charge == FullCharge) readyBand();
 }

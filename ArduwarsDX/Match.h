@@ -5,7 +5,6 @@
 // Switches. A byte each: a bit in a shared byte costs more program than it saves in RAM on this chip.
 bool textWhite;     // the title screens print white on black
 bool arrowOn;       // draw the arrow
-bool mapChanged;    // set when units or owners change: the draw list is made again
 bool cursorShown;   // false while a walk or a box shows
 bool aiTurn;        // the AI plays the side whose turn it is
 bool rangeOn;       // draw the range
