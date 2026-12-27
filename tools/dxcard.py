@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, mapfog, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, shophead, features, nets
+import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, shophead, pickslide, features, nets
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -402,7 +402,9 @@ def main(names):
     pick = [m for m in listLines[0][1] if m != 255]; assert listLines[0][1] == listLines[1][1], 'one dial for both lists: every map must be in both'
     firsts = [i - listLines[0][1][:i].count(255) for i, m in enumerate(listLines[0][1]) if m == 255]   # where each category starts on the dial
     const('PickCount', len(pick)); const('pickMaps', len(data))   # per place on the dial: the map, the first place of the category before and after
-    for i, m in enumerate(pick): c = sum(f <= i for f in firsts) - 1; data += bytes([m, firsts[c - 1], firsts[(c + 1) % len(firsts)]])
+    jumps = [(firsts[c - 1], firsts[(c + 1) % len(firsts)]) for c in (sum(f <= i for f in firsts) - 1 for i in range(len(pick)))]
+    for m, j in zip(pick, jumps): data += bytes([m, *j])
+    const('SlideStrip', len(strip) // 512); strip += pickslide.data(menu, menuData, jumps)   # the slide to each of them
     const('mapText', len(data))
     lineOf = {l for _, l in goals}
     for t in text: data += (boxfont.say if t in lineOf else boxfont.title)(t).encode() + b'\0'

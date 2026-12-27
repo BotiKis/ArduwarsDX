@@ -171,21 +171,29 @@ static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle 
 }
 
 // The two dials, 4 screens from one place to the next. Up and down turn them, held they go on. The lines behind the name move: 24 rows of their own.
-// maps: all maps, left and right go to the next category. Else the characters. text: whose choice it is, taken: the other player's, passed over.
+// maps: all maps, left and right go to the next category, that slides in sideways, 5 finished screens (tools/pickslide.py). Else the characters. text: whose choice it is, taken: the other player's, passed over.
 // The map or the character (1 to 8, 9 is Wicket once he is found: then the dial has its own pictures, and so it has while Orm is locked), 255 on A.
 static uint8_t dial(bool maps, int text, int taken) {
   menuBegin(AWScene::Picker);
   const int more = hasWicket(), dark = !maps && ormLocked(), all = 8 + more, count = (maps ? PickCount : all) * 4, top = maps ? 88 : 77;
-  int at = taken == 1 ? 4 : 0, to = at, held = 0, near = -1, drawn = -1;   // the screen, the one to go to, pictures UP or DOWN is held
+  int at = taken == 1 ? 4 : 0, to = at, held = 0, near = -1, drawn = -1, slide = 0;   // the screen, the one to go to, pictures UP or DOWN is held
   if (maps) newColors(text ? ColorsPicker : ColorsPickerBlue);
   while (true) {
     sent();
     const int next = (at + 2) / 4 % all;
     if (!maps && next != near) { near = next; newColors(ColorsPick + (dark && next == Orm - 1 ? Sable - 1 : next)); }   // the dark one has Sable's gray
-    list.screen = (maps ? DialStrip : LeadStrip + (dark * 68 + more * 32) * 16) + at * 16;
-    if (at != drawn) { menuRows(0, top); menuRows(top + 24, HEIGHT); }   // else only the lines move
-    drawn = at;
-    film((maps ? PickFilm + at * 192 : CharLines + (dark * 17 + more * 8 + next) * 192) + tick() * 3, top, 24);
+    if (slide) {
+      list.screen = SlideStrip + --slide * 16;
+      if (slide % 5 == 0) slide = 0;
+      menuRows(0, HEIGHT);
+      drawn = -1;
+    }
+    else {
+      list.screen = (maps ? DialStrip : LeadStrip + (dark * 68 + more * 32) * 16) + at * 16;
+      if (at != drawn) { menuRows(0, top); menuRows(top + 24, HEIGHT); }   // else only the lines move
+      drawn = at;
+      film((maps ? PickFilm + at * 192 : CharLines + (dark * 17 + more * 8 + next) * 192) + tick() * 3, top, 24);
+    }
     if (!maps) stamp(CharSides + text * 2, 32, 2, 15);
     nextPicture();
     if (backed()) return 255;
@@ -196,13 +204,17 @@ static uint8_t dial(bool maps, int text, int taken) {
     held = b & (UP_BUTTON | DOWN_BUTTON) ? held + 1 : 0;
     if (held == 1 || held > 15) {
       if (held > 15) held -= 5;
+      slide = 0;
       playSound(SoundCursor);
       do to = (to + (b & DOWN_BUTTON ? 4 : count - 4)) % count; while (to / 4 + 1 == taken);
     }
     if (!maps) continue;
-    if (justPressed(LEFT_BUTTON | RIGHT_BUTTON)) playSound(SoundCursor);
-    if (justPressed(LEFT_BUTTON)) at = to = cardPeek(place + 1) * 4;
-    if (justPressed(RIGHT_BUTTON)) at = to = cardPeek(place + 2) * 4;
+    if (justPressed(LEFT_BUTTON | RIGHT_BUTTON)) {
+      const int right = justPressed(RIGHT_BUTTON);
+      playSound(SoundCursor);
+      slide = (to / 4 * 2 + right) * 5 + 5;
+      at = to = cardPeek(place + 1 + right) * 4;
+    }
   }
 }
 
