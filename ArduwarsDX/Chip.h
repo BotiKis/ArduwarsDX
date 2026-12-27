@@ -6,7 +6,7 @@
 #error "Chip.h knows only the pins of CHGame Rev1"
 #endif
 alignas(4) AW_LAST static uint8_t gfx_fb[GFX_FB_BYTES];
-static uint16_t gfx_pal[16];
+static uint16_t gfx_pal[16], sendColors[16];   // sendColors: 4 bits each of red, green, blue
 static void runEnd();   // CardFile.h: the card lets go of the wires
 static uint16_t rowsOut[2 * 128];              // 2 rows of 96 values for the screen, round and round. As the scratch buffer it holds a card block
 static volatile uint8_t sendRow;               // the next row to convert, 0: nothing is being sent
@@ -14,15 +14,15 @@ constexpr int RowOut = 96, SendEnd = 130;      // row n went out when sendRow is
 static __attribute__((noinline)) void gfx_wait() { while (sendRow) {} }
 static inline uint8_t *gfx_chunkScratch() { return (uint8_t *)rowsOut; }
 
-// One row, 8 pixels become 3 words. A pixel goes out as its number three times, for red, green and blue: the screen looks the color up itself (colorTable).
+// One row, 4 pixels become 3 values of 16 bits.
 #pragma GCC push_options
 #pragma GCC optimize ("O2")
-RAMFUNC(awRow) static void convertRow(const uint32_t *s, uint32_t *o) {
-  for (const uint32_t *end = s + 16; s != end; o += 3) {
-    const uint32_t w = *s++, b = w >> 4 & 15, c = w >> 8 & 15, f = w >> 20 & 15, g = w >> 24 & 15;
-    o[0] = (w & 15) * 0x1110 + b * 0x11000001 + (c << 16) + (c << 20);
-    o[1] = (c << 12) + (w >> 12 & 15) * 0x111 + (w >> 16 & 15) * 0x11100000 + (f << 16);
-    o[2] = f * 0x1100 + g * 0x10000011 + (w >> 28) * 0x01110000;
+RAMFUNC(awRow) static void convertRow(const uint16_t *s, uint16_t *o) {
+  for (const uint16_t *end = s + 32; s != end; o += 3) {
+    const uint32_t w = *s++, b = sendColors[w >> 4 & 15], c = sendColors[w >> 8 & 15];
+    o[0] = sendColors[w & 15] << 4 | b >> 8;
+    o[1] = b << 8 | c >> 4;
+    o[2] = c << 12 | sendColors[w >> 12];
   }
 }
 #pragma GCC pop_options
@@ -30,14 +30,15 @@ RAMFUNC(awRow) static void convertRow(const uint32_t *s, uint32_t *o) {
 static __attribute__((noinline)) void sendLine(int row) {
   uint16_t *out = rowsOut + (row & 1) * RowOut;
   if (row < shut || row >= 128 - shut) {
-    for (uint32_t *o = (uint32_t *)out, *end = o + RowOut / 2; o != end; o++) *o = 0;   // color 0: black
+    const uint32_t c = sendColors[0];
+    for (uint16_t *o = out, *end = out + RowOut; o != end; o += 3) { o[0] = c << 4 | c >> 8; o[1] = c << 8 | c >> 4; o[2] = c << 12 | c; }
     return;
   }
   uint32_t *w = (uint32_t *)(gfx_fb + row * GFX_FB_STRIDE);
   const uint32_t left = w[0], right = w[15];
   const bool lines = lineRow(row);
   if (lines) sideLines(row, w);
-  convertRow(w, (uint32_t *)out);
+  convertRow((const uint16_t *)w, out);
   if (lines) { w[0] = left; w[15] = right; }   // nobody else saw it: the game draws when all is sent, and this is an interrupt
 }
 static void spiIdle() { while (!(SPI1->STATR & 2)) {} while (SPI1->STATR & 0x80) {} }
@@ -86,17 +87,9 @@ extern "C" void DMA1_Channel3_IRQHandler(void) {   // a row went out: the next b
   sendRow = r + 1;
 }
 static void gfx_flush() { gfx_flushAsync(); gfx_wait(); }
-// The screen's own color table: 32 red, 64 green, 32 blue, 6 bits each. A pixel of 4 bits a color asks only for the first 16 of each.
-static __attribute__((noinline)) void gfx_setPalette(const uint16_t *p, int) {
+static void gfx_setPalette(const uint16_t *p, int) {
   gfx_wait();
-  runEnd();
-  GPIOA->BCR = 1 << 4;
-  spiIdle(); GPIOB->BCR = 1 << 4; spiPut(0x2D); spiIdle(); GPIOB->BSHR = 1 << 4;
-  for (int i = 0; i < 128; i++) {
-    const int c = p[i & 15];
-    spiPut(i < 32 ? c >> 10 | c >> 15 : i < 96 ? c >> 5 & 63 : (c & 31) << 1 | (c >> 4 & 1));
-  }
-  spiIdle(); GPIOA->BSHR = 1 << 4;
+  for (int i = 0; i < 16; i++) { const int c = p[i]; sendColors[i] = ((c >> 11) * 15 + 15) / 31 << 8 | ((c >> 5 & 63) * 15 + 31) / 63 << 4 | ((c & 31) * 15 + 15) / 31; }   // the nearest
 }
 static __attribute__((noinline)) void chipBegin() {
   static const uint8_t start[] = {
@@ -126,7 +119,10 @@ static __attribute__((noinline)) void chipBegin() {
   delay(20); GPIOB->BSHR = 1 << 12;
   delay(150);
   screenBytes(start);
-  gfx_setPalette(gfx_pal, 16);
+  // The screen's table from 4 to 6 bits a color: 32 red, 64 green, 32 blue. It may hold anything at the start. The colors themselves go out with
+  // the picture: a player that knows no such table shows them right too.
+  spiIdle(); GPIOB->BCR = 1 << 4; spiPut(0x2D); spiIdle(); GPIOB->BSHR = 1 << 4;
+  for (int i = 0; i < 128; i++) { const int k = i < 32 ? i : i < 96 ? i - 32 : i - 96; spiPut(k < 16 ? k << 2 | k >> 2 : 0x3F); }
   gfx_flush();
   screenBytes(on);
   spiIdle(); GPIOA->BSHR = 1 << 4;
