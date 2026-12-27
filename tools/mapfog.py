@@ -24,11 +24,11 @@ def load(tmx, h):   # -> (picture, left, top) of the clouds of a map h tiles hig
         out.append((x + y, im, round(x - y + h * 24 - im.width / 2), mapconv.sceneryPlace(x, y, h)[1] + 48 - im.height))
     return [e[1:] for e in sorted(out, key=lambda e: e[0])]
 
-def paint(pic, depth, clouds, step):   # draws them into the map picture and its depth, at a step of their way. Neighbors drift against each other
+def paint(pic, depth, clouds, step, left=0, top=0):   # draws them into the map picture and its depth, at a step of their way. Neighbors drift against each other. left, top: where the map picture begins in it
     if not clouds: return
     W, H = pic.size; thick, lit, seen = [0.0] * (W * H), [0.0] * (W * H), [0.0] * (W * H)
     for i, (im, x, y) in enumerate(clouds):
-        x += 2 * step - 7 if i & 1 else 7 - 2 * step; p = im.load()
+        x += left + (2 * step - 7 if i & 1 else 7 - 2 * step); y += top; p = im.load()
         for v in range(max(0, -y), min(im.height, H - y)):
             for u in range(max(0, -x), min(im.width, W - x)):
                 l, a = p[u, v]; n = (y + v) * W + x + u
@@ -38,9 +38,9 @@ def paint(pic, depth, clouds, step):   # draws them into the map picture and its
     p, d = pic.load(), depth.load()
     for n, r in enumerate(thick):
         if not r: continue
-        x, y = n % W, n // W
-        if (r * .5 if r < 1 else min(.5 + (r - 1) * .16, .74)) * 64 <= B8[y & 7][x & 7] + .5: continue   # one covers half of the pixels, a pile never more than 3 of 4
-        l = lit[n] / seen[n] + (B8[(y >> 1) + 3 & 7][(x >> 1) + 5 & 7] / 64 - .5) * .16   # a little rough between two shades
+        x, y = n % W, n // W; u, v = x - left, y - top
+        if (r * .5 if r < 1 else min(.5 + (r - 1) * .16, .74)) * 64 <= B8[v & 7][u & 7] + .5: continue   # one covers half of the pixels, a pile never more than 3 of 4
+        l = lit[n] / seen[n] + (B8[(v >> 1) + 3 & 7][(u >> 1) + 5 & 7] / 64 - .5) * .16   # a little rough between two shades
         p[x, y] = Shades[sum(l < q for q in Lights)] + (255,); d[x, y] = Over
 
 def test():
@@ -56,7 +56,7 @@ def test():
         d = json.loads(subprocess.run(['node', '-e', run, js], input=job, capture_output=True, text=True, check=True).stdout)
         assert mine == [tuple(d[i:i + 3]) if d[i + 3] else None for i in range(0, len(d), 4)], 'the Map Builder shows other dots'
     import dxcard   # a map file with clouds: the rest of the map stays as it is
-    gray, _, buildings = dxcard.mapArt(dxcard.MAPS); path = os.path.join(dxcard.MAPS, 'Story/09-fog-bank.tmx')
+    gray, _, buildings = dxcard.mapArt(dxcard.MAPS); path = os.path.join(dxcard.MAPS, 'Story/01-first-light.tmx')   # one without clouds
     with tempfile.NamedTemporaryFile('w', suffix='.tmx') as f:
         f.write(open(path).read().replace('</map>', '<objectgroup id="7" name="Clouds"><object id="1" name="2" x="60" y="84"><properties><property name="mirror" type="bool" value="true"/></properties><point/></object>'
                 '<object id="2" name="5" x="60" y="60"><point/></object></objectgroup></map>')); f.flush()

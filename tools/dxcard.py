@@ -109,22 +109,23 @@ def paint(parts, w, h, x0=0, y0=0):   # the check: pieces back to rows
 
 CloudSlab, Clouds = 14, ((520, 82), (568, 84), (612, 84), (487, 42), (535, 42), (583, 42))   # the clouds of the overworld and the first slab with one of them
 SlabLeft, SlabTop = 48, 44   # black columns left of and rows above the map picture: the camera goes no further (updateMapView in MapView.h)
-def slabs(pic, depth, w, h, s='Map'):
+def slabs(pic, depth, w, h, s='Map', over=None):
     """The map picture as the game reads it (MapDraw.h): a slab every 24 columns, 7 columns of 24 pixels each. A row is 128 bytes, 4 rows a block:
     84 bytes of colors, 2 pixels each, then for each column 2 x 3 bytes, bit 0 and bit 1 of a number for each pixel: how many diagonals in front of the
     tile whose ground is there the tile stands that the thing on the pixel belongs to (0: the ground, 3: 3 and more). Then a byte that says which
     columns have such things and one for those a unit shows through.
-    -> the slabs one behind the other, the blocks of one."""
+    over(picture, depth): paints over the whole of it, the black around the map too. -> the slabs one behind the other, the blocks of one."""
     wide, rows = (w + h) * 24, (SlabTop + (w + h) * 12 + 63 + 3) // 4 * 4
     count = (wide - 32) // 24 + 1
     W = count * 24 + 144
     known = {**color.Index[s], (0, 0, 0): 0}
     def frame(im, mode): out = Image.new(mode, (W, rows)); out.paste(im, (SlabLeft, SlabTop)); return out
-    idx = bytes(known[v] for v in frame(pic.convert('RGB').crop((0, 0, wide, min(pic.height, rows - SlabTop))), 'RGB').getdata())
+    pic, depth = (im and frame(im.crop((0, 0, wide, min(im.height, rows - SlabTop))), im.mode) for im in (pic, depth))
+    if over: over(pic, depth)
+    idx = bytes(known[v] for v in pic.convert('RGB').getdata())
     either = lambda a, b: (int.from_bytes(a, 'little') | int.from_bytes(b, 'little')).to_bytes(len(a), 'little')
     colors = either(idx[::2], idx[1::2].translate(bytes(v << 4 & 255 for v in range(256))))
     if depth:
-        depth = frame(depth.crop((0, 0, wide, min(pic.height, rows - SlabTop))), 'L')
         ground = Image.new('L', (W, rows))   # the diagonal of the tile whose ground is there, + 8, as the game cuts it
         edge = [Image.new('L', (24, 12)) for _ in range(2)]
         for y in range(12):
@@ -245,10 +246,9 @@ def main(names):
         # ponytail: one still picture of the sea (wave step 0). The glints need the other 15 on the card and reads to show them.
         depth = Image.new('L', (((w + h) * 24 + 48 + 63) // 64 * 64, ((w + h) * 12 + 48 + 63) // 64 * 64))
         pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts, depth)
-        mapfog.paint(pic, depth, mapfog.load(path, h), step)
         grid = [mapconv.terrainKind(t) for t in tiles]
         for c, r, d in decks: grid[r * w + c] = mapconv.Road | mapconv.Bridge
-        return w, h, tiles, blds, grid, slabs(pic, depth, w, h)
+        return w, h, tiles, blds, grid, slabs(pic, depth, w, h, over=lambda *to: mapfog.paint(*to, mapfog.load(path, h), step, SlabLeft, SlabTop))
     global job
     job = draw
     with multiprocessing.get_context('fork').Pool() as pool: done = iter(pool.map(runJob, [(f, step) for f in files for step in range(mapfog.steps(os.path.join(MAPS, f)))], 1))   # all maps side by side
