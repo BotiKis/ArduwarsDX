@@ -378,27 +378,56 @@ def loadScenery(tmx, w, h, tiles, decks=()):
             if slot in DirtSlots and ((ox, oy) != (24 * c + 24, 24 * r + 24) or kind != 0): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on the middle of a plains, grass or field tile')
             out.append((slot, *sceneryPlace(ox, oy, h), ox + oy, *low))
     more, moved = underRoads(out, shifted, w, h, tiles, decks)
-    return sorted(out + more, key=lambda p: p[3]), shifted + moved
+    out, shifted = toBeach(out + more, shifted + moved, w, h, tiles)
+    return sorted(out, key=lambda p: p[3]), shifted
+
+def gridCell(key, x, h):   # the tile of a piece on a tile middle
+    s, d = round(key / 24 - 2), (x - (h - 1) * 24) // 24; return (s + d) // 2, (s - d) // 2
+Corners = ((8, 0, 0), (4, 1, 0), (2, 1, 1), (1, 0, 1))   # a texture piece's corners: bit, column, row
+def toBeach(scenery, shifted, w, h, tiles):
+    # A painted ground runs on over the grass of the coast tiles beside it, up to the beach (onRough in bake). No file has these pieces. A corner
+    # with only coast and sea around it has the texture when a coast tile there has it at another corner: so nothing fades before the beach.
+    kind = lambda c, r: terrainKind(tiles[r * w + c]) if 0 <= c < w and 0 <= r < h else 3
+    coast = [(c, r) for r in range(h) for c in range(w) if kind(c, r) == 4]
+    if not coast: return scenery, shifted
+    out, patches = [p for p in scenery if p[0] not in TextureSlots], {}   # (texture, shift): {(column, row): (corners, the rest)}
+    for k, x, y, key, *low in scenery:
+        if k in TextureSlots: n = k - TextureSlots[0]; patches.setdefault((k - n % 64, 0, 0), {})[gridCell(key, x, h)] = (n % 16, low)
+    for k, c, r, sx, sy, *low in shifted: n = k - TextureSlots[0]; patches.setdefault((k - n % 64, sx, sy), {})[c, r] = (n % 16, low)
+    moved = []
+    for (base, sx, sy), cells in patches.items():
+        on = {(c + i, r + j) for (c, r), (bits, _) in cells.items() for bit, i, j in Corners if bits & bit}
+        near = {(c + i, r + j) for c, r in coast if any((c + i, r + j) in on for _, i, j in Corners) for _, i, j in Corners}
+        on |= {(x, y) for x, y in near if all(kind(x - i, y - j) in (3, 4) for _, i, j in Corners)}
+        for c, r in coast:
+            bits = sum(bit for bit, i, j in Corners if (c + i, r + j) in on)
+            if bits: cells[c, r] = (bits, cells.get((c, r), (0, []))[1])
+        for (c, r), (bits, low) in cells.items():
+            slot = base + 16 * (2 * (c % 2) + r % 2) + bits
+            if sx or sy: moved.append((slot, c, r, sx, sy, *low))
+            else: out.append((slot, *sceneryPlace(24 * c + 24, 24 * r + 24, h), 24 * (c + r) + 48, *low))
+    return out, moved
 
 def underRoads(scenery, shifted, w, h, tiles, decks):
     # A painted ground runs on under the flat roads beside it: the pieces the file does not have, all below the road. A corner of a road tile
     # has the texture when a piece beside it has it there. Not for a texture painted with Keep off (its fifth value is 2).
     here, corners = set(), set()   # (texture, shift, column, row) of every piece, (texture, shift, corner) with the texture
-    cells = [(k, *m, 0, 0, low) for k, x, y, key, *low in scenery if k in TextureSlots for m in [((round(key / 24 - 2) + (x - (h - 1) * 24) // 24) // 2, (round(key / 24 - 2) - (x - (h - 1) * 24) // 24) // 2)]]
+    cells = [(k, *gridCell(key, x, h), 0, 0, low) for k, x, y, key, *low in scenery if k in TextureSlots]
     for k, c, r, sx, sy, low in cells + [(k, c, r, sx, sy, low) for k, c, r, sx, sy, *low in shifted]:
         n = k - TextureSlots[0]; kind = (k - n % 64, sx, sy); here.add((*kind, c, r))
-        if low != [2]: corners |= {(*kind, c + i, r + j) for bit, i, j in ((8, 0, 0), (4, 1, 0), (2, 1, 1), (1, 0, 1)) if n % 16 & bit}
+        if low != [2]: corners |= {(*kind, c + i, r + j) for bit, i, j in Corners if n % 16 & bit}
     more, moved = [], []
     for base, sx, sy in sorted({q[:3] for q in corners}):
         for r in range(h):
             for c in range(w):
                 if texGround(c, r, w, h, tiles, decks) != 'road' or (base, sx, sy, c, r) in here: continue
-                bits = sum(bit for bit, i, j in ((8, 0, 0), (4, 1, 0), (2, 1, 1), (1, 0, 1)) if (base, sx, sy, c + i, r + j) in corners)
+                bits = sum(bit for bit, i, j in Corners if (base, sx, sy, c + i, r + j) in corners)
                 slot = base + 16 * (2 * (c % 2) + r % 2) + bits
                 if bits and (sx or sy): moved.append((slot, c, r, sx, sy, 1))
                 elif bits: more.append((slot, *sceneryPlace(24 * c + 24, 24 * r + 24, h), 24 * (c + r) + 48, 1))
     return more, moved
 
+Grass = tuple((*c, 255) for c in ((119, 170, 85), (68, 136, 85), (34, 68, 51), (51, 85, 68)))   # the greens of the coast tiles
 def onGround(x, y):
     # a tile's ground diamond as the terrain pictures draw it, x 0-47, y 0-23: 2 pixels wider a row than a tile's own
     # share, so it lies over the edge of the tiles behind
@@ -428,7 +457,7 @@ def shiftedParts(shifted, w, h, tiles, decks, art):
         for (i, j), dots in cut.items():
             ground = texGround(i, j, w, h, tiles, decks)
             on = standing.get((*patch(slot, sx, sy), i, j))
-            if not ground or ground == 'road' and low == [2] and on is None: continue
+            if not ground and terrainKind(tiles[j * w + i]) != 4 or ground == 'road' and low == [2] and on is None: continue
             part = Image.new('RGBA', (48, 64))
             for px, py, color in dots: part.putpixel((px, py), color)
             parts.append((slot, i, j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16, *(low or ([1] if ground == 'road' and on != [] else []))))
@@ -508,19 +537,19 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
         if lay: lay.paste((0, 0, 0, 0), (x, y, x + art.width, y + art.height), art.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
     def onRough(k, im, x, y, c, r):   # a ground texture on a forest, hill or mountain tile only where that tile shows grass: its trees and peaks stay in front
         t = tiles[r * w + c]
-        if k not in TextureSlots or terrainKind(t) not in ((1,) if mounds else (1, 2, 6)): return im
+        if k not in TextureSlots or terrainKind(t) not in ((1, 4) if mounds else (1, 2, 4, 6)): return im
         u, v = x - (c - r) * 24 - (h - 1) * 24, y - (c + r) * 12   # the texture's corner on the tile's picture
-        im = im.copy(); q = terrain[t].load(); p = im.load(); lawn = terrain[15].getpixel((24, 28))
+        im = im.copy(); q = terrain[t].load(); p = im.load(); lawn = Grass if terrainKind(t) == 4 else (terrain[15].getpixel((24, 28)),)   # a coast tile: all its grass
         for j in range(im.height):
             for i in range(im.width):
-                if not (0 <= i + u < 48 and 0 <= j + v < 48) or q[i + u, j + v] != lawn: p[i, j] = (0, 0, 0, 0)
+                if not (0 <= i + u < 48 and 0 <= j + v < 48) or q[i + u, j + v] not in lawn: p[i, j] = (0, 0, 0, 0)
         return im
     # A hill takes the color of the ground texture painted on its tile: the plains, the textures, then its mound in that look.
     # A mountain stands on its ground the same way.
     mounds = terrain[TerrainTiles + len(ExtraSlots):] if isinstance(terrain, list) else []   # dxcard.py mapArt(), none in the gray sheet
     looks = {}   # (column, row): the look of the texture that lies on top there
     if mounds:
-        grid = [(k, x, y, (round(key / 24 - 2) + (x - (h - 1) * 24) // 24) // 2, (round(key / 24 - 2) - (x - (h - 1) * 24) // 24) // 2) for k, x, y, key, *_ in scenery if k in TextureSlots]
+        grid = [(k, x, y, *gridCell(key, x, h)) for k, x, y, key, *_ in scenery if k in TextureSlots]
         for k, x, y, i, j in grid + [(k, x, y + 16, i, j) for k, i, j, _, x, y, *_ in parts]:
             sx, sy = x - (i - j) * 24 - (h - 1) * 24, y - (i + j) * 12   # how far its patch lies off the tile middles
             if (k - TextureSlots[0]) % 16 == 15 and -12 <= sy + sx / 2 < 12 and -12 <= sy - sx / 2 < 12: looks[i, j] = max(k, looks.get((i, j), 0))
@@ -1028,6 +1057,16 @@ def test():
     beside = lambda *low: underRoads([(135 + 15, *sceneryPlace(48, 48, 3), 96, *low)], [], 3, 3, roadAt(5), ())
     assert beside() == beside(1) == ([(135 + 16 * 1 + 9, *sceneryPlace(72, 48, 3), 120, 1)], []) and beside(2) == ([], [])
     assert underRoads([], [(135 + 15, 1, 1, 10, 3)], 3, 3, roadAt(5), ()) == ([], [(135 + 16 * 1 + 9, 2, 1, 10, 3, 1)])
+    # a painted ground runs on over a coast tile, with full corners where only coast and sea are, on the grid and off it
+    shore = [15, 1, 0] * 3
+    for sx, sy in ((0, 0), (10, 3)):
+        first = [(150, 0, 1, sx, sy)] if sx else [(150, *sceneryPlace(24, 48, 3), 72)]
+        got = toBeach([] if sx else first, first if sx else [], 3, 3, shore)
+        cells = {(q[1], q[2]): (q[0] - 135) % 16 for q in got[1]} if sx else {gridCell(q[3], q[1], 3): (q[0] - 135) % 16 for q in got[0]}
+        assert cells == {(0, 1): 15, (1, 0): 7, (1, 1): 15, (1, 2): 14}, cells
+    green = flat.copy(); green.putpixel((24, 28), (0, 0, 200, 255)); green.putdata([Grass[0] if q == (255, 255, 255, 255) else q for q in green.getdata()])
+    onCoast = lambda t: count(bake(3, 3, land[:4] + [t] + land[5:], [], {15: flat, 1: green}, [], scenery=[(135, *sceneryPlace(48, 48, 3), 96)], pieces={135: full})[0])
+    assert onCoast(1) == onCoast(15) - 1   # the water stays free
     # a scenery piece centred on tile (2, 1) of a 4 high map sits where a building does
     assert sceneryPlace(24 * 2 + 24, 24 * 1 + 24, 4) == ((2 - 1) * 24 + 3 * 24, (2 + 1) * 12) and sceneryPlace(60, 60, 4) == (72, 36)
     # routes: a 3x1 strip plains, forest, plains from a building on the left: 127, 126, 124
