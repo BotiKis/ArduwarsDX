@@ -86,6 +86,7 @@ SceneryNames = {54: 'barn', 55: 'ruin 1', 56: 'ruin 2', 57: 'ruin 3', 58: 'buoy'
                 95: 'two trees 1', 96: 'two trees 2', 97: 'field', 98: 'field 2',
                 110: 'tuft 1', 111: 'tuft 2', 112: 'tuft 3', 113: 'tuft 4', 114: 'tuft 5', 115: 'tuft 6',
                 131: 'tall grass 1', 132: 'tall grass 2', 133: 'tall grass 3', 134: 'tall grass 4'}
+HillArt = range(775, 778)   # DX: the hill's mound alone, green, for rocky ground, for sand and salt flats: hillLook()
 Rocky, Stones, Ground = range(583, 647), range(525, 531), range(647, 775)   # DX: rocky ground, loose stones, sand and salt flats
 DirtSlots, TextureSlots = range(116, 131), (*range(135, 455), *Rocky, *Ground)
 GroundSlots = (*DirtSlots, *TextureSlots)   # dirt road tracks and ground textures: on a tile middle, on plains, stamped on their tile's ground
@@ -451,6 +452,7 @@ def standing(t, lawn):   # what stands up on a tall tile, as a mask: not the gra
         for x in range(48):
             if q[x, y][:3] == lawn and abs(x + 0.5 - 24) >= 2 * min(y - 16, 40 - y): p[x, y] = 0
     return a
+def hillLook(slot): return 1 if slot in Rocky else 2 if slot in Ground else 0
 def raised(t, plain, slope=False):   # slope: a hill or mountain, its lit side has loose grass colors too.
     # the road, hill or mountain on tile t, as a mask: what differs from the plains, with the grass colors it encloses
     p, q = t.load(), plain.load(); same = {(x, y) for y in range(48) for x in range(48) if p[x, y] == q[x, y] or p[x, y][3] < 128}
@@ -489,18 +491,26 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
         if lay: lay.paste((0, 0, 0, 0), (x, y, x + art.width, y + art.height), art.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
     def onRough(k, im, x, y, c, r):   # a ground texture on a forest, hill or mountain tile only where that tile shows grass: its trees and peaks stay in front
         t = tiles[r * w + c]
-        if k not in TextureSlots or terrainKind(t) not in (1, 2, 6): return im
+        if k not in TextureSlots or terrainKind(t) not in ((1, 2) if mounds else (1, 2, 6)): return im
         u, v = x - (c - r) * 24 - (h - 1) * 24, y - (c + r) * 12   # the texture's corner on the tile's picture
         im = im.copy(); q = terrain[t].load(); p = im.load(); lawn = terrain[15].getpixel((24, 28))
         for j in range(im.height):
             for i in range(im.width):
                 if not (0 <= i + u < 48 and 0 <= j + v < 48) or q[i + u, j + v] != lawn: p[i, j] = (0, 0, 0, 0)
         return im
+    # A hill takes the color of the ground texture painted on its tile: the plains, the textures, then its mound in that look.
+    mounds = terrain[TerrainTiles + len(ExtraSlots):] if isinstance(terrain, list) else []   # dxcard.py mapArt(), none in the gray sheet
+    looks = {}   # (column, row): the look of the texture that lies on top there
+    if mounds:
+        grid = [(k, x, y, (round(key / 24 - 2) + (x - (h - 1) * 24) // 24) // 2, (round(key / 24 - 2) - (x - (h - 1) * 24) // 24) // 2) for k, x, y, key, *_ in scenery if k in TextureSlots]
+        for k, x, y, i, j in grid + [(k, x, y + 16, i, j) for k, i, j, _, x, y, *_ in parts]:
+            sx, sy = x - (i - j) * 24 - (h - 1) * 24, y - (i + j) * 12   # how far its patch lies off the tile middles
+            if (k - TextureSlots[0]) % 16 == 15 and -12 <= sy + sx / 2 < 12 and -12 <= sy - sx / 2 < 12: looks[i, j] = max(k, looks.get((i, j), 0))
     # Pieces with a fifth value lie above the ground but below roads, hills and mountains: those are cut out of them.
     # Trees and houses stand up: only their own tile cuts them, so what lies behind them never does.
     walls, cuts = [], []   # cuts: the cut pictures stay, mark() knows a picture by its id
     if any(len(p) > 4 for p in scenery) or any(len(p) > 6 for p in parts):
-        masks = {t: raised(terrain[t], terrain[15], terrainKind(t) != 5) for t in set(tiles) if terrainKind(t) in (2, 5, 6)}
+        masks = {t: mounds[0].getchannel('A') if mounds and terrainKind(t) == 6 else raised(terrain[t], terrain[15], terrainKind(t) != 5) for t in set(tiles) if terrainKind(t) in (2, 5, 6)}
         walls = [((i % w - i // w) * 24 + (h - 1) * 24, (i % w + i // w) * 12, masks[t], (i % w, i // w)) for i, t in enumerate(tiles) if t in masks]
         walls += [((c - r) * 24 + (h - 1) * 24, (c + r) * 12 - 16, bridges[d].getchannel('A').point(lambda a: 255 if a >= 128 else 0), (c, r)) for c, r, d in decks]
     def below(im, x, y, tile=None):
@@ -514,7 +524,8 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
             r = s - c
             if 0 <= r < h:
                 t, x = tiles[r * w + c], (c - r) * 24 + (h - 1) * 24
-                if tall.get(t): stand(terrain[t], x, s * 12)
+                if mounds and terrainKind(t) == 6: pic.alpha_composite(terrain[15], (x, s * 12))
+                elif tall.get(t): stand(terrain[t], x, s * 12)
                 else: pic.alpha_composite(terrain[t], (x, s * 12))
                 mark(0, terrain[t], x, s * 12, stands=tall.get(t))
                 if t in high: mark(s + 8, terrain[t], x, s * 12, high[t])
@@ -526,6 +537,8 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
         ground += [(k, onRough(k, below(im, x, y) if low else im, x, y, i, j), x, y) for k, i, j, im, x, y, *low in parts if i + j == s]
         for k, im, x, y in sorted(ground, key=lambda p: (p[0] not in TextureSlots, p[0])):
             pic.alpha_composite(im, (x, y))   # ground pieces lie on their own tile, textures in slot order under a dirt road: art of the tiles in front still covers them
+        for c in range(w) if mounds else ():
+            if 0 <= s - c < h and terrainKind(tiles[(s - c) * w + c]) == 6: stand(mounds[hillLook(looks.get((c, s - c), 0))], (2 * c - s + h - 1) * 24, s * 12)
         for k, px, py, key, *low in scenery:   # a flat piece lies over the diagonals before and after its own: right after the terrain of the next one
             if k in FlatSlots and min(min(max(round(key / 24 - 2), 0), w + h - 2) + 1, w + h - 2) == s: y = py + 48 - pieces[k].height; pic.alpha_composite(below(pieces[k], px, y) if low else pieces[k], (px, y))
         for c, r, d in decks:
@@ -980,6 +993,13 @@ def test():
     onHill = lambda tile, **more: count(bake(3, 3, land[:4] + [18] + land[5:], [], {15: flat, 18: tile}, [], **more)[0])
     for more in ({'scenery': [(135, *sceneryPlace(48, 48, 3), 96)], 'pieces': {135: full}}, {'parts': shiftedParts([(135, 1, 1, 2, 1)], 3, 3, land[:4] + [18] + land[5:], (), {135: full})}):
         assert onHill(hill, **more) == onHill(flat, **more) - 1
+    # with the mounds a hill stands on its texture and takes its look, on the tile middle and off it, a neighbor's texture does not count
+    mound = lambda v: Image.new('RGBA', (48, 48)) if v is None else (lambda im: (im.putpixel((24, 28), (v, v, v, 255)), im)[1])(mound(None))
+    sheet = [flat] * (TerrainTiles + len(ExtraSlots)) + [mound(v) for v in (1, 2, 3)]; onlyHill = [15] * 4 + [18] + [15] * 4
+    for slot, look in ((150, 1), (598, 2), (662, 3), (661, 1)):
+        for dx, dy in ((0, 0), (3, 1)):
+            cells = [(slot, 1, 1, dx, dy)]; on = {'parts': shiftedParts(cells, 3, 3, onlyHill, (), {slot: full})} if dx else {'scenery': [(slot, *sceneryPlace(48, 48, 3), 96)], 'pieces': {slot: full}}
+            assert bake(3, 3, onlyHill, [], sheet, [], **on)[0].getpixel((48 + 24, 24 + 28))[0] == look
     assert 0 < shown([(135, 0, 0, 0, -6)], land) < count(full)   # and the ones off the map
     # a road tile takes them only when a piece of the patch stands on it
     roadAt = lambda i: [30 if k == i else 15 for k in range(9)]

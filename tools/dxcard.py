@@ -206,6 +206,7 @@ def mapArt(mapsDir):   # the terrain's gray sheet and pictures, the buildings'
     colored = color.cells(color.art('tiles.png'), 48, 64)
     slots = [*range(S.TerrainTiles), *S.ExtraSlots]; assert len(gray) == len(slots)
     terrain = [colored[i].crop((0, 16, 48, 64)) for i in slots]
+    terrain += [colored[i].crop((0, 16, 48, 64)) for i in S.HillArt]   # after the tiles: bake() lays them on the plains and their ground textures
     sheet = [colored[i] for i in (*range(S.TerrainTiles, S.TerrainTiles + 10), *S.NewHQSlots)]
     buildings = sheet[:S.SheetHQ2] + [sheet[S.SheetLab], sheet[S.SheetHQ2], ImageOps.mirror(sheet[4])]
     return gray, terrain, buildings + [Image.new('RGBA', (48, 64))] * (S.NewHQ1 - len(buildings)) + sheet[-2:]
