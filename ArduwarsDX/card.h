@@ -25,10 +25,10 @@ constexpr uint32_t BoomPieces = 2657;
 constexpr uint32_t BoomRoom = 3;
 constexpr uint32_t PlatePieces = 2663;
 constexpr uint32_t PlateRoom = 3;
-constexpr uint32_t HeadPieces = 3719;
+constexpr uint32_t HeadPieces = 4775;
 constexpr uint32_t HeadRoom = 1;
 constexpr uint8_t DustY = 99, DustH = 20;   // the drifting layer: first row, height
-constexpr uint32_t MapPieces = 3722;
+constexpr uint32_t MapPieces = 4778;
 constexpr uint32_t ContinentStrip = 92547;
 constexpr uint32_t ContinentWide = 4;
 const uint16_t continentPart[3] = { 0, 512, 1024 };
@@ -212,9 +212,9 @@ constexpr uint32_t OptionAsking = 78;
 constexpr uint32_t SoundBlock = 140;
 constexpr uint32_t RouteData = 73728;
 constexpr uint32_t PieceBlock = 1962;
-constexpr uint32_t StripBlock = 61045;
-constexpr uint32_t NewColors = 106224640;
-constexpr uint32_t BakeBlock = 209328;
+constexpr uint32_t StripBlock = 61573;
+constexpr uint32_t NewColors = 106494976;
+constexpr uint32_t BakeBlock = 209856;
 constexpr uint32_t ColorsChar = 1991904;
 constexpr uint32_t CharColors = 122636;
 constexpr uint32_t CharSides = 122637;
@@ -228,7 +228,7 @@ constexpr uint32_t ExplainFace = 182627;
 constexpr uint32_t SignalLabel = 182789;
 constexpr uint32_t LeadStrip = 270926;
 constexpr uint32_t SableGray = 40149;
-constexpr uint32_t MusicBlock = 402244;
+constexpr uint32_t MusicBlock = 402772;
 struct AWPicture { uint16_t first; uint8_t count; int8_t x0, y0, x1, y1; };   // its pieces and the box around them
 // Of the 32 tops only the box is needed.
 struct AWBox { int8_t x0, y0, x1, y1; };

@@ -15,31 +15,43 @@ def battle(f, color, keep=()):   # a battle sheet without the colors 6 and 11: t
             if px[x, y][:3] in to: px[x, y] = to[px[x, y][:3]] + px[x, y][3:]
     for b in keep: im.paste(was.crop(b), b)
     return im
+Digits = '010110010010111 111001111100111 111001111001111 101101111001001 111100111001111 111100111101111 111001001010010'.split()   # the shield's small numbers 1-7
+def plate(right, name, health, shields, own):   # the battle's top bar, a white strip with a slanted edge in the side's color, the shield hangs over it (look picked by the user, 2026-12-27). {(x, y): color}
+    p = {}
+    def write(x, t):
+        for c in t:
+            g = boxfont.Data[ord(c) * 16:ord(c) * 16 + 16]; p.update({(x + i, 2 + j): 0 for j in range(11) for i in range(8) if g[1 + j] >> i & 1}); x += g[0]
+    for y in range(21):
+        for x in range(64):
+            d = x - 8 + y // 2 if right else 62 - y // 2 - x   # from the edge's black line
+            if d >= 0: p[x, y] = 0 if y == 20 or d == 0 else own if d <= 5 else 9
+    for x in range(24 + right * 10, 38 + right * 10): p[x, 0] = own
+    number = boxfont.bold(str(health)); write(14 if right else 3, name); write((61 if right else 51) + 1 - boxfont.width(number), number)
+    bar = {(BarX[right] + i * 4 + k + (y < 16), y): own if i < health else 1 for i in range(10) for y in range(14, 18) for k in range(3)}   # Battle.h draws the lost ones
+    p.update({(x + u, y + v): 0 for x, y in bar for u in (-1, 0, 1) for v in (-1, 0, 1)}); p.update(bar)
+    if not shields: return p
+    x0 = 1 if right else 49; shape = {(x, y) for y in range(12) for x in range(11) if min(x, 10 - x) >= max(0, y - 8) + (y == 11)}
+    inside = lambda s: {(x, y) for x, y in s if {(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)} <= s}
+    for y in range(13, 22):   # nothing of the edge beside the shield
+        for x in range(0 if right else 44, x0 + 1):
+            if right: p.pop((x, y), None)
+            elif p.get((x, y)) == own: p[x, y] = 9
+    p.update({(x0 + x + 1, 13 + y): 0 for x, y in shape})   # its shadow
+    for part, c in (shape, 0), (inside(shape), 1), (inside(inside(shape)), own): p.update({(x0 + x, 12 + y): c for x, y in part})
+    p.update({(x0 + 4 + i % 3, 15 + i // 3): 0 for i, on in enumerate(Digits[shields - 1]) if on == '1'})
+    return p
+BarX = 2, 19   # the first step of the health, left and right half, as in Battle.h
 def sprites(cells, color, ART, head, text):
     # the battle scene: stand-ins in tools/standin/, already in the battle's colors, made by spikes/battle/make.py of the workspace.
-    # the figures: army, kind, 4 idle steps, facing right (the game mirrors them). The ships: army, kind, 4 steps, large. The plates: army, health 0-10, 0-7 shields.
-    # The card has them twice, with the side's name in white letters on each: PLAYER 1 and PLAYER 2, then YOU and ENEMY (Battle.h)
+    # the figures: army, kind, 4 idle steps, facing right (the game mirrors them). The ships: army, kind, 4 steps, large. The plates: left and right half,
+    # PLAYER 1, PLAYER 2, YOU and ENEMY, health 0-10, 0-7 shields (Battle.h)
     def painted(*a): keep = color.paint; color.paint = lambda im, c, water=(): im; cells(*a); color.paint = keep   # cells() paints: these are painted
     def sheet(name, f, w, h): im = S('battle-' + f) if f in ('units', 'ships') else battle(f, color); painted(name, im, [(x, y, x + w, y + h) for y in range(0, im.height, h) for x in range(0, im.width, w)], 'Battle')
     sheet('Fighter', 'units', 48, 48); sheet('Ship', 'ships', 64, 96); sheet('Effect', 'fx', 32, 32); sheet('Boom', 'boom', 48, 48)
-    plates = S('battle-plates'); named = Image.new('RGBA', (64, plates.height * 2)); white = color.rgb(color.Sets['Battle'][9]); assert color.Index['Battle'][white] == 9
-    q, (black, steel, red, one) = plates.load(), [color.rgb(color.Sets['Battle'][i]) + (255,) for i in (0, 3, 6, 11)]
-    for y in range(plates.height):   # the bar and the shield in the character's light color, black numbers on it (look picked by the user, 2026-12-27)
-        first, row = y < plates.height // 2, y % 25
-        for x in range(64):
-            bar, shield = 14 <= row <= 17 and 6 <= x < 46, row >= 13 and x >= 48
-            if first and (bar and q[x, y][:3] == white or shield and q[x, y] == steel and (row > 18 or 49 <= x <= 57)): q[x, y] = one
-            elif shield and q[x, y][:3] == white: q[x, y] = black
-    for half in (0, 1): named.paste(plates, (0, half * plates.height))
-    for n in range(named.height // 25):
-        x = 6
-        for c in text['LOCA_' + 'player1 player2 you enemy'.split()[n * 100 // named.height]]:
-            g = boxfont.Data[ord(c) * 16:ord(c) * 16 + 10]
-            for j in range(9):
-                for i in range(8):
-                    if g[1 + j] >> i & 1: named.putpixel((x + i, n * 25 + 4 + j), white + (255,))
-            x += g[0]
-    painted('Plate', named, [(0, y, 64, y + 25) for y in range(0, named.height, 25)], 'Battle')
+    names = [text['LOCA_' + n] for n in 'player1 player2 you enemy'.split()]; look = [color.rgb(c) + (255,) for c in color.Sets['Battle']]; sheet = Image.new('RGBA', (64, 25 * 8 * 88))
+    for n in range(8 * 88):
+        for (x, y), c in plate(n // 352, names[n // 88 % 4], n // 8 % 11, n % 8, 6 if n // 88 % 2 else 11).items(): sheet.putpixel((x, n * 25 + y), look[c])
+    painted('Plate', sheet, [(0, y, 64, y + 25) for y in range(0, sheet.height, 25)], 'Battle')
     heads = color.paintIn('Menu', G(ART, 'menus/headings_80x16.png'), (0, 3, 1, 9)); painted('Head', heads, [(0, y, 80, y + 16) for y in range(48, 96, 16)], 'Menu')   # VICTORY, DEFEAT, DRAW
     _, y0, _, y1 = titles()[8].getbbox()   # the dust in front drifts: the game draws it over the picture
     head.append(f'constexpr uint8_t DustY = {y0}, DustH = {y1 - y0};   // the drifting layer: first row, height')

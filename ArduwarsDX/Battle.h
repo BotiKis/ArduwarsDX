@@ -55,8 +55,12 @@ static void battleRows(int y0, int y1, uint8_t halves) {
       if (i >= first && arena.fxFrame != NoFx && arena.fxHalf == h) effect(h, x + (arena.fxFrame < SparkFrame ? 24 : 8), y + 16, arena.fxFrame);   // muzzle flash at the front, sparks in the middle
     }
     if (clipY0 < PlateH) {
-      drawCells(x0, 0, 64, PlateH, PlatePieces + (((f.side + (match.aiSide != NoAI) * 2) * 11 + f.health) * 8 + f.shields) * PlateRoom, 0);   // PLAYER 1, PLAYER 2, YOU, ENEMY
-      for (int i = f.health; i < arena.was[h]; i++) fillRect(x0 + 6 + i * 4, 14, 3, 4, leads.who[f.side] == Branka ? White : 7);   // the health lost in this fight, in yellow, next to Branka's orange in white
+      drawCells(x0, 0, 64, PlateH, PlatePieces + ((((h * 2 + (match.aiSide != NoAI)) * 2 + f.side) * 11 + f.health) * 8 + f.shields) * PlateRoom, 0);   // PLAYER 1, PLAYER 2, YOU, ENEMY
+      for (int i = f.health; i < arena.was[h]; i++) {   // the health lost in this fight, in yellow, next to Branka's orange in red. The steps lean
+        uint8_t x = x0 + (h ? 19 : 2) + i * 4, c = leads.who[f.side] == Branka ? 5 : 7;
+        fillRect(x + 1, 14, 3, 2, c);
+        fillRect(x, 16, 3, 2, c);
+      }
     }
   }
   setClip(0, y0, WIDTH, y1);
