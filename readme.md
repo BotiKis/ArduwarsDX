@@ -95,7 +95,7 @@ In the story, the third mission brings the first ultimate. From then on, you hav
 
 Take the enemy headquarters, or destroy every enemy unit. Story missions and your own maps can add a goal for player 1: hold out for some days, capture one building, or bring someone safely to a place.
 
-> **PLACEHOLDER, not final:** link to the Arduwars DX manual.
+Everything else is in the [instruction manual](Manual/ArduwarsDX-Manual.pdf) (PDF, 40 pages).
 
 <p align="center"><img src="Assets/ReadmeAssets/report-5.png" width="828" alt="Report 05, Aldren, last week: Commander Mira counts her army: a few tanks, some good sailors and one loud radio operator. That will do."></p>
 
