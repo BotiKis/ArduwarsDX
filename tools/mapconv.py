@@ -63,7 +63,7 @@
 # - mapNRoutes.bin: the AI's route maps of map N, see routes().
 import base64, io, os, re, sys, tempfile
 import xml.etree.ElementTree as ET
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageChops, ImageFilter, ImageOps
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from graysprite import convert, lit, shade, LAYERS
 
@@ -360,18 +360,19 @@ def loadScenery(tmx, w, h, tiles, decks=()):
             ox, oy = float(obj.get('x')), float(obj.get('y'))
             c, r = int((ox - 12) // 24), int((oy - 12) // 24)
             if not (0 <= c < w and 0 <= r < h): sys.exit(f'{name}: scenery object {obj.get("id")} stands outside the map')
+            low = (1,) if obj.find('./properties/property[@name="below"]') is not None else ()   # below roads, hills and mountains (below() in bake)
             if slot in TextureSlots:
                 dx, dy = ox - (24 * c + 24), oy - (24 * r + 24)
                 sx, sy = round(dx - dy), round((dx + dy) / 2)
-                if sx or sy: shifted.append((slot, c, r, sx, sy)); continue   # any tile of the map, its pixels are cut to the ground (shiftedParts)
+                if sx or sy: shifted.append((slot, c, r, sx, sy, *low)); continue   # any tile of the map, its pixels are cut to the ground (shiftedParts)
                 if not texGround(c, r, w, h, tiles, decks): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on plains, grass, fields, forest, hill, mountain or a flat road, no bridge')
-                out.append((slot, *sceneryPlace(24 * c + 24, 24 * r + 24, h), 24 * (c + r) + 48))
+                out.append((slot, *sceneryPlace(24 * c + 24, 24 * r + 24, h), 24 * (c + r) + 48, *low))
                 continue
             kind = terrainKind(tiles[r * w + c])
             sea = kind == 3
             if (tiles[r * w + c] >= 15 if slot == SceneryBuoy else sea): sys.exit(f'{name}: scenery object {obj.get("id")} ({SceneryNames[slot]}) at {c},{r} must stand on {"sea" if slot == SceneryBuoy else "land"}')
             if slot in DirtSlots and ((ox, oy) != (24 * c + 24, 24 * r + 24) or kind != 0): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on the middle of a plains, grass or field tile')
-            out.append((slot, *sceneryPlace(ox, oy, h), ox + oy))
+            out.append((slot, *sceneryPlace(ox, oy, h), ox + oy, *low))
     return sorted(out, key=lambda p: p[3]), shifted
 
 def onGround(x, y):
@@ -384,11 +385,11 @@ def shiftedParts(shifted, w, h, tiles, decks, art):
     # piece is cut by the tile every pixel is seen on (the frontmost one whose ground covers it), and each part is
     # stamped with that tile's ground, so no tile in front cuts it: (slot, column, row, picture, left, top). Pixels off the
     # map, on other ground or on a bridge are dropped. A road tile takes pixels only when a piece of the same patch
-    # (texture and shift) stands on it.
+    # (texture and shift) stands on it, or when it lies below the roads.
     patch = lambda slot, sx, sy: ((slot - TextureSlots[0]) // 64, sx, sy)
-    standing = {(*patch(slot, sx, sy), c, r) for slot, c, r, sx, sy in shifted}
+    standing = {(*patch(slot, sx, sy), c, r) for slot, c, r, sx, sy, *_ in shifted}
     parts = []
-    for slot, c, r, sx, sy in sorted(shifted):
+    for slot, c, r, sx, sy, *low in sorted(shifted):
         dx, dy, cut = sy + sx / 2, sy - sx / 2, {}   # the shift on the ground: along the columns, along the rows
         for py in range(32, 56):   # the piece's ground diamond in its 48x64 picture
             for px in range(48):
@@ -402,10 +403,10 @@ def shiftedParts(shifted, w, h, tiles, decks, art):
                 if seen: cut.setdefault(max(seen)[1:], []).append((px, py, color))
         for (i, j), dots in cut.items():
             ground = texGround(i, j, w, h, tiles, decks)
-            if not ground or ground == 'road' and (*patch(slot, sx, sy), i, j) not in standing: continue
+            if not ground or ground == 'road' and not low and (*patch(slot, sx, sy), i, j) not in standing: continue
             part = Image.new('RGBA', (48, 64))
             for px, py, color in dots: part.putpixel((px, py), color)
-            parts.append((slot, i, j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16))
+            parts.append((slot, i, j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16, *low))
     return parts
 
 def snapShades(im):
@@ -428,7 +429,7 @@ def loadCustom(tmx, h, shown=snapShades):   # shown: a picture as the game shows
             try: art[key] = shown(Image.open(io.BytesIO(base64.b64decode(pictures[sprite]))))
             except (ValueError, OSError): sys.exit(f'{name}: the sprite "{sprite}" is no picture')
         ox, oy = float(obj.get('x')), float(obj.get('y'))
-        (over if at.get('top') == 'true' else under).append((key, round(ox - oy + h * 24 - art[key].width / 2), sceneryPlace(ox, oy, h)[1], ox + oy))
+        (over if at.get('top') == 'true' else under).append((key, round(ox - oy + h * 24 - art[key].width / 2), sceneryPlace(ox, oy, h)[1], ox + oy, *((1,) if at.get('below') == 'true' and at.get('top') != 'true' else ())))
     return under, sorted(over, key=lambda p: p[3]), art
 
 def sceneryArt(mapsDir):
@@ -450,6 +451,16 @@ def standing(t, lawn):   # what stands up on a tall tile, as a mask: not the gra
         for x in range(48):
             if q[x, y][:3] == lawn and abs(x + 0.5 - 24) >= 2 * min(y - 16, 40 - y): p[x, y] = 0
     return a
+def raised(t, plain, slope=False):   # slope: a hill or mountain, its lit side has loose grass colors too.
+    # the road, hill or mountain on tile t, as a mask: what differs from the plains, with the grass colors it encloses
+    p, q = t.load(), plain.load(); same = {(x, y) for y in range(48) for x in range(48) if p[x, y] == q[x, y] or p[x, y][3] < 128}
+    todo = [d for d in same if d[0] in (0, 47) or d[1] in (0, 47)]; same -= set(todo)
+    while todo:
+        x, y = todo.pop()
+        for d in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if d in same: same.remove(d); todo.append(d)
+    im = Image.new('L', (48, 48)); im.putdata([255 if p[x, y][3] >= 128 and (p[x, y] != q[x, y] or (x, y) in same) else 0 for y in range(48) for x in range(48)])
+    return im.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5)) if slope else im
 def hqTop():   # an HQ's top, as a mask on its 48x64: a unit behind it shows through (seeThrough)
     return Image.frombytes('L', (48, 64), bytes(255 * (y - 14.5 < 16 + abs(x + 0.5 - 24) / 2) for y in range(64) for x in range(48)))
 
@@ -485,6 +496,19 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
             for i in range(im.width):
                 if not (0 <= i + u < 48 and 0 <= j + v < 48) or q[i + u, j + v] != lawn: p[i, j] = (0, 0, 0, 0)
         return im
+    # Pieces with a fifth value lie above the ground but below roads, hills and mountains: those are cut out of them.
+    # Trees and houses stand up: only their own tile cuts them, so what lies behind them never does.
+    walls, cuts = [], []   # cuts: the cut pictures stay, mark() knows a picture by its id
+    if any(len(p) > 4 for p in scenery) or any(len(p) > 6 for p in parts):
+        masks = {t: raised(terrain[t], terrain[15], terrainKind(t) != 5) for t in set(tiles) if terrainKind(t) in (2, 5, 6)}
+        walls = [((i % w - i // w) * 24 + (h - 1) * 24, (i % w + i // w) * 12, masks[t], (i % w, i // w)) for i, t in enumerate(tiles) if t in masks]
+        walls += [((c - r) * 24 + (h - 1) * 24, (c + r) * 12 - 16, bridges[d].getchannel('A').point(lambda a: 255 if a >= 128 else 0), (c, r)) for c, r, d in decks]
+    def below(im, x, y, tile=None):
+        im = im.copy()
+        for X, Y, mask, at in walls:
+            if abs(X - x) < 48 + im.width and -mask.height < y - Y + im.height and y - Y < mask.height and (tile is None or at == tile):
+                box = Image.new('L', im.size); box.paste(mask, (X - x, Y - y)); im.paste((0, 0, 0, 0), (0, 0), box)
+        return im
     for s in range(w + h - 1):
         for c in range(w):
             r = s - c
@@ -495,15 +519,15 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
                 mark(0, terrain[t], x, s * 12, stands=tall.get(t))
                 if t in high: mark(s + 8, terrain[t], x, s * 12, high[t])
         ground = []
-        for k, px, py, key in scenery:
+        for k, px, py, key, *low in scenery:
             if k in GroundSlots and key == 24 * s + 48:
                 d = (px - (h - 1) * 24) // 24; x, y = px, py + 48 - pieces[k].height
-                ground.append((k, onRough(k, pieces[k], x, y, (s + d) // 2, (s - d) // 2), x, y))
-        ground += [(k, onRough(k, im, x, y, i, j), x, y) for k, i, j, im, x, y in parts if i + j == s]
+                ground.append((k, onRough(k, below(pieces[k], x, y) if low else pieces[k], x, y, (s + d) // 2, (s - d) // 2), x, y))
+        ground += [(k, onRough(k, below(im, x, y) if low else im, x, y, i, j), x, y) for k, i, j, im, x, y, *low in parts if i + j == s]
         for k, im, x, y in sorted(ground, key=lambda p: (p[0] not in TextureSlots, p[0])):
             pic.alpha_composite(im, (x, y))   # ground pieces lie on their own tile, textures in slot order under a dirt road: art of the tiles in front still covers them
-        for k, px, py, key in scenery:   # a flat piece lies over the diagonals before and after its own: right after the terrain of the next one
-            if k in FlatSlots and min(min(max(round(key / 24 - 2), 0), w + h - 2) + 1, w + h - 2) == s: pic.alpha_composite(pieces[k], (px, py + 48 - pieces[k].height))
+        for k, px, py, key, *low in scenery:   # a flat piece lies over the diagonals before and after its own: right after the terrain of the next one
+            if k in FlatSlots and min(min(max(round(key / 24 - 2), 0), w + h - 2) + 1, w + h - 2) == s: y = py + 48 - pieces[k].height; pic.alpha_composite(below(pieces[k], px, y) if low else pieces[k], (px, y))
         for c, r, d in decks:
             if c + r == s: stand(bridges[d], (c - r) * 24 + (h - 1) * 24, s * 12 - 16); mark(s + 8, bridges[d], (c - r) * 24 + (h - 1) * 24, s * 12 - 16)
         for b in sorted((b for b in blds if b[0] + b[1] == s), key=lambda b: b[4]):
@@ -512,16 +536,19 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
             mark(s + 8, art, b[4], b[5] + 48 - art.height)
             if b[2] == 0: mark(s + 136, art, b[4], b[5] - 16, ImageChops.multiply(hqTop(), solid[id(art)][1]) if depth else None)
             if b[2] == 3 and depth: mark(0, r := art.crop((32, 36, 48, 64)), b[4] + 32, b[5] + 20, r.getchannel('A').point(lambda a: 255 if a >= 128 else 0))   # the airport's runway lies flat
-        for k, px, py, key in scenery:   # free pieces, back to front, after the buildings of the diagonal their middle is on
+        for k, px, py, key, *low in scenery:   # free pieces, back to front, after the buildings of the diagonal their middle is on
             if k in FlatSlots or k in GroundSlots or min(max(round(key / 24 - 2), 0), w + h - 2) != s: continue
-            y = py + 48 - pieces[k].height
+            y, im = py + 48 - pieces[k].height, pieces[k]
             if isinstance(k, tuple):   # a custom sprite
-                lay.alpha_composite(pieces[k], (px, y))
-                mark(0 if k[1].startswith(LowCustom) else s + 8, pieces[k], px, y, to=laid)
+                if low: im = below(im, px, y); cuts.append(im)
+                lay.alpha_composite(im, (px, y))
+                mark(0 if k[1].startswith(LowCustom) else s + 8, im, px, y, to=laid)
                 continue
-            stand(pieces[k], px, y)   # a piece on the map's edge may round past the first or last diagonal
             u = px - h * 24 + 24   # x - y of its place, key: x + y. It belongs to the tile it stands on: a unit there stands in front of it
-            mark(0 if k in Low else 8 + int(((key + u) / 2 - 12) // 24) + int(((key - u) / 2 - 12) // 24), pieces[k], px, y)
+            on = int(((key + u) / 2 - 12) // 24), int(((key - u) / 2 - 12) // 24)
+            if low: im = below(im, px, y, None if k in Low else on); cuts.append(im)
+            stand(im, px, y)   # a piece on the map's edge may round past the first or last diagonal
+            mark(0 if k in Low else 8 + sum(on), im, px, y)
     if lay: pic.alpha_composite(lay)
     if depth: depth.paste(laid, (0, 0), laid.point(lambda v: 255 if v else 0))
     for k, px, py, key in over:   # custom sprites painted on top of the whole picture
@@ -987,6 +1014,8 @@ def test():
     key = ('custom', 'big')
     assert art[key].getpixel((5, 5)) == (170, 170, 170, 255) and art[key].getpixel((0, 0))[3] == 0
     assert over == under == [(key, -2, 0, 48)], (over, under)
+    a, b = Image.new('RGBA', (48, 48), (1, 1, 1, 255)), Image.new('RGBA', (48, 48), (1, 1, 1, 255)); b.paste((9, 9, 9, 255), (10, 10, 20, 20)); b.paste((1, 1, 1, 255), (14, 14, 16, 16))
+    assert raised(b, a).histogram()[255] == 100 and not raised(a, a).getbbox()   # the enclosed grass color belongs to the hill
     wall = Image.new('RGBA', (48, 64), (0, 0, 0, 255))
     pic = bake(2, 2, [0] * 4, [], [wall], [], (), (), (), art, over)[0]
     assert pic.getpixel((24, 24)) == (170, 170, 170, 255)   # on top of the tiles

@@ -330,6 +330,7 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
         <label class="field" id="insHoldDayRow" hidden><span class="label">Until day</span><input id="insHoldDay" type="number" min="2" max="255" placeholder="for good"></label>
         <label class="field" id="insSpriteRow" hidden><span class="label">Name</span><input id="insSpriteName" maxlength="40" spellcheck="false"></label>
         <label class="check" id="insTopRow" hidden><input type="checkbox" id="insTop"> Paint on top</label>
+        <label class="check" id="insBelowRow" title="Above the ground, but roads, bridges, hills and mountains cover it" hidden><input type="checkbox" id="insBelow"> Below roads, hills, mountains</label>
         <label class="check" id="insMirrorRow" title="Turns the cloud left to right: it lies along the other tile direction" hidden><input type="checkbox" id="insMirror"> Mirror</label>
         </div>
         <div class="group" id="insSnapRow" hidden><span class="label" id="snapLabel">Placement</span>
@@ -558,7 +559,7 @@ const onGrid = p => shiftOf(p).every(v => !v);
 const flatRoad = (g, c, r) => g[r]?.[c] === '=' && [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].every(([i, j]) => at(g, i, j) !== 'b');   // a road tile that is no ramp and no bridge on land
 function texPatches(m, k) {   // shift "dx,dy" -> the painted tiles ("c,r") of texture k on that grid
   const out = new Map();
-  for (const p of m.scenery || []) if (p[0] === k) { const s = shiftOf(p).join(); if (!out.has(s)) out.set(s, new Set()); out.get(s).add(pieceCell(p).join(',')); }
+  for (const p of m.scenery || []) if (p[0] === k) { const s = shiftOf(p).join(); if (!out.has(s)) out.set(s, Object.assign(new Set(), { low: new Set() })); const q = pieceCell(p).join(','), o = out.get(s); o.add(q); if (p[5]) o.low.add(q); }   // low: the tiles whose texture lies below roads, hills and mountains
   return out;
 }
 const dirtCells = m => new Set((m.scenery || []).filter(p => p[0] === DIRT).map(p => pieceCell(p).join(',')));   // keep on one line: a check script reads it
@@ -572,10 +573,11 @@ function texList(m, g, k, cells, shift) {
   const grid = shift === '0,0', xy = q => q.split(',').map(Number), out = new Map();
   const painted = new Set([...cells].filter(q => { const [c, r] = xy(q); return !grid || texGround(g[r][c]) || flatRoad(g, c, r); }));
   const besideRoad = (i, j) => [-1, 0, 1].some(u => [-1, 0, 1].some(v => painted.has((i + u) + ',' + (j + v)) && at(g, i + u, j + v) === '='));
+  const besideLow = (i, j) => !!cells.low?.size && [-1, 0, 1].some(u => [-1, 0, 1].some(v => cells.low.has((i + u) + ',' + (j + v))));   // below the roads: the faded edge goes on under them
   for (const q of painted) { const [c, r] = xy(q);
     for (let i = c - 1; i <= c + 1; i++) for (let j = r - 1; j <= r + 1; j++) {
       if (i < 0 || j < 0 || i >= m.w || j >= m.h) continue;
-      if (painted.has(i + ',' + j) || (g[j][i] === '=' ? (!grid || flatRoad(g, i, j)) && besideRoad(i, j) : !grid || texGround(g[j][i]))) out.set(i + ',' + j, [i, j, texSlot(k, painted, i, j)]);
+      if (painted.has(i + ',' + j) || (g[j][i] === '=' ? (!grid || flatRoad(g, i, j)) && (besideRoad(i, j) || besideLow(i, j)) : !grid || texGround(g[j][i]))) { const q = i + ',' + j; out.set(q, [i, j, texSlot(k, painted, i, j), painted.has(q) ? !!cells.low?.has(q) : besideLow(i, j)]); }
     } }
   return [...out.values()];
 }
@@ -583,10 +585,10 @@ function texList(m, g, k, cells, shift) {
 // A piece off the grid is cut into the parts that the tiles around it take.
 function texParts(m, g, k, cells, shift) {
   const [dx, dy] = shift.split(',').map(Number), list = texList(m, g, k, cells, shift), standing = new Set(list.map(([c, r]) => c + ',' + r)), out = [];
-  for (const [c, r, n] of list) {
+  for (const [c, r, n, low] of list) {
     const [x, y] = pieceXY(m, [k, 24 * c + 24 + dx, 24 * r + 24 + dy]);
-    if (shift === '0,0') { out.push([n, 0, k, x, y, c, r]); continue; }
-    for (let u = c - 1; u <= c + 1; u++) for (let v = r - 1; v <= r + 1; v++) if (texGround(at(g, u, v)) || (flatRoad(g, u, v) && standing.has(u + ',' + v))) out.push([n, 1, k, x, y, u, v, c, r, dx - dy, dx + dy]);   // the last 4: the order of pieces of the same slot
+    if (shift === '0,0') { out.push(Object.assign([n, 0, k, x, y, c, r], { low })); continue; }
+    for (let u = c - 1; u <= c + 1; u++) for (let v = r - 1; v <= r + 1; v++) if (texGround(at(g, u, v)) || (flatRoad(g, u, v) && (low || standing.has(u + ',' + v)))) out.push(Object.assign([n, 1, k, x, y, u, v, c, r, dx - dy, dx + dy], { low }));   // the last 4: the order of pieces of the same slot
   }
   return out;
 }
@@ -601,7 +603,8 @@ function groundClip(right, left) {   // the pixels of a tile's picture that show
   }
   return groundClips[id] = p;
 }
-function drawTexPart(ctx, m, [n, off, k, x, y, u, v], picture) {
+function drawTexPart(ctx, m, part, picture) {
+  const [n, off, k, x, y, u, v] = part;
   ctx.save();
   if (off) { const [tx, ty] = isoPos(m, u, v); ctx.translate(tx, ty + 16); ctx.clip(groundClip(u + 1 < m.w, v + 1 < m.h)); ctx.translate(-tx, -ty - 16); }
   const ch = at(rows(m), u, v), mask = ROUGH(ch) && roughMask(TERRAIN.find(q => q[0] === ch)[2]);
@@ -612,8 +615,59 @@ function drawTexPart(ctx, m, [n, off, k, x, y, u, v], picture) {
     q.globalCompositeOperation = 'destination-out'; q.drawImage(mask, tx - x, ty - y);
     picture = texCut;
   }
-  if (picture) ctx.drawImage(picture, x, y); else drawPiece(ctx, k, x, y, n);
+  const put = q => picture ? q.drawImage(picture, x, y) : drawPiece(q, k, x, y, n);
+  if (part.low) drawBelow(ctx, m, x, y, 48, 64, put, null, !picture && 't' + n); else put(ctx);
   ctx.restore();
+}
+// Below roads, hills and mountains (p[5]): a piece lies above the ground, and they are cut out of it, bridges too (tools/mapconv.py below in bake).
+// Trees and houses stand up: only their own tile cuts them. Dirt roads, buoys, clouds and the big mountains have no such choice.
+const canBelow = k => !CLOUD(k) && !BIG[k] && k !== DIRT && k !== BUOY;
+const lies = k => CUSTOM(k) || FLAT.has(k) || k >= TUFTS[0] && k <= TUFTS[1] || k >= STONES[0] && k <= STONES[1];
+let walls = null;   // the roads, hills, mountains and bridges of the map drawn last: [picture x, y, column, row, draw]
+function wallsOf(m) {
+  if (walls) return walls;
+  const g = rows(m), { tiles } = tileIds(m); walls = [];
+  for (let r = 0; r < m.h; r++) for (let c = 0; c < m.w; c++) {
+    const [x, y] = isoPos(m, c, r), t = tiles[r * m.w + c], ch = g[r][c], land = landBridge(g, c, r);
+    if (['=', '^', 'M'].includes(ch)) { const mask = raisedMask(t, ch !== '='); if (mask) walls.push([x, y, c, r, q => q.drawImage(mask, x, y)]); }
+    const deck = ch === 'b' ? (jointSlot(g, c, r) ? jointSlot(g, c, r) - 40 : bridgeTile(g, c, r)) : land ? (land === 7 ? 59 : 60) : null;
+    if (deck !== null) walls.push([x, y - 16, c, r, q => drawBuilding(q, deck, x, y - 16)]);
+  }
+  return walls;
+}
+let lowCuts = new Map(), lowSheets = [], lowN = 0, lowSig = '';   // the cut pictures of the game's own pieces, kept until the landscape changes: painting stays quick with thousands of pieces. They lie on sheets of 40x30: a canvas each would be slow
+function drawBelow(ctx, m, x, y, w, h, put, tile, id) {
+  id = id && [id, x, y].join(); let c = id && lowCuts.get(id);
+  if (c === undefined || !id) {
+    const cut = wallsOf(m).filter(([X, Y, c, r]) => X < x + w && X + 48 > x && Y < y + h && Y + 64 > y && (!tile || tile[0] === c && tile[1] === r));
+    c = null;
+    if (cut.length) {
+      const i = id ? lowN++ : 0, u = i % 40 * 48, v = Math.floor(i / 40) % 30 * 64, n = Math.floor(i / 1200);
+      const sheet = id ? lowSheets[n] ||= Object.assign(document.createElement('canvas'), { width: 1920, height: 1920 }) : Object.assign(document.createElement('canvas'), { width: w, height: h }), q = sheet.getContext('2d');
+      q.save(); q.imageSmoothingEnabled = false; q.beginPath(); q.rect(u, v, w, h); q.clip(); q.translate(u - x, v - y); put(q); q.globalCompositeOperation = 'destination-out'; for (const e of cut) e[4](q); q.restore();
+      c = [sheet, u, v];
+    }
+    if (id && art.tiles) lowCuts.set(id, c);
+  }
+  if (c) ctx.drawImage(...c, w, h, x, y, w, h); else put(ctx);
+}
+function drawPlaced(ctx, m, p) {   // a piece where it stands
+  const [x, y] = pieceXY(m, p), put = q => drawPiece(q, p[0], x, y);
+  if (p[5]) drawBelow(ctx, m, x, y, ...sizeOf(m, p), put, lies(p[0]) ? null : pieceCell(p), !CUSTOM(p[0]) && 'p' + p[0]); else put(ctx);
+}
+const raisedMasks = {};
+function raisedMask(t, slope) {   // the road, hill or mountain on landscape tile t, a 48x48 picture: what differs from the plains, with the grass colors it encloses (tools/mapconv.py raised)
+  const a = alphaOf('tiles'); if (!a || raisedMasks[t]) return raisedMasks[t];
+  const px = (s, i) => { const [sx, sy] = slot(s), n = ((sy + 16 + Math.floor(i / 48)) * a.width + sx + i % 48) * 4; return a.data[n + 3] < 128 ? '' : a.data.slice(n, n + 3).join(); };
+  let on = Array.from({ length: 2304 }, (_, i) => px(t, i) !== '' && px(t, i) !== px(15, i));
+  const out = new Set(), todo = []; for (let i = 0; i < 2304; i++) if (!on[i] && (i % 48 === 0 || i % 48 === 47 || i < 48 || i >= 2256)) { out.add(i); todo.push(i); }
+  while (todo.length) { const i = todo.pop(); for (const j of [i % 48 < 47 ? i + 1 : -1, i % 48 ? i - 1 : -1, i + 48, i - 48]) if (j >= 0 && j < 2304 && !on[j] && !out.has(j)) { out.add(j); todo.push(j); } }
+  on = on.map((v, i) => !out.has(i) && px(t, i) !== '');
+  const near = (from, want) => from.map((_, i) => { for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) { const x = i % 48 + u, y = Math.floor(i / 48) + v; if (x >= 0 && y >= 0 && x < 48 && y < 48 && from[y * 48 + x] === want) return want; } return !want; });
+  if (slope) on = near(near(on, true), false);   // the lit side of a hill has loose grass colors
+  const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d');
+  on.forEach((v, i) => { if (v) x.fillRect(i % 48, Math.floor(i / 48), 1, 1); });
+  return raisedMasks[t] = c;
 }
 const roughMasks = {}, texCut = document.createElement('canvas'); texCut.width = 48; texCut.height = 64;
 function roughMask(t) {   // the pixels of landscape tile t that show no grass, a 48x48 picture: a ground texture is cut out there, trees and peaks stay in front (tools/mapconv.py onRough)
@@ -758,9 +812,10 @@ function toTmx(m) {
   for (let r = 0; r < m.h; r++) for (let c = 0; c < m.w; c++) if (landBridge(g, c, r))
     objs.push(`  <object id="${id++}" gid="${93 + landBridge(g, c, r)}" x="${24 * c + 24}" y="${24 * r + 24}" width="48" height="64"/>`);   // slot 99 + (axis 8 ? 1 : 0), gid = slot + 1
   const dirt = dirtCells(m);
-  const textures = TEXTURES.flatMap(k => [...texPatches(m, k)].flatMap(([s, cells]) => { const [dx, dy] = s.split(',').map(Number); return texList(m, g, k, cells, s).map(([c, r, n]) => [24 * c + 24 + dx, 24 * r + 24 + dy, n]); }));   // the painted tiles and their faded ring
-  const others = (m.scenery || []).filter(p => !CUSTOM(p[0]) && !BIG[p[0]] && !TEX(p[0])).map(([k, x, y]) => [x, y, k === DIRT ? dirtSlot(m, g, dirt, ...pieceCell([k, x, y])) : PIECE_SLOT[k]]);
-  const scenery = [...others, ...textures].map(([x, y, n]) => `  <object id="${id++}" gid="${n + 1}" x="${num(x)}" y="${num(y)}" width="48" height="64"/>`);   // gid = slot of tiles.png + 1
+  const textures = TEXTURES.flatMap(k => [...texPatches(m, k)].flatMap(([s, cells]) => { const [dx, dy] = s.split(',').map(Number); return texList(m, g, k, cells, s).map(([c, r, n, low]) => [24 * c + 24 + dx, 24 * r + 24 + dy, n, low]); }));   // the painted tiles and their faded ring
+  const others = (m.scenery || []).filter(p => !CUSTOM(p[0]) && !BIG[p[0]] && !TEX(p[0])).map(([k, x, y, , , low]) => [x, y, k === DIRT ? dirtSlot(m, g, dirt, ...pieceCell([k, x, y])) : PIECE_SLOT[k], low]);
+  const below = '<property name="below" type="bool" value="true"/>';   // below roads, hills and mountains
+  const scenery = [...others, ...textures].map(([x, y, n, low]) => `  <object id="${id++}" gid="${n + 1}" x="${num(x)}" y="${num(y)}" width="48" height="64"${low ? `>\n   <properties>\n    ${below}\n   </properties>\n  </object>` : '/>'}`);   // gid = slot of tiles.png + 1
   const units = [...m.units].sort((a, b) => (b[4] ? 1 : 0) - (a[4] ? 1 : 0)).map(([k, own, c, r, escort, day, face, hold]) => {   // the escort unit goes first
     const props = [day ? `<property name="day" type="int" value="${day}"/>` : '', hold && own === 2 ? (hold > 1 ? `<property name="hold" type="int" value="${hold}"/>` : '<property name="hold" type="bool" value="true"/>') : '', Number.isInteger(face) && face >= 0 && face <= 3 ? `<property name="facing" type="int" value="${face}"/>` : ''].filter(Boolean);   // a reinforcement: its day. A turned unit: its facing
     return `  <object id="${id++}"${escort ? ' name="ESCORT"' : ''} gid="${60 + 4 * UNITS.indexOf(k)}" type="${OWNER[own]}" x="${24 * c + 18}" y="${24 * r + 18}" width="24" height="24"` +
@@ -768,7 +823,7 @@ function toTmx(m) {
   });
   const own = (m.scenery || []).filter(p => CUSTOM(p[0]) && !CLOUD(p[0]) || BIG[p[0]]).map(p => BIG[p[0]] ? [SCENERY[p[0]][0], p[1], p[2], 0, p[0]] : p);
   const pictures = { ...m.sprites, ...Object.fromEntries(own.filter(p => p[4]).map(p => [p[0], BIG[p[4]]])) }, used = Object.keys(pictures);   // custom sprites: the placed pieces, and every picture of the map (placed or not) as a map property
-  const custom = own.map(([k, x, y, top]) => `  <object id="${id++}" x="${num(x)}" y="${num(y)}">\n   <properties>\n    <property name="sprite" value="${k}"/>${top ? '\n    <property name="top" type="bool" value="true"/>' : ''}\n   </properties>\n   <point/>\n  </object>`);
+  const custom = own.map(([k, x, y, top, , low]) => `  <object id="${id++}" x="${num(x)}" y="${num(y)}">\n   <properties>\n    <property name="sprite" value="${k}"/>${top ? '\n    <property name="top" type="bool" value="true"/>' : ''}${low && !top ? '\n    ' + below : ''}\n   </properties>\n   <point/>\n  </object>`);
   const clouds = (m.scenery || []).filter(p => CLOUD(p[0])).map(([k, x, y, , mirror]) => `  <object id="${id++}" name="${k.slice(1)}" x="${num(x)}" y="${num(y)}">${mirror ? '\n   <properties>\n    <property name="mirror" type="bool" value="true"/>\n   </properties>' : ''}\n   <point/>\n  </object>`);
   const csv = Array.from({ length: m.h }, (_, r) => tiles.slice(r * m.w, (r + 1) * m.w).map(t => t + 1).join(',')).join(',\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -843,10 +898,10 @@ function fromTmx(text, name) {
       if (grp.getAttribute('name') === 'Custom') {
         const prop = n => o.querySelector(`property[name="${n}"]`)?.getAttribute('value'), k = spriteName(prop('sprite') || '');
         const big = Object.keys(BIG).find(n => SCENERY[n][0] === k && m.sprites?.[k] === BIG[n]);
-        if (big) m.scenery.push([+big, x, y]); else if (m.sprites && Object.hasOwn(m.sprites, k)) m.scenery.push([k, x, y, prop('top') === 'true' ? 1 : 0]); return;
+        if (big) m.scenery.push([+big, x, y]); else if (m.sprites && Object.hasOwn(m.sprites, k)) m.scenery.push([k, x, y, prop('top') === 'true' ? 1 : 0, ...(prop('below') === 'true' ? [0, 1] : [])]); return;
       }
       if (grp.getAttribute('name') === 'Goal') { if (o.getAttribute('name') === 'GOAL') m.goal.tile = [Math.floor(x / 24), Math.floor(y / 24)]; return; }
-      if (isScenery) { const n = +o.getAttribute('gid') - tf, b = TEX_BASE.findIndex(q => n >= q && n < q + 64), k = n >= DIRT_FIRST && n < DIRT_FIRST + 15 ? DIRT : b >= 0 ? ((n - TEX_BASE[b]) % 16 === 15 ? TEXTURES[b] : -1) : PIECE_SLOT.indexOf(n); if (k >= 0) m.scenery.push([k, x, y]); return; }   // a faded texture piece comes back by itself (crackList)
+      if (isScenery) { const n = +o.getAttribute('gid') - tf, b = TEX_BASE.findIndex(q => n >= q && n < q + 64), k = n >= DIRT_FIRST && n < DIRT_FIRST + 15 ? DIRT : b >= 0 ? ((n - TEX_BASE[b]) % 16 === 15 ? TEXTURES[b] : -1) : PIECE_SLOT.indexOf(n); if (k >= 0) m.scenery.push([k, x, y, ...(o.querySelector('property[name="below"]') ? [0, 0, 1] : [])]); return; }   // a faded texture piece comes back by itself (crackList)
       if (isUnits) {
         const k = Math.floor((+o.getAttribute('gid') - uf) / 4);
         const esc = o.getAttribute('name') === 'ESCORT' ? 1 : 0, day = +(o.querySelector('property[name="day"]')?.getAttribute('value') || 0);
@@ -934,7 +989,8 @@ function drawIso() {
   iso.width = (m.w + m.h) * 24; iso.height = (m.w + m.h) * 12 + 24 + PAD;
   ictx.imageSmoothingEnabled = false;
   ictx.fillStyle = BLACK; ictx.fillRect(0, 0, iso.width, iso.height);
-  const g = rows(m), { tiles } = tileIds(m);
+  const g = rows(m), { tiles } = tileIds(m), sig = [m.w, tiles, g.map(q => [...q].join(''))].join();
+  walls = null; if (sig !== lowSig || lowCuts.size > 20000) { lowSig = sig; lowCuts = new Map(); lowSheets = []; lowN = 0; }
   const dirt = dirtCells(m), textures = TEXTURES.flatMap(k => [...texPatches(m, k)].flatMap(([s, cells]) => texParts(m, g, k, cells, s))).sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[1] && (a[7] - b[7] || a[8] - b[8] || a[9] - b[9] || a[10] - b[10])));   // slot order, on the grid first: as the baker stamps them
   const pieces = m.scenery.filter(p => !GROUND(p[0]) && !p[3]).map(p => [pieceDiag(m, p), p[1] + p[2], p]).sort((a, b) => a[1] - b[1]);   // back to front, as the baker stamps them
   const p1 = css('--p1'), p2 = css('--p2'), goal = css('--goal'), warn = css('--warn');
@@ -965,7 +1021,7 @@ function drawIso() {
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h) { const [x, y] = isoPos(m, c, r), t = tiles[r * m.w + c]; if (lay && stands(t)) stand(k => drawTerrain(k, t, x, y)); else drawTerrain(ictx, t, x, y); } }
     for (const t of textures) if (t[5] + t[6] === s) drawTexPart(ictx, m, t);   // ground pieces lie on their own tile, textures in slot order under a dirt road
     for (const p of m.scenery) if (p[0] === DIRT) { const [c, r] = pieceCell(p); if (c + r === s) drawPiece(ictx, DIRT, ...pieceXY(m, p), dirtSlot(m, g, dirt, c, r)); }
-    for (const [d, , p] of pieces) if (FLAT.has(p[0]) && Math.min(d + 1, m.w + m.h - 2) === s) drawPiece(ictx, p[0], ...pieceXY(m, p));   // flat pieces lie on the ground: after the tiles around them, so no tile in front cuts them
+    for (const [d, , p] of pieces) if (FLAT.has(p[0]) && Math.min(d + 1, m.w + m.h - 2) === s) drawPlaced(ictx, m, p);   // flat pieces lie on the ground: after the tiles around them, so no tile in front cuts them
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && g[r][c] === 'b') { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, jointSlot(g, c, r) ? jointSlot(g, c, r) - 40 : bridgeTile(g, c, r), x, y - 16)); } }
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && landBridge(g, c, r)) { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, landBridge(g, c, r) === 7 ? 59 : 60, x, y - 16)); } }
     for (const [k, own, c, r, isGoal, look] of m.buildings) if (c + r === s) {
@@ -976,7 +1032,7 @@ function drawIso() {
       else stand(q => drawBuilding(q, bpic(k, own, look), x, y - 16));
       if (own) stand(q => flag(q, x, y, own === 1 ? p1 : p2));
     }
-    for (const [d, , p] of pieces) if (d === s && !FLAT.has(p[0])) { if (CUSTOM(p[0])) drawPiece(lctx, p[0], ...pieceXY(m, p)); else stand(q => drawPiece(q, p[0], ...pieceXY(m, p))); }
+    for (const [d, , p] of pieces) if (d === s && !FLAT.has(p[0])) { if (CUSTOM(p[0])) drawPlaced(lctx, m, p); else stand(q => drawPlaced(q, m, p)); }
     for (const u of m.units) if (u[2] + u[3] === s) drawStart(u);
   }
   if (lay) ictx.drawImage(lay, 0, 0);
@@ -1082,7 +1138,7 @@ function apply(c, r, first, right, pi) {
     const ch = tv === '=' && WET(here) ? 'b' : tv; // a road over water is a bridge
     const changed = setCell(c, r, ch);
     const n = cur.scenery.length;   // a piece on this tile that no longer fits the ground goes: barns and ruins on water, a buoy on land
-    cur.scenery = cur.scenery.filter(p => { const [pc, pr] = pieceCell(p); return CUSTOM(p[0]) || pc !== c || pr !== r || (p[0] === BUOY ? ch === '~' : !GROUND(p[0]) && !WET(ch)); });   // painting ground takes a dirt road and ground textures away
+    cur.scenery = cur.scenery.filter(p => { const [pc, pr] = pieceCell(p); return CUSTOM(p[0]) || pc !== c || pr !== r || (p[0] === BUOY ? ch === '~' : (!GROUND(p[0]) || p[5] && ['=', '^', 'M'].includes(ch)) && !WET(ch)); });   // painting ground takes a dirt road and ground textures away, but a texture below roads, hills and mountains stays under a new one
     const gone = cur.scenery.length !== n; if (gone) selPiece = null;
     if (WET(ch) && bi >= 0 && cur.buildings[bi][0] !== 'SHIPYARD') { cur.buildings.splice(bi, 1); return true; }
     if (!WET(ch) && bi >= 0 && cur.buildings[bi][0] === 'SHIPYARD') { cur.buildings.splice(bi, 1); return true; }
@@ -1232,7 +1288,7 @@ function brushStamp(e) {   // scatter pieces inside the circle. Option takes the
     if (!pieceOk(cur, [k, x, y], g, tiles) || !drawnOnMap([k, x, y])) continue;
     if (brush.roads) { const [pc, pr] = pieceCell([k, x, y]), t = at(g, pc, pr); if (t === '=' || t === 'b' || dirtIndex(pc, pr) >= 0) continue; }   // keep off roads and bridges
     if (cur.scenery.some(p => mine(p) && Math.hypot(p[1] - x, p[2] - y) < apart)) continue;
-    cur.scenery.push([k, x, y]); added++;
+    cur.scenery.push([k, x, y, ...lowNow(k)]); added++;
   }
   if (added) { brushN++; changed(); }
 }
@@ -1251,15 +1307,15 @@ function texAt(e, grid) {   // the patch grid under the pointer and its tile the
   if (!grid) grid = texSnap !== !!e.shiftKey ? [0, 0] : [x - sx, y - sy];
   return [Math.floor((x - grid[0] - 12) / 24), Math.floor((y - grid[1] - 12) / 24), grid];
 }
-const texCan = (g, c, r) => texGround(at(g, c, r)) || (!texRoads && flatRoad(g, c, r));   // looks only: it never changes the ground
+const texCan = (g, c, r) => texGround(at(g, c, r)) || ((toolBelow || !texRoads) && flatRoad(g, c, r));   // looks only: it never changes the ground
 function texStamp(e) {   // one stamp of a ground texture: the tiles of the round brush on the stroke's grid
   const [c, r, [dx, dy]] = texAt(e, texStroke), g = rows(cur), k = tool.v;
   let added = false;
   for (const [i, j] of cellsOf(circleCells(c, r, texSize))) {
     const x = 24 * i + 24 + dx, y = 24 * j + 24 + dy, here = p => p[1] === x && p[2] === y;
-    if (!texCan(g, i, j) || cur.scenery.some(p => p[0] === k && here(p))) continue;
+    if (!texCan(g, i, j) || cur.scenery.some(p => p[0] === k && here(p) && !p[5] === !toolBelow)) continue;
     cur.scenery = cur.scenery.filter(p => !TEX(p[0]) || !here(p));   // one painted texture a tile of a grid
-    cur.scenery.push([k, x, y]); added = true;
+    cur.scenery.push([k, x, y, ...lowNow(k)]); added = true;
   }
   if (added) { brushN++; selPiece = null; osel = new Set(); changed(); }
   return added;
@@ -1286,7 +1342,7 @@ function eraseTool(e) {   // one stroke of the Eraser: true when something went.
 function placePiece(e, first) {
   let [x, y] = atPointer(tool.v, groundAt(e)); if (snapPieces !== e.shiftKey) [x, y] = snapPiece(tool.v, [x, y]);
   if (!pieceFits(tool.v, x, y)) { if (first) say(wrongGround(tool.v)); return false; }
-  snapshot(); cur.scenery.push(CLOUD(tool.v) ? [tool.v, x, y, 2, toolMirror] : CUSTOM(tool.v) ? [tool.v, x, y, toolTop] : [tool.v, x, y]); selPiece = cur.scenery.length - 1;
+  snapshot(); cur.scenery.push(CLOUD(tool.v) ? [tool.v, x, y, 2, toolMirror] : CUSTOM(tool.v) && toolTop ? [tool.v, x, y, 1] : [tool.v, x, y, ...lowNow(tool.v)]); selPiece = cur.scenery.length - 1;
   drag = { i: selPiece, dx: 0, dy: 0, from: [x, y] }; changed(); return true;
 }
 function dragPiece(e) {
@@ -1326,7 +1382,7 @@ function nudgePiece(dx, dy) {   // screen pixels
     if (texTool()) {
       snapshot(); brushN = 0; texStroke = texAt(e)[2];
       const [c, r] = texAt(e, texStroke);
-      if (!texStamp(e) && !texCan(rows(cur), c, r)) say(`${SCENERY[tool.v][0]} goes on plains, grass, fields, forest, hills and mountains${texRoads ? '' : ' and flat roads'}.`);
+      if (!texStamp(e) && !texCan(rows(cur), c, r)) say(`${SCENERY[tool.v][0]} goes on plains, grass, fields, forest, hills and mountains${texRoads && !toolBelow ? '' : ' and flat roads'}.`);
       return;
     }
     snapshot();
@@ -1415,7 +1471,8 @@ function texGhost(x, k) {   // what a click here would add, in its own colors
   const where = t => t.slice(3).join(), old = new Map(texParts(cur, g, k, now, s).map(t => [where(t), t[0]]));
   const t = document.createElement('canvas'); t.width = 48; t.height = 64; const q = t.getContext('2d');
   x.globalAlpha = .8;
-  for (const part of texParts(cur, g, k, new Set([...now, ...take]), s)) {
+  const all = Object.assign(new Set([...now, ...take]), { low: new Set([...(now.low || []), ...(toolBelow ? take : [])]) });
+  for (const part of texParts(cur, g, k, all, s)) {
     const n = part[0], was = old.get(where(part)); if (was === n) continue;
     q.globalCompositeOperation = 'source-over'; q.clearRect(0, 0, 48, 64); drawPiece(q, k, 0, 0, n);
     if (was !== undefined) { q.globalCompositeOperation = 'destination-out'; drawPiece(q, k, 0, 0, was); }
@@ -1478,7 +1535,7 @@ function drawAnts() {
   }
   if (ghost && tool.kind === 'scenery' && art.tiles) {
     x.globalAlpha = ghost.ok ? .7 : .3; x.imageSmoothingEnabled = false;
-    const [gx, gy] = pieceXY(cur, [ghost.k, ghost.x, ghost.y]); drawPiece(x, ghost.k, gx, gy, 0, CLOUD(ghost.k) && toolMirror); x.globalAlpha = 1;
+    const [gx, gy] = pieceXY(cur, [ghost.k, ghost.x, ghost.y]); if (CLOUD(ghost.k)) drawPiece(x, ghost.k, gx, gy, 0, toolMirror); else drawPlaced(x, cur, [ghost.k, ghost.x, ghost.y, 0, ...(CUSTOM(ghost.k) && toolTop ? [] : lowNow(ghost.k).slice(1))]); x.globalAlpha = 1;
   }
   drawPreview(x);
   if (!hovered) return;
@@ -1824,6 +1881,7 @@ toolButton($('markTools'), 'Eraser', '', 'Drag to erase what is ticked. Right-cl
 markTool();
 
 // ---- Custom sprites: upload a picture, it takes the map's 16 colors and gets its own button, kept in this map ----
+let toolBelow = true; const lowNow = k => toolBelow && canBelow(k) ? [0, 0, 1] : [];   // Below roads, hills and mountains: what the next piece gets
 let toolTop = 0, toolMirror = 0, spriteSig = null;
 const sameName = (name, but) => Object.keys(cur.sprites || {}).find(n => n !== but && n.toLowerCase() === name.toLowerCase());
 $('spriteAdd').addEventListener('click', () => $('spriteIn').click());
@@ -2020,13 +2078,17 @@ function inspect() {
   if (one) { const f = $('insSpriteName'); if (document.activeElement !== f || f.dataset.name !== one) f.value = f.dataset.name = one; }
   const topN = tops.filter(p => p[3]).length;
   $('insTop').checked = tops.length ? topN === tops.length : !!toolTop; $('insTop').indeterminate = topN > 0 && topN < tops.length;
+  // Below roads, hills, mountains: the selected scenery, else what is placed or painted next
+  const lows = it.s.map(i => cur.scenery[i]).filter(p => canBelow(p[0])), lowN = lows.filter(p => p[5]).length;
+  show('insBelowRow', lows.length > 0 || tool.kind === 'brush' || texTool() || tp === 'scenery' && canBelow(tool.v));
+  $('insBelow').checked = lows.length ? lowN === lows.length : toolBelow && !(tp === 'scenery' && CUSTOM(tool.v) && toolTop); $('insBelow').indeterminate = lowN > 0 && lowN < lows.length;
   const clouds = it.s.map(i => cur.scenery[i]).filter(p => CLOUD(p[0])), mirrors = clouds.filter(p => p[4]).length;   // Mirror: the selected clouds, else the next ones placed (and the one just placed)
   show('insMirrorRow', clouds.length > 0 || tp === 'scenery' && CLOUD(tool.v));
   $('insMirror').checked = clouds.length ? mirrors === clouds.length : !!toolMirror; $('insMirror').indeterminate = mirrors > 0 && mirrors < clouds.length;
   const eraser = tool.kind === 'mark';
   show('insSnapRow', tp === 'scenery' || eraser || texTool()); $('snapLabel').textContent = eraser ? 'Erase area' : 'Placement';
   document.querySelectorAll('#snapSeg button').forEach(b => b.classList.toggle('on', (+b.dataset.snap === 1) === (eraser ? eraseSnap : texTool() ? texSnap : snapPieces)));
-  show('insTexRoadsRow', texTool()); $('texRoads').checked = texRoads;
+  show('insTexRoadsRow', texTool() && !toolBelow); $('texRoads').checked = texRoads;
   const size = eraser ? eraseSize : texSize; show('insEraseSizeRow', eraser || texTool()); $('eraseSize').min = eraser ? .5 : 1; $('eraseSize').value = size; $('eraseSizeV').textContent = size;
   // a short hint
   let hint = '';
@@ -2083,7 +2145,12 @@ $('insTop').addEventListener('change', e => {
   const v = e.target.checked ? 1 : 0, picked = selItems().s.map(i => cur.scenery[i]);
   const ps = (picked.length ? picked : [cur.scenery[selPiece]]).filter(p => p && CUSTOM(p[0]) && !CLOUD(p[0]));
   if (!picked.length) toolTop = v;
-  if (ps.length) { snapshot(); ps.forEach(p => p[3] = v); changed(); } else syncFields();
+  if (ps.length) { snapshot(); ps.forEach(p => { p[3] = v; if (v) p[5] = 0; }); changed(); } else syncFields();
+});
+$('insBelow').addEventListener('change', e => {
+  const v = e.target.checked, picked = selItems().s.map(i => cur.scenery[i]), ps = (picked.length ? picked : [cur.scenery[selPiece]]).filter(p => p && canBelow(p[0]));
+  if (!picked.length) { toolBelow = v; if (v) toolTop = 0; }
+  if (ps.length) { snapshot(); ps.forEach(p => { p[3] = v ? 0 : p[3] || 0; p[4] = p[4] || 0; p[5] = v ? 1 : 0; }); changed(); } else syncFields();
 });
 $('insMirror').addEventListener('change', e => {
   const v = e.target.checked ? 1 : 0, picked = selItems().s.map(i => cur.scenery[i]);
