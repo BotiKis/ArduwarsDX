@@ -1,25 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="14" height="8" tilewidth="48" tileheight="24" infinite="0" nextlayerid="5" nextobjectid="158">
+<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="14" height="8" tilewidth="48" tileheight="24" infinite="0" nextlayerid="5" nextobjectid="204">
  <properties>
   <property name="money1" type="int" value="5000"/>
   <property name="money2" type="int" value="3000"/>
   <property name="goal" value="HQ"/>
   <property name="onePlayer" type="bool" value="true"/>
   <property name="twoPlayer" type="bool" value="true"/>
+  <property name="hillColor" value="6,4,1;5,3,1;0,7,2"/>
   <property name="category" value="2 Salt flats"/>
  </properties>
  <tileset firstgid="1" source="../tiles.tsx"/>
  <tileset firstgid="60" source="../units.tsx"/>
  <layer id="1" name="Terrain" width="14" height="8">
   <data encoding="csv">
-3,8,16,16,16,16,16,16,16,16,16,16,16,19,
+3,8,19,16,16,16,16,16,16,16,16,16,16,19,
 8,16,16,19,16,16,19,16,16,19,16,16,16,16,
 16,16,16,16,16,16,19,16,16,16,16,16,16,16,
 16,16,16,16,16,19,20,16,16,467,26,26,26,26,
-16,16,16,16,16,20,19,16,16,16,16,16,16,16,
-16,16,16,16,16,19,16,16,16,16,16,16,16,16,
-16,16,16,16,16,19,16,16,19,16,16,16,16,14,
-19,16,16,16,16,16,16,16,16,16,16,16,14,9
+16,16,16,16,16,20,19,16,485,16,16,16,16,16,
+16,16,16,16,16,19,16,16,484,16,16,16,16,16,
+16,16,16,16,16,19,16,16,16,16,16,16,16,14,
+19,16,16,16,16,16,16,16,19,16,16,16,14,9
 </data>
  </layer>
  <objectgroup id="2" name="Buildings">
@@ -42,156 +43,622 @@
   <object id="15" gid="94" x="38" y="144" width="48" height="64"/>
   <object id="16" gid="125" x="120" y="168" width="48" height="64"/>
   <object id="17" gid="120" x="168" y="168" width="48" height="64"/>
-  <object id="18" gid="117" x="192" y="168" width="48" height="64"/>
+  <object id="18" gid="121" x="192" y="168" width="48" height="64"/>
   <object id="19" gid="119" x="216" y="48" width="48" height="64"/>
   <object id="20" gid="120" x="192" y="48" width="48" height="64"/>
   <object id="21" gid="120" x="72" y="168" width="48" height="64"/>
-  <object id="22" gid="124" x="216" y="144" width="48" height="64"/>
-  <object id="23" gid="126" x="216" y="120" width="48" height="64"/>
-  <object id="24" gid="130" x="216" y="96" width="48" height="64"/>
-  <object id="25" gid="126" x="216" y="72" width="48" height="64"/>
-  <object id="26" gid="125" x="48" y="120" width="48" height="64"/>
-  <object id="27" gid="121" x="24" y="120" width="48" height="64"/>
-  <object id="28" gid="118" x="48" y="96" width="48" height="64"/>
-  <object id="29" gid="97" x="265" y="183" width="48" height="64"/>
-  <object id="30" gid="92" x="241" y="131" width="48" height="64"/>
-  <object id="31" gid="97" x="245.5" y="194.5" width="48" height="64"/>
-  <object id="32" gid="96" x="84.5" y="59.5" width="48" height="64"/>
-  <object id="33" gid="95" x="52" y="60" width="48" height="64"/>
-  <object id="34" gid="93" x="59.5" y="66.5" width="48" height="64"/>
-  <object id="35" gid="120" x="240" y="168" width="48" height="64"/>
-  <object id="36" gid="121" x="264" y="168" width="48" height="64"/>
-  <object id="37" gid="121" x="288" y="168" width="48" height="64"/>
-  <object id="38" gid="125" x="312" y="168" width="48" height="64"/>
-  <object id="39" gid="122" x="312" y="144" width="48" height="64"/>
-  <object id="40" gid="121" x="336" y="144" width="48" height="64"/>
-  <object id="41" gid="117" x="144" y="72" width="48" height="64"/>
-  <object id="42" gid="122" x="120" y="72" width="48" height="64"/>
-  <object id="43" gid="126" x="120" y="96" width="48" height="64"/>
-  <object id="44" gid="126" x="120" y="120" width="48" height="64"/>
-  <object id="45" gid="126" x="120" y="144" width="48" height="64"/>
-  <object id="46" gid="121" x="96" y="168" width="48" height="64"/>
+  <object id="22" gid="130" x="216" y="96" width="48" height="64"/>
+  <object id="23" gid="126" x="216" y="72" width="48" height="64"/>
+  <object id="24" gid="125" x="48" y="120" width="48" height="64"/>
+  <object id="25" gid="121" x="24" y="120" width="48" height="64"/>
+  <object id="26" gid="118" x="48" y="96" width="48" height="64"/>
+  <object id="27" gid="97" x="265" y="183" width="48" height="64"/>
+  <object id="28" gid="92" x="241" y="131" width="48" height="64"/>
+  <object id="29" gid="97" x="245.5" y="194.5" width="48" height="64"/>
+  <object id="30" gid="96" x="84.5" y="59.5" width="48" height="64"/>
+  <object id="31" gid="95" x="52" y="60" width="48" height="64"/>
+  <object id="32" gid="93" x="59.5" y="66.5" width="48" height="64"/>
+  <object id="33" gid="121" x="240" y="168" width="48" height="64"/>
+  <object id="34" gid="121" x="264" y="168" width="48" height="64"/>
+  <object id="35" gid="121" x="288" y="168" width="48" height="64"/>
+  <object id="36" gid="125" x="312" y="168" width="48" height="64"/>
+  <object id="37" gid="122" x="312" y="144" width="48" height="64"/>
+  <object id="38" gid="121" x="336" y="144" width="48" height="64"/>
+  <object id="39" gid="122" x="120" y="72" width="48" height="64"/>
+  <object id="40" gid="126" x="120" y="96" width="48" height="64"/>
+  <object id="41" gid="126" x="120" y="120" width="48" height="64"/>
+  <object id="42" gid="126" x="120" y="144" width="48" height="64"/>
+  <object id="43" gid="121" x="96" y="168" width="48" height="64"/>
+  <object id="44" gid="129" x="216" y="168" width="48" height="64"/>
+  <object id="45" gid="125" x="144" y="72" width="48" height="64"/>
+  <object id="46" gid="118" x="144" y="48" width="48" height="64"/>
   <object id="47" gid="170" x="48" y="120" width="48" height="64"/>
   <object id="48" gid="190" x="48" y="144" width="48" height="64"/>
-  <object id="49" gid="174" x="48" y="168" width="48" height="64"/>
+  <object id="49" gid="172" x="48" y="168" width="48" height="64"/>
   <object id="50" gid="139" x="72" y="120" width="48" height="64"/>
   <object id="51" gid="167" x="72" y="144" width="48" height="64"/>
-  <object id="52" gid="151" x="72" y="168" width="48" height="64"/>
+  <object id="52" gid="148" x="72" y="168" width="48" height="64"/>
   <object id="53" gid="171" x="96" y="120" width="48" height="64"/>
   <object id="54" gid="199" x="96" y="144" width="48" height="64"/>
-  <object id="55" gid="183" x="96" y="168" width="48" height="64"/>
-  <object id="56" gid="190" x="48" y="192" width="48" height="64"/>
-  <object id="57" gid="167" x="72" y="192" width="48" height="64"/>
-  <object id="58" gid="199" x="96" y="192" width="48" height="64"/>
-  <object id="59" gid="139" x="120" y="120" width="48" height="64"/>
-  <object id="60" gid="167" x="120" y="144" width="48" height="64"/>
-  <object id="61" gid="151" x="120" y="168" width="48" height="64"/>
-  <object id="62" gid="167" x="120" y="192" width="48" height="64"/>
-  <object id="63" gid="197" x="144" y="192" width="48" height="64"/>
-  <object id="64" gid="138" x="168" y="24" width="48" height="64"/>
-  <object id="65" gid="171" x="192" y="24" width="48" height="64"/>
-  <object id="66" gid="199" x="192" y="48" width="48" height="64"/>
-  <object id="67" gid="183" x="192" y="72" width="48" height="64"/>
-  <object id="68" gid="137" x="216" y="24" width="48" height="64"/>
-  <object id="69" gid="163" x="216" y="48" width="48" height="64"/>
-  <object id="70" gid="151" x="216" y="72" width="48" height="64"/>
-  <object id="71" gid="198" x="192" y="96" width="48" height="64"/>
-  <object id="72" gid="167" x="216" y="96" width="48" height="64"/>
-  <object id="73" gid="177" x="240" y="72" width="48" height="64"/>
-  <object id="74" gid="174" x="192" y="120" width="48" height="64"/>
-  <object id="75" gid="151" x="216" y="120" width="48" height="64"/>
-  <object id="76" gid="177" x="240" y="120" width="48" height="64"/>
-  <object id="77" gid="191" x="192" y="144" width="48" height="64"/>
-  <object id="78" gid="167" x="216" y="144" width="48" height="64"/>
-  <object id="79" gid="193" x="240" y="144" width="48" height="64"/>
-  <object id="80" gid="183" x="192" y="168" width="48" height="64"/>
-  <object id="81" gid="179" x="240" y="168" width="48" height="64"/>
-  <object id="82" gid="155" x="168" y="144" width="48" height="64"/>
-  <object id="83" gid="151" x="168" y="168" width="48" height="64"/>
-  <object id="84" gid="164" x="168" y="192" width="48" height="64"/>
-  <object id="85" gid="198" x="192" y="192" width="48" height="64"/>
-  <object id="86" gid="167" x="216" y="192" width="48" height="64"/>
-  <object id="87" gid="199" x="240" y="192" width="48" height="64"/>
-  <object id="88" gid="143" x="264" y="168" width="48" height="64"/>
-  <object id="89" gid="167" x="264" y="192" width="48" height="64"/>
-  <object id="90" gid="183" x="288" y="168" width="48" height="64"/>
-  <object id="91" gid="199" x="288" y="192" width="48" height="64"/>
-  <object id="92" gid="190" x="48" y="48" width="48" height="64"/>
-  <object id="93" gid="151" x="72" y="24" width="48" height="64"/>
-  <object id="94" gid="167" x="72" y="48" width="48" height="64"/>
-  <object id="95" gid="183" x="96" y="24" width="48" height="64"/>
-  <object id="96" gid="174" x="48" y="72" width="48" height="64"/>
-  <object id="97" gid="151" x="72" y="72" width="48" height="64"/>
-  <object id="98" gid="183" x="96" y="72" width="48" height="64"/>
-  <object id="99" gid="151" x="120" y="24" width="48" height="64"/>
-  <object id="100" gid="167" x="120" y="48" width="48" height="64"/>
-  <object id="101" gid="188" x="48" y="96" width="48" height="64"/>
-  <object id="102" gid="164" x="72" y="96" width="48" height="64"/>
-  <object id="103" gid="196" x="96" y="96" width="48" height="64"/>
-  <object id="104" gid="151" x="120" y="72" width="48" height="64"/>
-  <object id="105" gid="164" x="120" y="96" width="48" height="64"/>
-  <object id="106" gid="177" x="144" y="24" width="48" height="64"/>
-  <object id="107" gid="193" x="144" y="48" width="48" height="64"/>
-  <object id="108" gid="177" x="144" y="72" width="48" height="64"/>
-  <object id="109" gid="158" x="264" y="144" width="48" height="64"/>
-  <object id="110" gid="199" x="288" y="144" width="48" height="64"/>
-  <object id="111" gid="163" x="312" y="144" width="48" height="64"/>
-  <object id="112" gid="151" x="312" y="168" width="48" height="64"/>
-  <object id="113" gid="138" x="264" y="120" width="48" height="64"/>
-  <object id="114" gid="171" x="288" y="120" width="48" height="64"/>
-  <object id="115" gid="137" x="312" y="120" width="48" height="64"/>
-  <object id="116" gid="185" x="336" y="144" width="48" height="64"/>
-  <object id="117" gid="299" x="192" y="72" width="48" height="64"/>
-  <object id="118" gid="327" x="192" y="96" width="48" height="64"/>
-  <object id="119" gid="311" x="192" y="120" width="48" height="64"/>
-  <object id="120" gid="265" x="216" y="72" width="48" height="64"/>
-  <object id="121" gid="289" x="216" y="96" width="48" height="64"/>
-  <object id="122" gid="273" x="216" y="120" width="48" height="64"/>
-  <object id="123" gid="295" x="168" y="144" width="48" height="64"/>
-  <object id="124" gid="327" x="192" y="144" width="48" height="64"/>
-  <object id="125" gid="289" x="216" y="144" width="48" height="64"/>
-  <object id="126" gid="276" x="168" y="168" width="48" height="64"/>
-  <object id="127" gid="308" x="192" y="168" width="48" height="64"/>
-  <object id="128" gid="298" x="96" y="72" width="48" height="64"/>
-  <object id="129" gid="318" x="96" y="96" width="48" height="64"/>
-  <object id="130" gid="302" x="96" y="120" width="48" height="64"/>
-  <object id="131" gid="271" x="120" y="72" width="48" height="64"/>
-  <object id="132" gid="295" x="120" y="96" width="48" height="64"/>
-  <object id="133" gid="279" x="120" y="120" width="48" height="64"/>
-  <object id="134" gid="311" x="144" y="72" width="48" height="64"/>
-  <object id="135" gid="316" x="96" y="144" width="48" height="64"/>
-  <object id="136" gid="292" x="120" y="144" width="48" height="64"/>
-  <object id="137" gid="282" x="120" y="48" width="48" height="64"/>
-  <object id="138" gid="315" x="144" y="48" width="48" height="64"/>
-  <object id="139" gid="302" x="288" y="24" width="48" height="64"/>
-  <object id="140" gid="318" x="288" y="48" width="48" height="64"/>
-  <object id="141" gid="279" x="312" y="24" width="48" height="64"/>
-  <object id="142" gid="295" x="312" y="48" width="48" height="64"/>
-  <object id="143" gid="327" x="336" y="48" width="48" height="64"/>
-  <object id="144" gid="300" x="288" y="72" width="48" height="64"/>
-  <object id="145" gid="276" x="312" y="72" width="48" height="64"/>
-  <object id="146" gid="308" x="336" y="72" width="48" height="64"/>
-  <object id="147" gid="302" x="288" y="120" width="48" height="64"/>
-  <object id="148" gid="318" x="288" y="144" width="48" height="64"/>
-  <object id="149" gid="279" x="312" y="120" width="48" height="64"/>
-  <object id="150" gid="295" x="312" y="144" width="48" height="64"/>
-  <object id="151" gid="311" x="336" y="120" width="48" height="64"/>
-  <object id="152" gid="327" x="336" y="144" width="48" height="64"/>
-  <object id="153" gid="300" x="288" y="168" width="48" height="64"/>
-  <object id="154" gid="276" x="312" y="168" width="48" height="64"/>
+  <object id="55" gid="180" x="96" y="168" width="48" height="64"/>
+  <object id="56" gid="137" x="120" y="120" width="48" height="64"/>
+  <object id="57" gid="161" x="120" y="144" width="48" height="64"/>
+  <object id="58" gid="144" x="120" y="168" width="48" height="64"/>
+  <object id="59" gid="186" x="48" y="48" width="48" height="64"/>
+  <object id="60" gid="174" x="48" y="72" width="48" height="64"/>
+  <object id="61" gid="188" x="48" y="96" width="48" height="64"/>
+  <object id="62" gid="155" x="72" y="48" width="48" height="64"/>
+  <object id="63" gid="151" x="72" y="72" width="48" height="64"/>
+  <object id="64" gid="164" x="72" y="96" width="48" height="64"/>
+  <object id="65" gid="185" x="96" y="48" width="48" height="64"/>
+  <object id="66" gid="177" x="96" y="72" width="48" height="64"/>
+  <object id="67" gid="192" x="96" y="96" width="48" height="64"/>
+  <object id="68" gid="138" x="264" y="120" width="48" height="64"/>
+  <object id="69" gid="158" x="264" y="144" width="48" height="64"/>
+  <object id="70" gid="140" x="264" y="168" width="48" height="64"/>
+  <object id="71" gid="171" x="288" y="120" width="48" height="64"/>
+  <object id="72" gid="199" x="288" y="144" width="48" height="64"/>
+  <object id="73" gid="182" x="288" y="168" width="48" height="64"/>
+  <object id="74" gid="137" x="312" y="120" width="48" height="64"/>
+  <object id="75" gid="163" x="312" y="144" width="48" height="64"/>
+  <object id="76" gid="151" x="312" y="168" width="48" height="64"/>
+  <object id="77" gid="188" x="288" y="192" width="48" height="64"/>
+  <object id="78" gid="185" x="336" y="144" width="48" height="64"/>
+  <object id="79" gid="302" x="288" y="24" width="48" height="64"/>
+  <object id="80" gid="318" x="288" y="48" width="48" height="64"/>
+  <object id="81" gid="279" x="312" y="24" width="48" height="64"/>
+  <object id="82" gid="295" x="312" y="48" width="48" height="64"/>
+  <object id="83" gid="307" x="336" y="24" width="48" height="64"/>
+  <object id="84" gid="327" x="336" y="48" width="48" height="64"/>
+  <object id="85" gid="300" x="288" y="72" width="48" height="64"/>
+  <object id="86" gid="276" x="312" y="72" width="48" height="64"/>
+  <object id="87" gid="308" x="336" y="72" width="48" height="64"/>
+  <object id="88" gid="314" x="288" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="89" gid="302" x="288" y="120" width="48" height="64"/>
+  <object id="90" gid="318" x="288" y="144" width="48" height="64"/>
+  <object id="91" gid="283" x="312" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="92" gid="279" x="312" y="120" width="48" height="64"/>
+  <object id="93" gid="295" x="312" y="144" width="48" height="64"/>
+  <object id="94" gid="315" x="336" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="95" gid="311" x="336" y="120" width="48" height="64"/>
+  <object id="96" gid="327" x="336" y="144" width="48" height="64"/>
+  <object id="97" gid="300" x="288" y="168" width="48" height="64"/>
+  <object id="98" gid="276" x="312" y="168" width="48" height="64"/>
+  <object id="99" gid="666" x="264" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="100" gid="654" x="264" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="101" gid="670" x="264" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="102" gid="699" x="288" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="103" gid="695" x="288" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="104" gid="711" x="288" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="105" gid="665" x="312" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="106" gid="657" x="312" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="107" gid="702" x="48" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="108" gid="663" x="72" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="109" gid="679" x="72" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="110" gid="695" x="96" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="111" gid="711" x="96" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="112" gid="657" x="120" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="113" gid="673" x="120" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="114" gid="684" x="48" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="115" gid="660" x="72" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="116" gid="692" x="96" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="117" gid="656" x="120" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="118" gid="759" x="144" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="119" gid="775" x="144" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="120" gid="727" x="168" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="121" gid="743" x="168" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="122" gid="759" x="192" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="123" gid="775" x="192" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="124" gid="727" x="216" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="125" gid="743" x="216" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="126" gid="759" x="240" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="127" gid="775" x="240" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="128" gid="759" x="144" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="129" gid="727" x="168" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="130" gid="759" x="192" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="131" gid="727" x="216" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="132" gid="757" x="240" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="133" gid="775" x="144" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="134" gid="743" x="168" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="135" gid="775" x="192" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="136" gid="743" x="216" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="137" gid="771" x="240" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="138" gid="759" x="144" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="139" gid="727" x="168" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="140" gid="759" x="192" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="141" gid="727" x="216" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="142" gid="759" x="240" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="143" gid="775" x="144" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="144" gid="743" x="168" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="145" gid="775" x="192" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="146" gid="743" x="216" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="147" gid="775" x="240" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="148" gid="759" x="144" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="149" gid="727" x="168" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="150" gid="759" x="192" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="151" gid="727" x="216" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="152" gid="759" x="240" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="153" gid="729" x="264" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="154" gid="721" x="264" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="155" gid="739" x="264" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="156" gid="727" x="264" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="157" gid="743" x="168" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="158" gid="775" x="192" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="159" gid="743" x="216" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="160" gid="775" x="240" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="161" gid="775" x="144" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="162" gid="743" x="120" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="163" gid="727" x="120" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="164" gid="743" x="120" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="165" gid="727" x="120" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="166" gid="743" x="120" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="167" gid="759" x="96" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="168" gid="775" x="96" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="169" gid="759" x="96" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="170" gid="727" x="120" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="171" gid="775" x="96" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="172" gid="759" x="96" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="173" gid="767" x="96" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="174" gid="743" x="120" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="175" gid="727" x="120" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="176" gid="775" x="96" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="177" gid="763" x="48" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="178" gid="759" x="48" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="179" gid="774" x="48" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="180" gid="735" x="72" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="181" gid="727" x="72" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="182" gid="743" x="72" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="183" gid="727" x="264" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="184" gid="743" x="264" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="185" gid="753" x="288" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="186" gid="769" x="288" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="187" gid="724" x="264" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="188" gid="752" x="288" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="189" gid="750" x="96" y="24" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="190" gid="743" x="264" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="191" gid="761" x="288" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="192" gid="753" x="288" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="193" gid="769" x="288" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="194" gid="734" x="72" y="96" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="195" gid="718" x="72" y="120" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="196" gid="730" x="72" y="48" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="197" gid="718" x="72" y="72" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="198" gid="731" x="24" y="144" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="199" gid="727" x="24" y="168" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
+  <object id="200" gid="740" x="24" y="192" width="48" height="64">
+   <properties>
+    <property name="below" type="bool" value="true"/>
+   </properties>
+  </object>
  </objectgroup>
  <objectgroup id="3" name="units">
-  <object id="155" gid="60" type="player1" x="282" y="90" width="24" height="24">
+  <object id="201" gid="60" type="player1" x="282" y="90" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="2"/>
    </properties>
   </object>
-  <object id="156" gid="60" type="player2" x="66" y="162" width="24" height="24">
+  <object id="202" gid="60" type="player2" x="66" y="162" width="24" height="24">
    <properties>
     <property name="facing" type="int" value="0"/>
    </properties>
   </object>
-  <object id="157" gid="60" type="player2" x="42" y="90" width="24" height="24">
+  <object id="203" gid="60" type="player2" x="42" y="90" width="24" height="24">
    <properties>
     <property name="hold" type="bool" value="true"/>
     <property name="facing" type="int" value="0"/>
