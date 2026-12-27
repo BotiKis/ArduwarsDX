@@ -155,6 +155,29 @@ def slabs(pic, depth, w, h, s='Map', over=None):
     out = b''.join(colors[y * W2 + k * 12:y * W2 + k * 12 + 84] + bits[(y * cols + k) * 6:(y * cols + k) * 6 + 42] + has[y * cols + k:y * cols + k + 1] + glass[y * cols + k:y * cols + k + 1] for k in range(count) for y in range(rows))
     return out, rows // 4
 
+def mapStrip(steps, per):
+    """A map picture on the card. steps: its slabs (per blocks each) for each step of its clouds, one without clouds. -> a block that says for each slab where it lies
+    (AWSlab in MapDraw.h), the slabs of the first step, each beginning in the black rows the one before ends with, then for the other steps only the rows that change."""
+    slab = lambda p, s: p[s * per * 512:(s + 1) * per * 512]
+    black, out, table = bytes(512), bytearray(512), b''
+    count = len(steps[0]) // 512 // per; assert count * 6 <= 512, 'a map with more slabs than a block can tell of'
+    places = []
+    for s in range(count):
+        p = slab(steps[0], s); n = 0
+        while n < per and p[n * 512:(n + 1) * 512] == black and len(out) > (n + 1) * 512 and out[len(out) - (n + 1) * 512:len(out) - n * 512] == black: n += 1
+        places.append(len(out) // 512 - n); out += p[n * 512:]
+    for s in range(count):
+        P = [slab(p, s) for p in steps]; moved = [b for b in range(per) if any(p[b * 512:(b + 1) * 512] != P[0][b * 512:(b + 1) * 512] for p in P[1:])] or [0, -1]
+        a, n = moved[0], moved[-1] - moved[0] + 1; clouds = len(out) // 512
+        for p in P[1:]: out += p[a * 512:(a + n) * 512]
+        table += struct.pack('<2H2B', places[s], clouds, a, n)
+        for i, p in enumerate(P):   # as drawMap reads it
+            at = places[s] * 512; got = out[at:at + per * 512]
+            if i: c = (clouds + (i - 1) * n) * 512; got[a * 512:(a + n) * 512] = out[c:c + n * 512]
+            assert got == p, 'a slab is not what it was'
+    out[:len(table)] = table
+    return bytes(out)
+
 Clear = 3   # what see-through is in the pictures below: no unit, mark or cursor has this number
 def packed(rows, x0=0, y0=0):
     """A small picture over the map (rowThings in MapDraw.h): rows, y, x (int8), then for each row a byte, the first pair of pixels * 16 + how many pairs,
@@ -253,12 +276,15 @@ def main(names):
     job = draw
     with multiprocessing.get_context('fork').Pool() as pool: done = iter(pool.map(runJob, [(f, step) for f in files for step in range(mapfog.steps(os.path.join(MAPS, f)))], 1))   # all maps side by side
     drawn = [[next(done) for _ in range(mapfog.steps(os.path.join(MAPS, f)))] for f in files]
-    fogRoom = 44 << 20   # the card file may have 256 MB (the simulator takes no bigger one), about so much is free for the other pictures of maps with moving fog
-    for f, (goal, line), copies in zip(files, goals, drawn):
-        path = os.path.join(MAPS, f); w, h, tiles, blds, grid, (picture, slabBlocks) = copies[0]
-        if len(copies) > 1:
-            if len(picture) * (len(copies) - 1) > fogRoom: copies = copies[3:4]; print(f'{f}: its fog stands still, the card has no room for more moving fog')
-            fogRoom -= len(picture) * (len(copies) - 1)
+    mapRoom = 112 << 20   # for all map pictures: the card file may have 256 MB (the simulator takes no bigger one), the rest of it has 141
+    packs = [mapStrip([c[-1][0] for c in copies], copies[0][-1][1]) for copies in drawn]
+    while sum(map(len, packs)) > mapRoom:   # clouds always move (user, 2026-12-27). Without room for all, the biggest ones go half as far, just as smooth
+        i = max((i for i in range(len(files)) if len(drawn[i]) > 2), key=lambda i: (len(drawn[i]), len(packs[i])), default=None)
+        if i is None: sys.exit(f'the maps take {sum(map(len, packs)) >> 20} MB, there is room for {mapRoom >> 20}')
+        n = len(drawn[i]) // 4; drawn[i] = drawn[i][n:-n]; packs[i] = mapStrip([c[-1][0] for c in drawn[i]], drawn[i][0][-1][1])
+        print(f'{files[i]}: its clouds go only half as far now, {len(drawn[i])} steps: the card has no room for more')
+    for f, (goal, line), copies, picture in zip(files, goals, drawn, packs):
+        path = os.path.join(MAPS, f); w, h, tiles, blds, grid, _ = copies[0]
         blds.sort(key=lambda b: (b[0] + b[1], b[4]))
         money, units, late = mapconv.startSetup(path, w, h, tiles, blds)
         start = bytearray(mapconv.startData(w, h, grid, blds, mapconv.unitStarts(path), (money, units)))
@@ -274,13 +300,13 @@ def main(names):
             ram += bytes([c, r, k | mapconv.picture(k, o, m) << 4])
         ram += late
         sb = len(strip) // 512
-        for c in copies: strip += c[-1][0]   # a map with moving fog: a picture for each step, one behind the other
+        strip += picture
         routeAt = len(routeData)
         kinds = [g & 7 for g in grid]
         for b in blds:
             if b[2] == 4: kinds[b[1] * w + b[0]] = 7   # as mapconv.main
         routeData += mapconv.routes(w, h, kinds, blds)
-        records.append(struct.pack('<4B2IHBx', w, h, len(blds), slabBlocks, sb, routeAt, len(ram), len(copies) - 1)   # AWMapHeader
+        records.append(struct.pack('<4B2IH2x', w, h, len(blds), len(copies) - 1, sb, routeAt, len(ram))   # AWMapHeader
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
         print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, {len(picture) // 512} blocks')
     # ---- what lies over the map: every unit in 16 pictures (the front, then the back, 8 steps each), a block each, its last 2 bytes say how long it is. Then the small things and the arrow ----
@@ -439,7 +465,7 @@ def main(names):
     const('SableGray', chars['tints'][6][1])   # Sable's boxes (boxColor)
     const('MusicBlock', len(data) // 512 + pieceBlocks + len(strip) // 512)
     out = bytes(data) + b''.join(p.ljust(256, b'\0') for p in lines).ljust(pieceBlocks * 512, b'\0') + bytes(strip) + notes.ljust(-(-len(notes) // 512) * 512, b'\0')
-    if len(out) > 256 << 20: sys.exit(f'AWDATA.BIN would have {len(out) >> 20} MB, the simulator takes 256: less fogRoom')
+    if len(out) > 256 << 20: sys.exit(f'AWDATA.BIN would have {len(out) >> 20} MB, the simulator takes 256: less mapRoom')
     os.makedirs(os.path.join(GAME, 'sdcard'), exist_ok=True)
     open(os.path.join(GAME, 'sdcard/AWDATA.BIN'), 'wb').write(out)
     save = os.path.join(GAME, 'sdcard/AWSAVE.BIN')   # empty, the game writes into it. It belongs on the card next to AWDATA.BIN. One that is there stays

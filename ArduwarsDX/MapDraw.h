@@ -16,6 +16,9 @@ static inline __attribute__((always_inline)) AWThing &thing(int i) { return ((AW
 static uint8_t live[MaxLive], thingCount;
 static int slabX;                                   // the slab's first column on the map picture
 static uint32_t viewBlock;                          // its first block on the card
+// Where a slab lies, a block full of them at the start of each map picture (mapStrip in tools/dxcard.py), in blocks from there on. Its blocks from
+// `from` on, `count` of them, have clouds: they lie at `clouds` once more for each further step of the clouds.
+static struct AWSlab { uint16_t at, clouds; uint8_t from, count; } slab;
 static bool cardLost;                               // the card stopped in the middle of a picture
 static struct {
   uint32_t edge[2], tall, glass;    // this row: the pixels of the next diagonal's tile, for even and odd columns. The columns with something that stands up, those a unit shows through
@@ -381,9 +384,6 @@ static void drawMap() {
   shownY = camY;
   const int col = (camX - originX + 24 * 64) / 24 - 64, s0 = (camY - 28 + 12 * 64) / 12 - 64;
   slabX = originX + col * 24;
-  int t = pictureCount >> 5 & 15;   // where the fog over the units is on its way, back and forth
-  if (t & 8) t ^= 15;
-  viewBlock = mapHdr.slabs + (col + mapH + 1 + (t & mapHdr.fogs) * (mapW + mapH - 1)) * mapHdr.blocks;
   view.shift = camX - slabX;
   view.odd = (s0 - col) & 1;
   view.dim = spot;
@@ -397,6 +397,14 @@ static void drawMap() {
 #ifdef CHSIM
   barIn(false);
 #endif
+  static uint32_t shownSlab;
+  if (const uint32_t me = mapHdr.slabs + col + mapH + 1; me != shownSlab) { memcpy(&slab, cardBlock(mapHdr.slabs) + (me - mapHdr.slabs) * sizeof slab, sizeof slab); shownSlab = me; }
+  viewBlock = mapHdr.slabs + slab.at;
+  const int turns = mapHdr.fogs * 2 + 1;
+  int t = (pictureCount >> 5 | cloudsBack << 3) & turns;   // where the clouds are on their way, back and forth
+  if (t > mapHdr.fogs) t ^= turns;
+  const uint32_t from = t ? viewBlock + slab.from : 0, add = mapHdr.slabs + slab.clouds + (t - 1) * slab.count - from;
+  if (from != detour.from || add != detour.add) { runEnd(); detour = { from, from ? from + slab.count : 0, add }; }
   litGone();
   stepLook(moving);
   runBegin(viewBlock + ((camY + TopRows) >> 2), cardRunCount);

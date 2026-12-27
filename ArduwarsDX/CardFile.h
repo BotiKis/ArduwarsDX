@@ -79,6 +79,7 @@ static void blockEnd() {}
 static bool blockNext(uint8_t *to) { return blockIn(to); }
 }
 #endif
+constexpr uint32_t NoBlock = 0xFFFFFFFF;
 constexpr uint32_t SaveBlock = 0x80000000;   // cardBlock(SaveBlock + 0 or 1): the save's blocks
 static uint32_t saveLba;
 struct CardRun { uint32_t lba, blocks; };
@@ -165,16 +166,19 @@ static bool saveWrite(int i, const uint8_t *b) { runEnd(); return card::write(sa
 #endif
 // The run that is open: its next block, 0 for none, and where its piece of the file ends.
 static uint32_t runNext, runLast;
+static struct { uint32_t from, to, add; } detour;   // the blocks from..to - 1 of the file are read `add` further on: the clouds over the map in view (drawMap). A change needs runEnd
 static __attribute__((noinline)) void runEnd() { if (runNext) card::end(); runNext = 0; }   // before anything else uses the wires
 // The card looks for block n of the file, half a millisecond: it can be asked before there is time for the block. Nothing to do when it is the open run's next one.
 static __attribute__((noinline)) bool runBegin(uint32_t n, int count) {
   if (runNext && n == runNext && n != runLast) return true;
   runEnd();
-  uint32_t at = n;
+  uint32_t at = n, last = NoBlock;
+  if (n < detour.from) last = detour.from;
+  else if (n < detour.to) { last = detour.to; at += detour.add; }
   int i = 0;
   for (; i < count && at >= cardRuns[i].blocks; i++) at -= cardRuns[i].blocks;
   if (i >= count) return false;
-  runLast = n - at + cardRuns[i].blocks;
+  runLast = min(last, n - at + cardRuns[i].blocks);
   runNext = n;
   if (card::begin(cardRuns[i].lba + at)) return true;
   runEnd();

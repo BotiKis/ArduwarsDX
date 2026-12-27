@@ -51,7 +51,7 @@ struct AWCount { uint32_t reads, map, restored, spans, pieces, pixels; } count;
 // ---- The card ----
 
 constexpr uint8_t MaxSlots = 24, NoSlot = 255;
-constexpr uint16_t PoolSize = 4208;     // the map in play in front (at most 1206 bytes), then the cache. From the end on down the list of what the view shows (AWThing in MapDraw.h)
+constexpr uint16_t PoolSize = 4176;     // the map in play in front (at most 1206 bytes), then the cache. From the end on down the list of what the view shows (AWThing in MapDraw.h)
 alignas(4) AW_LAST uint8_t pool[PoolSize];
 uint16_t slotTag[MaxSlots], slotUsed[MaxSlots], slotClock;
 bool crowded;   // the start screen needs more windows than there is room for: a new one takes the place of the one used last, not of the one used the longest time ago (the next one needed)
@@ -66,10 +66,9 @@ constexpr uint8_t WindowSize = 128;
 
 #include "CardFile.h"
 uint8_t cardRunCount;
-constexpr uint32_t NoBlock = 0xFFFFFFFF;
-// The start of a map's record, as tools/dxcard.py packs it: size in tiles, the building count, the map picture (MapDraw.h): the blocks of a slab and the
-// first one's place on the card, the address of the AI's route maps, the bytes that stay in RAM.
-struct AWMapHeader { uint8_t w, h, count, blocks; uint32_t slabs, routes; uint16_t bytes; uint8_t fogs; } mapHdr;
+// The start of a map's record, as tools/dxcard.py packs it: size in tiles, the building count, how many more steps its clouds have (0: no clouds), the map
+// picture's place on the card (AWSlab in MapDraw.h), the address of the AI's route maps, the bytes that stay in RAM.
+struct AWMapHeader { uint8_t w, h, count, fogs; uint32_t slabs, routes; uint16_t bytes; } mapHdr;
 #define mapRoutes mapHdr.routes
 uint32_t scratchBlock = NoBlock;        // the card block in the scratch buffer
 uint8_t pictureReads;                   // blocks read for this picture

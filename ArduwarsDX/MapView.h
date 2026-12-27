@@ -31,6 +31,7 @@ int camX, camY;       // map picture pixel at the top left of the screen
 uint8_t cursorC, cursorR;   // the tile under the screen center
 bool cursorOn;              // false when the screen center is off the map
 uint8_t pictureCount;     // counts pictures, for the marching outline of the range
+bool cloudsBack;          // the clouds over the map are on their way back: changes each time the count starts anew
 uint8_t viewer;           // the side whose view the screen shows: whose turn it is, the human's in 1 PLAYER
 
 // The selected unit on its walk: drawn at a pixel position instead of its tile, in the cursor's part
