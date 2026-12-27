@@ -4,7 +4,7 @@
 constexpr int PickH = 23, RestH = 13, StampWide = 48, BandH = 50;
 static int tick() { return pictureCount & 63; }
 static bool army() { return scene < AWScene::Story && match.side; }   // red strips: army 2 on the map
-RAMFUNC(awStamp) static void stampRow(uint8_t *p, const uint8_t *row, const uint8_t *end) {
+ROOM(always, stampRow) static void stampRow(uint8_t *p, const uint8_t *row, const uint8_t *end) {
   for (; row != end; p++) {
     const int v = *row++;
     if ((v & 15) == 13) { if (v != 0xDD) *p = (*p & 15) | (v & 240); }

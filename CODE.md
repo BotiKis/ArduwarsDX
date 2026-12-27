@@ -10,7 +10,7 @@ Start reading in [ArduwarsDX.ino](ArduwarsDX/ArduwarsDX.ino).
 |---|---|
 | [ArduwarsDX/](ArduwarsDX) | The game's code. |
 | [Assets/](Assets) | What the game is made from: pictures, maps, the story, the music. |
-| [tools/](tools) | Python scripts that turn `Assets/` into the file for the SD card. The main one is [dxcard.py](tools/dxcard.py). |
+| [tools/](tools) | Python scripts that turn `Assets/` into the file for the SD card. The main one is [dxcard.py](tools/dxcard.py). [board.py](tools/board.py) builds the program for the CHGame. |
 | [play.sh](play.sh) | Builds the game and opens it in the CHGame simulator. Makes the card file again if something in it changed. |
 | [MapBuilder/](MapBuilder/README.md) | A web page to paint your own maps. |
 | [Manual/](Manual) | The player's manual (PDF). |
@@ -147,12 +147,41 @@ game draws the rows in several runs.
 | [CardFile.h](ArduwarsDX/CardFile.h) | Finds the game's files on the SD card, reads them and writes the save. |
 | [Chip.h](ArduwarsDX/Chip.h) | Screen, buttons and clock of the CHGame. |
 | [Tables.h](ArduwarsDX/Tables.h) | Loads the tables of numbers from the card. |
+| [Rooms.h](ArduwarsDX/Rooms.h) | Brings the parts of the program that wait on the card. See the next section. |
 | [Features.h](ArduwarsDX/Features.h) | Switches for unfinished features. |
 | [SimTest.h](ArduwarsDX/SimTest.h) | Commands for tests, only in the simulator. |
 | [card.h](ArduwarsDX/card.h) | Where everything lies in the card file. `dxcard.py` makes it. |
 | [order.h](ArduwarsDX/order.h) | The order of the functions in program memory. [order.py](ArduwarsDX/tools/order.py) makes it. See trick 3. |
 
 All `.h` files are pulled into `ArduwarsDX.ino`, so the compiler sees the game as one big file.
+
+## Parts of the program that wait on the card
+
+The whole program is too big for the CHGame's program memory. But its parts never run all at once: while you are in the
+menu, nobody fights. So 12 parts lie on the SD card. One place in working memory, the room, holds the part that runs now.
+When another one is needed, it takes that place. That takes about 1.5 ms.
+
+| Part | What is in it |
+|---|---|
+| always | Two fast routines that every screen needs. They come once, at the start. |
+| map | Drawing the rows of a map. |
+| start, menu | The start screen and the pickers. The menu, the options and the results. |
+| battle | The fight scene. |
+| goal, score, shop, skill | The computer player: where a unit goes, the points of each tile, buying, the ultimate. |
+| story | The talking scenes and the end credits. |
+| turn, hack | The start of a turn. The hack game of mission 15 and which orders a unit has. |
+
+[Rooms.h](ArduwarsDX/Rooms.h) has three words for it:
+
+- `ROOM(part, name)` in front of a function puts it into a part. Only functions of the same part may call it.
+- `DOOR(part, ...)` gives such a function a door for everybody else. The door brings the part, calls the function, then
+  brings back the part that was there before.
+- `InRoom<Room_part> in;` does the same for the rest of a block.
+
+Build the program with `python3 tools/board.py`, not with `chgame build`. It puts the parts into the card file, behind the
+game's data. It also looks at every call in the finished program and stops when one goes into a part that may not be
+there. The program and the card file of one build belong together: with another card file the game shows a card with
+a `!`. The simulator on your computer has room for all, there the parts do nothing.
 
 ## Where the data lives
 
@@ -207,15 +236,15 @@ A list says where every 16th row begins. The game starts there and goes past the
 Painted into the maps, one copy for each step they drift, they took about 30 MB.
 The few clouds of the overworld are still painted in.
 
-**The unpackers.** The program that unpacks a map row and the one that draws the clouds lie on the card too.
-The game loads them into working memory, because the program memory is nearly full.
+**The unpackers.** The program that unpacks a map row and the one that draws the clouds lie on the card too, like other
+parts of the program.
 
 **Not packed.** Texts, tables and music. Units and other small sprites are not packed either, they just lie there without their see-through edges.
 
 ## How we made it fit
 
 The CHGame has 50,944 bytes for the program and 18,416 bytes of working memory (RAM), plus 2,048 for the calls between
-functions. The game uses nearly all of both. Here are the biggest tricks.
+functions. The game uses nearly all of the working memory and about 35,700 bytes for the program. Here are the biggest tricks.
 A number shows how many bytes a trick saved when we measured it.
 
 1. **Big things live on the SD card.** Pictures, maps, words, story, music and the tables of prices and damage are
@@ -229,8 +258,8 @@ A number shows how many bytes a trick saved when we measured it.
    reaches them. Saves 700 bytes.
 5. **Strict compiler settings.** The compiler turns code into machine steps. 7 settings at the top of
    [ArduwarsDX.ino](ArduwarsDX/ArduwarsDX.ino) tell it to make the program small. The last 5 save about 550 bytes.
-6. **Program parts on the card.** The program that unpacks a map row (254 bytes) and the one that draws the clouds
-   (504 bytes) come from the card into RAM.
+6. **Program parts on the card.** 12 parts of the program come from the card into RAM when they are needed. Saves about
+   15,100 bytes. The program that draws the clouds (504 bytes) comes from there too, in each picture of the map.
 7. **Your computer does the homework.** The card file holds each map as a finished picture, and the routes that the
    computer player follows. The CHGame only looks them up.
 8. **One place for many jobs.** The menu, the fight and the story map never show together, so they use the same

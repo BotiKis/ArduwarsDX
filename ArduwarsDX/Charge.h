@@ -12,6 +12,7 @@ static __attribute__((noinline)) bool enemyNear() {
   return false;
 }
 static __attribute__((noinline)) void signalNow() {
+  InRoom<Room_map> in;   // for all the pictures
   AWUnit &u = selected();
   uint8_t &charge = leads.charge[selSide];
   const int all = 5 + match.unitCount[selSide] / 4;

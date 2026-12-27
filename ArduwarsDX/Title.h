@@ -5,7 +5,7 @@
 // The menu, the map picker and the results: finished screens on the card (spikes/menu/bake.py), 8 rows a block. Only the results draw a box on theirs.
 
 // The end of a match: VICTORY on a white strip across, under it the share of units and buildings, the bars in the armies' colors.
-static void resultBox(int, int rows) {   // the words and the strip are in the picture: here come the numbers and the bars. Only with a whole new picture
+ROOM(menu, resultBox) static void resultBox(int, int rows) {   // the words and the strip are in the picture: here come the numbers and the bars. Only with a whole new picture
   if (rows != HEIGHT) return;
   int n[2][2] = { { match.unitCount[0], match.unitCount[1] }, { 0, 0 } };
   for (int i = 0; i < buildingCount; i++) { int o = ownerOf(i); if (o) n[1][o - 1]++; }
@@ -54,8 +54,8 @@ static __attribute__((noinline)) void showScreen(uint32_t n) {
 constexpr uint16_t Leave = 0x8000, Beep = 1;
 constexpr int8_t Came = -1, Pressed = -2;
 struct AWPlace { uint32_t run; uint16_t next, to[5]; uint8_t rows, colors, flags; };
-static __attribute__((noinline)) const uint8_t *netAt(int a) { return cached(DataTag | (Nets + a) / WindowSize) + a % WindowSize; }
-static __attribute__((noinline)) uint8_t walk(int at, void (*more)(int, int)) {
+ROOM(menu, netAt) static const uint8_t *netAt(int a) { return cached(DataTag | (Nets + a) / WindowSize) + a % WindowSize; }
+ROOM(menu, walk) static uint8_t walk(int at, void (*more)(int, int)) {
   AWPlace place;
   int t = 0, read = -1, colors = -1, shown = -1;
   while (true) {
@@ -94,7 +94,8 @@ static __attribute__((noinline)) uint8_t walk(int at, void (*more)(int, int)) {
 // The chosen one is open and in color, the others are gray. Another entry: its slice opens while the old one closes. The names answer at once.
 // Films: for every entry 64 pictures round and round, 2 it goes with (DOWN), 2 (UP), 7 it comes with (DOWN), 7 (UP). The names are in them.
 enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileOptions };
-static uint8_t tileMenu(int chosen, bool saved) {   // the chosen entry on B, 255 on A
+DOOR(menu, uint8_t, tileMenu, (int chosen, bool saved), (chosen, saved))
+static uint8_t tileMenuIn(int chosen, bool saved) {   // the chosen entry on B, 255 on A
   menuBegin(AWScene::Tiles);
   return walk(chosen * MenuEach + saved * MenuSaved, [](int, int) {});
 }
@@ -112,7 +113,7 @@ static void konami(int b) {
   static const uint8_t code[] = { UP_BUTTON, UP_BUTTON, DOWN_BUTTON, DOWN_BUTTON, LEFT_BUTTON, RIGHT_BUTTON, LEFT_BUTTON, RIGHT_BUTTON, B_BUTTON, A_BUTTON };
   if (b && codeStep < sizeof code) codeStep = b == code[codeStep] ? codeStep + 1 : b != UP_BUTTON ? 0 : codeStep == 2 ? 2 : 1;   // a third UP: the last two count
 }
-static void optionLevels(int a, int rows) {
+ROOM(menu, optionLevels) static void optionLevels(int a, int rows) {
   const int8_t *d = (const int8_t *)netAt(a);   // nothing below reads the card's data part: it stays
   const int row = d[7];
   if (rows == Came) {
@@ -148,7 +149,8 @@ static void optionLevels(int a, int rows) {
   noClip();
 }
 // A character who can be picked from now on, Wicket or Orm: their half of the VS screen slides in, black around it, until B or A.
-static void unlocked(int who) {
+DOOR(menu, void, unlocked, (int who), (who))
+static void unlockedIn(int who) {
   sent();
   fillRect(0, 0, WIDTH, HEIGHT, Black);
   newColors(ColorsVs + who * (Leads + 1) + Mira);
@@ -161,7 +163,8 @@ static void unlocked(int who) {
     nextPicture();
   } while (!closed());
 }
-static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle is still saved
+DOOR(menu, bool, options, (bool saved), (saved))
+static bool optionsIn(bool saved) {   // -> if a battle is still saved
   if (saved) loadMatch(); else match.day = 0;
   codeStep = 0;
   walk(OptionNet + saved * OptionSaved, optionLevels);
@@ -173,7 +176,8 @@ static __attribute__((noinline)) bool options(bool saved) {   // -> if a battle 
 // The two dials, 4 screens from one place to the next. Up and down turn them, held they go on. The lines behind the name move: 24 rows of their own.
 // maps: all maps, left and right go to the next category, that slides in sideways, 5 finished screens (tools/pickslide.py). Else the characters. text: whose choice it is, taken: the other player's, passed over.
 // The map or the character (1 to 8, 9 is Wicket once he is found: then the dial has its own pictures, and so it has while Orm is locked), 255 on A.
-static uint8_t dial(bool maps, int text, int taken) {
+DOOR(start, uint8_t, dial, (bool maps, int text, int taken), (maps, text, taken))
+static uint8_t dialIn(bool maps, int text, int taken) {
   menuBegin(AWScene::Picker);
   const int more = hasWicket(), dark = !maps && ormLocked(), all = 8 + more, count = (maps ? PickCount : all) * 4, top = maps ? 88 : 77;
   int at = taken == 1 ? 4 : 0, to = at, held = 0, near = -1, drawn = -1, slide = 0;   // the screen, the one to go to, pictures UP or DOWN is held
@@ -227,11 +231,11 @@ static uint8_t dial(bool maps, int text, int taken) {
 // - a light that runs over the DX every 5 seconds.
 // Only the rows where something moved are drawn again.
 constexpr int8_t FullLean = 64;
-static __attribute__((noinline)) void glide(int8_t &lean, int8_t target) {
+ROOM(start, glide) static void glide(int8_t &lean, int8_t target) {
   int8_t d = (target - lean) >> 3;
   lean += d ? d : (target > lean) - (target < lean);
 }
-static __attribute__((noinline)) void specks(uint16_t picture, uint8_t step) {
+ROOM(start, specks) static void specks(uint16_t picture, uint8_t step) {
   AWPicture dust;
   const uint8_t *b = dust.block(StripBlock + SpeckStrip + picture * 6 + step / 27), *shows = b + SpeckCount * 2 + step % 27 * ((SpeckCount + 7) / 8);
   for (uint8_t i = 0; i < SpeckCount; i++, b += 2) {
@@ -257,7 +261,7 @@ static inline void raisedButton() {
     }
   }
 }
-static __attribute__((noinline, optimize("O2"))) void titleRows(int y0, int y1, uint16_t picture, int drift, uint8_t shine) {
+ROOM(start, titleRows) static __attribute__((optimize("O2"))) void titleRows(int y0, int y1, uint16_t picture, int drift, uint8_t shine) {
   gfx_wait();
   setClip(0, y0, WIDTH, y1);
   screenRows(TitleStrip + picture * 16, 0, WIDTH);
@@ -300,7 +304,8 @@ static __attribute__((noinline, optimize("O2"))) void titleRows(int y0, int y1, 
   }
   noClip();
 }
-static __attribute__((noinline)) void startScreen() {
+DOOR(start, void, startScreen, (), ())
+static void startScreenIn() {
   playTheme(ThemeMenu);
   menuBegin(AWScene::Title);
   crowded = true;
@@ -333,7 +338,8 @@ static __attribute__((noinline)) void startScreen() {
 }
 
 // Who plays: both players pick, or the player and then the dice for the computer. Then NAME against NAME. false: A on the first dial.
-static bool chooseLeads(bool ai) {
+DOOR(start, bool, chooseLeads, (bool ai), (ai))
+static bool chooseLeadsIn(bool ai) {
   leads = {};
   do {
     const int who = dial(false, ai * 2, 0);
@@ -395,7 +401,8 @@ static uint8_t titleScreens(bool back) {
 }
 
 // The end of a match: Mira slides in under VICTORY, DEFEAT or DRAW, a box with the numbers. B or A goes on.
-static void results() {
+DOOR(menu, void, results, (), ())
+static void resultsIn() {
   menuBegin(AWScene::Menu);
   walk(ResultNet + (winner != 3 && match.aiSide != NoAI && winner != viewer + 1) * ResultLost, resultBox);
 }

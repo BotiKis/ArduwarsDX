@@ -57,6 +57,7 @@ void loop() {
   enter(AWScene::Black);
   startMatch(map);
   next = match.mission;
+  InRoom<Room_map> in;   // for all the pictures of the match
   while (!winner) {
     if (aiTurn) { aiPlay(); continue; }
     drawMap();

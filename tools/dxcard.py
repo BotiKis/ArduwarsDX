@@ -297,7 +297,6 @@ def chipProgram(*source):   # a program for the chip that lies on the card. Link
     b = out[0]; assert b == out[1], 'a program on the card has to run anywhere'
     assert len(b) <= 512, 'a program on the card has to fit into a block'; return b
 def rowclouds(): return chipProgram(os.path.join(HERE, 'rowclouds.S')).ljust(512, b'\0')
-def rowunpack(): return chipProgram('-include', 'stdint.h', '-x', 'c++', os.path.join(GAME, 'RowUnpack.h'))
 
 def main(names):
     head = ['// Made by tools/dxcard.py. Do not edit. The places of everything in AWDATA.BIN on the SD card.', '#pragma once', '#include <stdint.h>']
@@ -531,7 +530,6 @@ def main(names):
     tables += bytes(len(tables) % 2)   # the struct ends on an even place
     const('TablesBlock', len(data) // 512); const('TablesSize', len(tables))
     data += tables.ljust(512, b'\0'); assert len(tables) <= 512
-    unpack = rowunpack(); const('RowProgramSize', len(unpack)); data += unpack.ljust(512, b'\0')   # in the block behind the tables
     const('pairColors', len(data)); data += b''.join(struct.pack('<16H', *s) for s in pairSets); data += bytes(-len(data) % 512)   # 96 bytes a pair: the map, the black screen, the battle
     const('Nets', len(data)); data += net.data(); assert len(data) < 1 << 22, 'the game reads the data part up to 4 MB'
     for name, n in netNumbers.items(): const(name, n)
@@ -563,6 +561,7 @@ def main(names):
     const('SableGray', chars['tints'][6][1])   # Sable's boxes (boxColor)
     const('MusicBlock', len(data) // 512 + pieceBlocks + len(strip) // 512)
     out = bytes(data) + b''.join(p.ljust(256, b'\0') for p in lines).ljust(pieceBlocks * 512, b'\0') + bytes(strip) + notes.ljust(-(-len(notes) // 512) * 512, b'\0')
+    const('RoomBlock', len(out) // 512)   # tools/board.py puts the parts of the program there
     if len(out) > 256 << 20: sys.exit(f'AWDATA.BIN would have {len(out) >> 20} MB, the simulator takes 256: less mapRoom')
     os.makedirs(os.path.join(GAME, 'sdcard'), exist_ok=True)
     open(os.path.join(GAME, 'sdcard/AWDATA.BIN'), 'wb').write(out)

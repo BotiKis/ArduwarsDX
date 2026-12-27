@@ -36,7 +36,8 @@ static void drawMark(uint8_t m) {
   }
 }
 // The letters of the box, number `from` up to `to`. Sets story.full when the last one is among them.
-static void storyLetters(uint8_t top, uint8_t from, uint8_t to) {
+DOOR(story, void, storyLetters, (uint8_t top, uint8_t from, uint8_t to), (top, from, to))
+static void storyLettersIn(uint8_t top, uint8_t from, uint8_t to) {
   int y = top + 2;
   const uint8_t left = 4;
   printX = left;
@@ -66,7 +67,7 @@ static __attribute__((noinline)) void drawContinent(int end) {
   memset(fogOf, 0, sizeof fogOf);
   memset(rangeOf, 0, sizeof rangeOf);
   litGone();
-  while (!drawRows(camY, camY + end)) readBlock(0);
+  { InRoom<Room_map> in; while (!drawRows(camY, camY + end)) readBlock(0); }
   setClip(0, 0, WIDTH, end);
   for (uint8_t m = 0, n = MissionCount; m < n; m++) if (isShown(m)) drawMark(m);
   noClip();
@@ -133,7 +134,7 @@ static void storyCamera(uint8_t m, bool now) {
 // The end credits: a finished picture on the card for each row they roll (rollFilm in tools/dxcard.py): in front the names, the panels are windows to drawings that
 // roll slower, under them the end picture, which moves all the time. A row every 3 pictures, with A held 4 rows every picture. B leaves.
 // Then the end picture moves on in a loop: rows 54 to 101 from EndLoop, a step every 6 pictures, 8 rows (a block) a picture.
-static void roll() {
+ROOM(story, roll) static void roll() {
   enter(AWScene::Roll);
   const int end = RollLast * 3;
 #ifdef CHSIM
@@ -159,7 +160,8 @@ static void roll() {
     if (confirmed()) return;
   }
 }
-static void playScene(AWText at) {
+DOOR(story, void, playScene, (AWText at), (at))
+static void playSceneIn(AWText at) {
   storyBegin();
   story.wave = 0;
   story.faces[0] = story.faces[1] = 255;
@@ -196,6 +198,7 @@ skip:
 // The continent until START on an open or won mission (returns it) or QUIT (-1).
 static int storyMap() {
   storyBegin();
+  InRoom<Room_map> in;   // for all the pictures
   story.speaker = 255;
   const int count = MissionCount;
   story.open = story.wave = story.box = 0;

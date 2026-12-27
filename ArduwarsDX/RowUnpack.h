@@ -3,9 +3,7 @@
 // 8 pixels: a byte with 2 colors, the higher one high, and a byte that says which pixels have it (bits 0 4 1 5 2 6 3 7), not there when both are the same.
 // The higher one low: all 8 as they are, 4 bytes. What stands up: for each column of 24 pixels a bit if there is something and a bit if one sees through, 3 bytes with a bit
 // for each 8 pixels that are not the same as the ones left of them, for each of those 2 bytes.
-// The chip has this program from the card (rowunpack in tools/dxcard.py, loadTables), so it takes no program memory: it must be one function that uses nothing else.
-// After a change here run tools/dxcard.py.
-extern "C" const uint8_t *rowUnpack(const uint8_t *at, uint32_t *to) {
+ROOM(map, rowUnpack) static const uint8_t *rowUnpack(const uint8_t *at, uint32_t *to) {
   uint32_t f = at[0] << 8 | at[1] << 16 | uint32_t(at[2]) << 24, v = 0;
   at += 3;
   uint32_t *const end = to + 22;

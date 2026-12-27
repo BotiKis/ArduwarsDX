@@ -28,7 +28,7 @@ def read(objdump, elf):
     code = set(re.findall(r" F \S+\s+\S+ (?:\.hidden )?(\S+)$", symbols, re.M))   # tables lie between the functions
     start, calls, f = {}, [], None
     for l in text.splitlines():
-        if m := re.match(r"([0-9a-f]+) <(.*)>:", l):
+        if m := re.match(r"([0-9a-f]+) <(?!\.L)(.*)>:", l):   # .L: a place in a function (tools/board.py has the linker keep them)
             f = m[2]
             if int(m[1], 16) < 0x20000000 and f in code: start[f] = int(m[1], 16)
         elif m := re.match(r"\s*([0-9a-f]+):\s+[0-9a-f ]+?\s*\t(jal|j)\s+(?!t0)[^<]*<([^>+]+)>", l):

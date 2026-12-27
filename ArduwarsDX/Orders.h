@@ -8,6 +8,7 @@ static void sight(int x, int y, bool on, int tick) {    // x odd or even: a pict
   else stamp(DotStamp + (x & 1) * 3, (x & ~1) - 20, y - 11, 23);
 }
 static __attribute__((noinline)) uint8_t aimFirst() {
+  InRoom<Room_map> in;   // for all the pictures
   int8_t foes[MaxUnits];
   int count = 0, chosen = 0;
   for (int i = 0; i < enemyCount(); i++) if (isTarget(i)) { if (i == placeTarget) chosen = count; foes[count++] = i; }
@@ -48,6 +49,7 @@ static __attribute__((noinline)) uint8_t aimFirst() {
 }
 // The list: B or A, it is gone at once. The unit stands left of it, also at the right end of the map.
 static uint8_t orderList(int shown, int backX, int backY) {
+  InRoom<Room_map> in;   // for all the pictures
   AWUnit &u = selected();
   const int ux = unitX(u) + 12, uy = unitTop(u) + 12, span = (mapW + mapH) * 12;
   uint8_t list[8];

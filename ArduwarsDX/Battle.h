@@ -5,7 +5,7 @@
 // blow up one by one. Then the counterattack, then back. The rules are decided in fight() (Turn.h) before the scene plays.
 // Only the rows that change are drawn again. The backgrounds come straight from the card (8 blocks a half), the figures through the cache.
 constexpr uint8_t ShotFrame = 2, SparkFrame = 3, NoFx = 255;
-const int8_t figureXY[3][2] = { { 15, 40 }, { -4, 56 }, { 14, 73 } };   // in the left half, back to front, on the ground. n figures use the last n. Planes fly AirUp rows higher
+ROOM(battle, figureXY) static const int8_t figureXY[3][2] = { { 15, 40 }, { -4, 56 }, { 14, 73 } };   // in the left half, back to front, on the ground. n figures use the last n. Planes fly AirUp rows higher
 constexpr uint8_t FightTop = 26, FightBottom = 122, PlateH = 25, ShotY = 62, AirUp = 16;   // the rows of the figures, the plate with its shields, the shot
 
 static __attribute__((noinline)) uint8_t figures(uint8_t health) { return uint8_t(health * 3 + 9) / 10; }   // 10-7: 3, 6-4: 2, 3-1: 1
@@ -25,12 +25,13 @@ static void setFighter(uint8_t h, uint8_t side, const AWUnit &u) {
 }
 
 // A picture in half h, x from the outer edge: the right half is the left one mirrored.
-static __attribute__((noinline)) void inHalf(int h, int x, int y, int w, int high, int piece) { drawCells(h ? WIDTH - x - w : x, y, w, high, piece, h ? DrawMirror : 0); }
-static __attribute__((noinline)) void effect(int h, int x, int y, int frame) { inHalf(h, x, y, 32, 32, EffectPieces + frame * EffectRoom); }
+ROOM(battle, inHalf) static void inHalf(int h, int x, int y, int w, int high, int piece) { drawCells(h ? WIDTH - x - w : x, y, w, high, piece, h ? DrawMirror : 0); }
+ROOM(battle, effect) static void effect(int h, int x, int y, int frame) { inHalf(h, x, y, 32, 32, EffectPieces + frame * EffectRoom); }
 static int idle(uint8_t h) { return (pictureCount + h * 4) >> 3; }   // the halves step in turn: never both in one picture
 static int boomStep(uint8_t h) { return arena.boomHalf == h ? (arena.boomTime + 7) >> 3 : 0; }   // a lost figure: 2 the explosion, 1 its smoke, 0 gone
 // halves: 1 left, 2 right, + 4 only the plate. The side's name is in the plate's picture (tools/screens.py).
-static void battleRows(int y0, int y1, uint8_t halves) {
+DOOR(battle, void, battleRows, (int y0, int y1, uint8_t halves), (y0, y1, halves))
+static void battleRowsIn(int y0, int y1, uint8_t halves) {
   gfx_wait();
   for (uint8_t h = 0; h < 2; h++) {
     if (!(halves & 1 << h)) continue;
@@ -68,7 +69,8 @@ static void battleRows(int y0, int y1, uint8_t halves) {
   fillRect(63, 0, 2, HEIGHT, Black);   // the line between the halves
   noClip();
 }
-static void drawBattle() {
+DOOR(battle, void, drawBattle, (), ())
+static void drawBattleIn() {
   uint8_t halves = 0;
   for (uint8_t i = 0; i < 2 && !halves; i++) {   // only a half that looks different from the last picture, one per picture, in turn
     uint8_t h = (pictureCount + i) & 1;
@@ -86,7 +88,7 @@ static void drawBattle() {
 
 // n steps of the scene, a picture each. With A held 2 of 3 steps have no picture: 3 times as fast. A lost figure's
 // explosion runs on by itself.
-static void battlePictures(int n) {
+ROOM(battle, battlePictures) static void battlePictures(int n) {
   static uint8_t skip;
   for (; n; n--) {
     if (skip) skip--;
@@ -100,7 +102,7 @@ static void battlePictures(int n) {
 }
 
 // Half h fires at the other half, whose health counts down to `left`.
-static void battleShot(uint8_t h, uint8_t left) {
+ROOM(battle, battleShot) static void battleShot(uint8_t h, uint8_t left) {
   AWFighter &s = arena.fighters[h], &t = arena.fighters[h ^ 1];
   const int weapon = unitSounds[s.kind] & 15;
   const bool bomb = weapon == SoundDrop - SoundGun;   // its explosion is long: no hit cuts into it
@@ -141,7 +143,8 @@ static void battleShot(uint8_t h, uint8_t left) {
 // The scene for a fight that fight() has decided: arena.fighters hold the health before it, the new health is
 // `left0` for the attacker and `left1` for the defender. The counterattack plays when the attacker lost health.
 // False: A is held in the enemy's turn, no scene.
-static bool battle(uint8_t left0, uint8_t left1) {
+DOOR(battle, bool, battle, (uint8_t left0, uint8_t left1), (left0, left1))
+static bool battleIn(uint8_t left0, uint8_t left1) {
   if (hurry()) return false;
   arena.fxFrame = arena.shotX = NoFx;
   arena.boomTime = 0;

@@ -34,7 +34,7 @@ static uint32_t fogOf[8], rangeOf[8];               // of each column of the sla
 
 #pragma GCC push_options
 #pragma GCC optimize ("Os", "move-loop-invariants", "tree-loop-im", "tree-loop-optimize", "caller-saves")
-RAMFUNC(awWide) static uint32_t wide(uint32_t m) {   // 8 bits, each becomes 4
+ROOM(map, wide) static uint32_t wide(uint32_t m) {   // 8 bits, each becomes 4
   m = (m | m << 12) & 0x000F000F;
   m = (m | m << 6) & 0x03030303;
   m = (m | m << 3) & 0x11111111;
@@ -81,7 +81,7 @@ static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int 
   }
 }
 // The things of a row into a row of `size` bytes. Their bytes (packed in tools/dxcard.py) are read as a stream of words, moved to where the row's words begin.
-RAMFUNC(awThings) static void rowThings(uint32_t *line, int size, int y, int band, int count) {
+ROOM(map, rowThings) static void rowThings(uint32_t *line, int size, int y, int band, int count) {
   for (const uint8_t *l = live, *lEnd = live + count; l != lEnd; l++) {
     AWThing &t = thing(*l);
     if (unsigned(y - t.y) >= t.rows) continue;
@@ -156,13 +156,13 @@ static __attribute__((noinline)) void moreRows() {
   else cardLost = !blockComes(runNext, cardRunCount, b);
 }
 // A row lies on the card in up to 2 parts, none goes on in the next block. A block's first byte says how many at its end are not used.
-RAMFUNC(awPart) static __attribute__((noinline)) const uint8_t *partComes() {   // waits until all of the next part is there (MaxPart in tools/dxcard.py at most)
+ROOM(map, partComes) static const uint8_t *partComes() {   // waits until all of the next part is there (MaxPart in tools/dxcard.py at most)
   const uint8_t *at = rowAt;
   const int more = (uint8_t *)rowsOut + 512 - 162 - at;
   while (int(card::missing()) > more && card::missing()) {}
   return at;
 }
-RAMFUNC(awOver) static __attribute__((noinline)) void partOver(const uint8_t *at) { rowAt = at; if (at + *(uint8_t *)rowsOut >= (uint8_t *)rowsOut + 512) moreRows(); }
+ROOM(map, partOver) static void partOver(const uint8_t *at) { rowAt = at; if (at + *(uint8_t *)rowsOut >= (uint8_t *)rowsOut + 512) moreRows(); }
 // The clouds over a row. Two layers slide against each other, one has the even rows, the other the odd ones: thin where only one is. part: a word with 2 bits for each 16 pixels and in
 // its low 8 bits how many words the part has, then for each a word, or half a one, or nothing (packRow in tools/dxcard.py, layers in tools/mapfog.py): a color for every second pixel,
 // those of the first 8 in the even places, those of the next 8 in the odd ones. 0: no cloud. What they cover is noted behind the row. y: the row on the map picture.
@@ -201,14 +201,10 @@ static void rowClouds(uint32_t *line, const uint32_t *part, int y, const uint8_t
   }
 }
 #endif
-#ifdef CHSIM
 #include "RowUnpack.h"
-#else
-#define rowUnpack ((const uint8_t *(*)(const uint8_t *, uint32_t *))rowProgram)
-#endif
 // The next row of the slab, unpacked.
 constexpr int Past = -999;
-RAMFUNC(awUnpack) static void unpackRow(uint32_t *to, int y) {   // y: the row on the map picture, Past: only go past it
+ROOM(map, unpackRow) static void unpackRow(uint32_t *to, int y) {   // y: the row on the map picture, Past: only go past it
   partOver(rowUnpack(partComes(), to));
   if (!(to[33] & 1)) return;   // no clouds
   const uint32_t *at = (const uint32_t *)(uintptr_t(partComes() + 3) & ~uintptr_t(3));   // they begin at a whole word
@@ -224,7 +220,7 @@ static __attribute__((noinline)) void barEdge(int y) {   // between the strips i
   view.m0 = (1u << (l & 7) * 4) - 1; view.m1 = r & 7 ? ~0u << (r & 7) * 4 : 0;
 }
 // The next n rows of the slab, to `to` in the screen buffer. y: the first one on the map picture, dy rows below the band's start.
-RAMFUNC(awBlock) static void blockRows(int n, uint32_t *to, int y, int band, int dy, int count) {
+ROOM(map, blockRows) static void blockRows(int n, uint32_t *to, int y, int band, int dy, int count) {
   uint32_t room[1 + LineRoom], *const line = room + 1;
   bool covered = true;   // something is noted behind the row
   for (; n; n--, y++, dy++, to += 16) {
@@ -384,6 +380,7 @@ static __attribute__((noinline)) bool drawRows(int y, int end) {
 
 // One picture alone, over what is on the screen already: screen x (even), y, inside the clip's rows.
 static __attribute__((noinline)) void drawThing(int tag, int x, int y, int how) {
+  InRoom<Room_map> in;
   cached(tag);
   AWThing &t = thing(0);
   const int left = clipX0 >> 3;   // the clip's left edge counts in steps of 8
@@ -483,6 +480,7 @@ static void drawMap() {
   viewBits(col, s0);
   uint32_t moving = listThings(col, s0);
   gfx_wait();   // from here on the card
+  InRoom<Room_map> in;
 #ifdef CHSIM
   barIn(false);
 #endif

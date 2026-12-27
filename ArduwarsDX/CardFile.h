@@ -53,7 +53,7 @@ static __attribute__((noinline)) void blockEnd() {
   xfer(0xFF);
 }
 // The next block of the run into the same place, once the last one is in. False: it takes long to come, blockIn waits for it.
-RAMFUNC(awNext) static bool blockNext(uint8_t *) {
+__attribute__((section(".room.map.blockNext"), noinline)) static bool blockNext(uint8_t *) {
   SPI1->CTLR2 = 2;
   DMA1_Channel2->CFGR = DMA1_Channel3->CFGR = 0;
   auto swap = [] { SPI1->DATAR = 0xFF; while (!(SPI1->STATR & RXNE)) {} return SPI1->DATAR & 255; };

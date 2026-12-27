@@ -73,7 +73,7 @@ static bool isEscort(const AWUnit &e) { return match.goal[0] == GoalEscort && &e
 // What attacking enemy e is worth to the selected unit (0: it can not hit it): the damage, plus the target's
 // missing health times 4 (a 2 HP unit +32, so the AI keeps hitting the hurt unit, also before a unit on one of
 // its buildings, +20), 40 more for a unit on its HQ, 60 more for the escorted unit.
-static uint8_t aiValue(AWUnit &e) {
+ROOM(score, aiValue) static uint8_t aiValue(AWUnit &e) {
   uint8_t v = damage(selected(), e);
   if (!v) return 0;
   if (isEscort(e)) v += 60;
@@ -119,7 +119,7 @@ static uint8_t claimed[MaxBuildings / 8];   // buildings that foot units go to t
 static uint8_t stranded;   // such soldiers: this turn in the low 4 bits, the turn before in the high ones
 static uint8_t role;       // of the selected unit: 1 such a soldier, 2 a ferry with soldiers to carry, 0 all others
 static __attribute__((noinline)) bool isFerry(uint8_t kind) { return kind == Airlift || kind == Lander; }
-static __attribute__((noinline)) void aiGoal() {
+ROOM(goal, aiGoal) static void aiGoal() {
   AWUnit &u = selected();
   bool loaded = loadOf(selSide, u.c, u.r);
   bool foot = isFoot(u.kind());
@@ -200,7 +200,7 @@ static __attribute__((noinline)) void aiGoal() {
 }
 
 // Scores one tile the unit can reach.
-static __attribute__((noinline)) void aiScoreTile(int c, int r) {
+ROOM(score, aiScoreTile) static void aiScoreTile(int c, int r) {
   AWUnit &u = selected();
   int reach = unitReach(u.kind());
   bool foot = isFoot(u.kind());
@@ -275,7 +275,10 @@ static __attribute__((noinline)) void aiScoreTile(int c, int r) {
 }
 
 // Scores every tile the unit can reach, a picture after every 6 tiles. The picture is drawn from here, not from aiScoreTile: the stack would get too deep.
-static void aiScore() {
+// shown: a picture before them too, its part of the program comes while the last one is sent.
+DOOR(score, void, aiScore, (bool shown), (shown))
+static void aiScoreIn(bool shown) {
+  if (shown) mapPicture();
   work.ai.best = -32000;
   work.ai.target = 255;
   int n = 6;
@@ -287,33 +290,32 @@ static void aiScore() {
 }
 
 // The camera glides to tile (c, r) when the player can see it.
-static void aiShow(uint8_t c, uint8_t r) {
+ROOM(goal, aiShow) static void aiShow(uint8_t c, uint8_t r) {
   if (!skipping && !isFog(c, r)) glideCam(centerX(c, r), centerY(c, r));
 }
 
 // Only the tile the unit stands on can be chosen: a held or ambushed unit attacks from where it stands.
-static void aiStay() {
+ROOM(goal, aiStay) static void aiStay() {
   memset(way, 0, sizeof way);
   way[wayAt(selected().c, selected().r)] = 16;
 }
 
 // One unit's move: plan in pieces, walk (hidden in the player's fog), then attack, capture or fortify.
 // only: a unit without a target waits for a later round, false.
-static bool aiMove(bool only) {
+ROOM(goal, aiMove) static bool aiMove(bool only) {
   AWUnit &u = selected();
   mapPicture();   // the last unit's draw list rebuild and the range flood each get their own picture
   floodRange();
   rangeOn = false;
   mapPicture();
   aiGoal();
-  mapPicture();
-  aiScore();
+  aiScore(true);
   // Hold position: the map sets player 2's seen bit (only player 1's units use it). The unit stops holding for good
   // once its plan attacks, else it stays on its tile. reinforce() clears the bit on a release day, see tools/mapconv.py.
   if (u.seen) {
     if (work.ai.target == 255) {
       aiStay();
-      aiScore();
+      aiScore(false);
       if (mind(DClaim) && isFoot(u.kind())) work.ai.goalB = 255;   // it goes nowhere: the building it looked at stays free for the others
     } else u.seen = 0;
   }
@@ -360,7 +362,7 @@ static bool aiMove(bool only) {
   if (ambushed) {
     if (!hurry()) dialog(TX(LOCA_ambush), true);
     aiStay();
-    aiScore();
+    aiScore(false);
     target = work.ai.target;
     mapPicture();
   }
@@ -397,7 +399,7 @@ static bool aiMove(bool only) {
 }
 
 // What a unit of kind k is worth against the enemy units it saw: the cash one attack on each of them would destroy.
-static __attribute__((noinline)) uint16_t shopValue(uint8_t k) {
+ROOM(shop, shopValue) static uint16_t shopValue(uint8_t k) {
   AWUnit u;
   u.type = k;
   u.health = FullHealth;
@@ -414,13 +416,13 @@ static __attribute__((noinline)) uint16_t shopValue(uint8_t k) {
 
 // The same with all it thinks of: the cash of its attack less that of theirs, per cash it costs. A small army of every sort counts too, so that it
 // buys well before it sees anybody.
-static __attribute__((noinline)) int shopWorth(int k) {
+ROOM(shop, shopWorth) static int shopWorth(int k) {
   AWUnit u = {}, e = {};
   u.type = k;
   u.health = e.health = FullHealth;
   u.c = e.c = bldC;   // at the shop: the same cover for both
   u.r = e.r = bldR;
-  static const uint8_t usual[6] = { 0, 0, Scout, Assist + 1, FirstPlane - 3, FirstPlane };   // Soldiers, Scout, Tank, Artillery, Heli
+  ROOM(shop, usual) static const uint8_t usual[6] = { 0, 0, Scout, Assist + 1, FirstPlane - 3, FirstPlane };   // Soldiers, Scout, Tank, Artillery, Heli
   int v = 0;
   for (int i = -6; i < enemyCount(); i++) {
     if (i >= 0) {
@@ -446,7 +448,7 @@ static __attribute__((noinline)) int shopWorth(int k) {
 // The skill, once it is charged and helps now: 6 health missing for NEVER GIVE UP and PATCH UP, a building under capture for FORECLOSURE, FUNNEL
 // FUNDS always, SPARE PARTS when a hurt unit can destroy an enemy near it, the others with 2 enemy units in sight.
 // What its units can do this turn with the skill as it is, in cash: each its best attack as the crow flies (SPARE PARTS: with the health it gets back), or its best building.
-static int aiStrike() {
+ROOM(skill, aiStrike) static int aiStrike() {
   const int skill = skillOn(selSide);
   int sum = 0;
   for (int i = 0; i < match.unitCount[selSide]; i++) {
@@ -472,7 +474,8 @@ static int aiStrike() {
   }
   return sum;
 }
-static bool aiSkill(bool last) {
+DOOR(skill, bool, aiSkill, (bool last), (last))
+static bool aiSkillIn(bool last) {
   int hurt = 0, take = 0, foes = 0, parts = 0;
   const int who = leads.who[selSide];
   if (mind(DUlt)) {
@@ -500,16 +503,15 @@ static bool aiSkill(bool last) {
   for (int i = 0; i < enemyCount(); i++) foes += !hidden(i);
   return who == Twins || (who == Vree ? take > 0 : who == Tomas ? hurt > 5 : who == Pip ? parts > 0 : foes > 1 && (who != Mira || hurt > 5));
 }
-static __attribute__((noinline)) void aiPlay() {
-  selSide = match.side;
-  if (leads.charge[selSide] == FullCharge && aiSkill(false)) useSkill();
-  stranded <<= 4;
-  if (mind(DClaim)) memset(claimed, 0, sizeof claimed);
+DOOR(goal, void, aiRounds, (), ())
+static void aiRoundsIn() {
   for (int round = mind(DOrder) ? 0 : 2; round < 3; round++)   // guns and the RAM with a target, all with a target, all
   for (stranded &= 0xF0, selUnit = 0; selUnit < match.unitCount[selSide] && !winner;)
     if (selected().moved || (!round && unitReach(selected().kind()) < 2 && selected().kind() != Ram) || !aiMove(round < 2 && !unloading)) selUnit++;
     else if (!unloading) selUnit = 0;   // a unit may be gone: the last one took its place
-  if (winner) return;
+}
+DOOR(shop, void, aiBuy, (), ())
+static void aiBuyIn() {
   bool yard = false;   // the player can have ships
   int ferries = 0, planes = 0, ships = 0, infantry = 0, units = match.unitCount[selSide], i;
   for (i = buildingCount; i--;) { readBuilding(i); yard |= bldKind == 4 && ownerOf(i) == uint8_t(2 - selSide) && (!mind(DOn) || seenBy(selSide, bldC, bldR)); }
@@ -553,6 +555,15 @@ static __attribute__((noinline)) void aiPlay() {
     ferries += isFerry(choice);
     mapPicture();
   }
+}
+static __attribute__((noinline)) void aiPlay() {
+  selSide = match.side;
+  if (leads.charge[selSide] == FullCharge && aiSkill(false)) useSkill();
+  stranded <<= 4;
+  if (mind(DClaim)) memset(claimed, 0, sizeof claimed);
+  aiRounds();
+  if (winner) return;
+  aiBuy();
   if (mind(DUlt) && leads.charge[selSide] == FullCharge && aiSkill(true)) useSkill();   // the two that work through the enemy's turn, now that all units stand
   endTurn();   // new units show from the next turn on: a draw list rebuild here would make a picture late
 }

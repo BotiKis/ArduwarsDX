@@ -99,6 +99,7 @@ static __attribute__((noinline)) const uint8_t *readBlock(uint32_t n) {
 // must not cost the work of a read's start (its saved registers), so the read is a function of its own.
 static __attribute__((noinline)) const uint8_t *cardBlock(uint32_t n) { return n == scratchBlock ? (uint8_t *)gfx_chunkScratch() : readBlock(n); }
 
+#include "Rooms.h"
 #include "Tables.h"
 
 // The cache: things of any size one behind the other, from byte poolFrom of the pool on. A slot is one of them.
@@ -174,7 +175,7 @@ static __attribute__((noinline)) const uint8_t *cached(int tag) {
 }
 
 // The pictures and colors from block PackFrom on lie packed on the card, every block for itself (tools/pack.cpp). PackList says where each begins.
-RAMFUNC(awSteps) static void unpackSteps(const uint8_t *from, uint8_t *to) {
+ROOM(always, unpackSteps) static void unpackSteps(const uint8_t *from, uint8_t *to) {
   const uint8_t *const last = (uint8_t *)rowsOut + 511, *const end = to + 512;
   do {
     if (from >= last) from = cardBlock(scratchBlock + 1);   // no step goes on in the next block

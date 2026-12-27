@@ -176,6 +176,7 @@ static __attribute__((noinline)) void boxColor(bool open) {
   gfx_setPalette(gfx_pal, 16);
 }
 static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0, int skill = 0) {   // skill: the picture for a text 0
+  InRoom<Room_map> in;   // for all the pictures
   AWStrips s = {};
   uint8_t at[8];
   const bool locked = skill && leads.charge[match.side] < FullCharge;   // ULTIMATE is always there and tells what it does, B needs the full bar
@@ -217,6 +218,7 @@ static __attribute__((noinline)) bool isYes(AWText text) { return showBox(text, 
 static void newColors(int n);
 static void leadBand(int who, int say);
 static void band(int y, int h, int film0, int in, int top, int unit) {   // in: the pictures before the 64 that go round. top: a stamp over each (2 blocks)
+  InRoom<Room_map> room;
   int at = 0;
   wiping = top;   // its colors are not those of the top bar
   if (!top) boxColor(true);
@@ -403,7 +405,7 @@ static __attribute__((noinline)) void heal(AWUnit &u, int hp) {
 // each own city pays 2000, a unit on an own building of its kind heals 1 (planes at airports, ships at
 // shipyards, land units at the others), each own Assist heals the own units next to it by 1.
 static __attribute__((noinline)) void earn(int side, int n) { n += match.money[side]; match.money[side] = min(n, 999); }
-static void upkeep() {
+ROOM(turn, upkeep) static void upkeep() {
   int side = match.side, me = side + 1, pay = 0;
   for (int i = 0; i < buildingCount; i++) {
     readBuilding(i);
@@ -439,7 +441,7 @@ static void upkeep() {
 // The map's reinforcements whose day has come arrive as the day starts (after the map's tiles, tools/mapconv.py:
 // a count, then per unit its day, its side and the AWUnit). A taken tile or a full army: that one stays away.
 // Side 2: that day the player 2 unit holding this tile stops holding (a dead one's tile is empty or free to move).
-static void reinforce() {
+ROOM(turn, reinforce) static void reinforce() {
   const uint8_t *p = (const uint8_t *)(mapBlds + buildingCount);
   for (int n = *p++; n; n--, p += 2 + sizeof(AWUnit)) {
     int day = p[0], s = p[1];
@@ -466,9 +468,9 @@ static int hackDamage(int column) {
   return n > 7 ? 0 : n == 3 || n == 4 ? 3 : 1;
 }
 // Finished screen n with its moving lines, x pixels to the right
-static __attribute__((noinline)) void hackScreen(int n, int x) { sent(); screenRows(HackStrip + (n * 64 + tick()) * 16, x, WIDTH); }
+ROOM(hack, hackScreen) static void hackScreen(int n, int x) { sent(); screenRows(HackStrip + (n * 64 + tick()) * 16, x, WIDTH); }
 // The signal between the bands after t pictures, the line on pixel `line` of 96. lit: the columns of this damage are white, 9 none.
-static void drawSignal(int t, int line, int lit) {
+ROOM(hack, drawSignal) static void drawSignal(int t, int line, int lit) {
   // One band a picture, in turns: both take longer than the 20 ms of a picture, then the line would run slower
   const bool low = pictureCount & 1;
   clipY0 = low ? 96 : 8;
@@ -485,7 +487,8 @@ static void drawSignal(int t, int line, int lit) {
   }
   fillRect(line * 4 / 3, 48, 3, 34, White);
 }
-static __attribute__((noinline)) void shortCircuit() {
+DOOR(hack, void, shortCircuit, (), ())
+static void shortCircuitIn() {
   if (match.mission != 15 || match.day & 3) return;
   enter(AWScene::Story);
   do { hackScreen(HackAsk, 0); nextPicture(); } while (!confirmed());
@@ -520,7 +523,8 @@ static __attribute__((noinline)) void shortCircuit() {
 // for the AI the enemy units it sees, then the shown side's view wipes in.
 static void aiLook();   // AI.h
 static void saveMatch();
-static void startTurn() {
+DOOR(turn, void, startTurn, (), ())
+static void startTurnIn() {
   // As in Arduwars 1.1: after the AI's turn the map stays (endTurn did not wipe) and YOUR TURN pops up on it.
   // Every other turn starts on black.
   bool onMap = scene == AWScene::Map;
@@ -609,6 +613,7 @@ static void follow(int &cam, int to) { cam += (to - cam) >> 2; }
 
 // The selected unit walks along the arrow, 6 pictures per tile, the camera glides after it.
 static void walkPath() {
+  InRoom<Room_map> in;   // for all the pictures
   AWUnit &u = selected();
   walking = true;
   rangeOn = arrowOn = cursorShown = false;
@@ -665,7 +670,7 @@ static __attribute__((noinline)) bool glideTo(int x, int y) {   // false: it sta
   updateMapView();
   return camX != wasX || camY != wasY;
 }
-static __attribute__((noinline)) void glideCam(int x, int y) { while (glideTo(x, y)) mapPicture(); }
+static __attribute__((noinline)) void glideCam(int x, int y) { InRoom<Room_map> in; while (glideTo(x, y)) mapPicture(); }
 
 // Unit i of a side leaves the map (it blew up in the battle scene).
 // The units inside a carrier go down with it.
@@ -719,6 +724,7 @@ static __attribute__((noinline)) void mapHit(int h, const AWUnit &u) {
   flash = 0;
 }
 static void fight(uint8_t t) {
+  InRoom<Room_map> in;   // for all the pictures
   uint8_t enemy = selSide ^ 1;
   AWUnit &a = selected(), &d = unitOf(enemy, t);
   face(a, d.c, d.r);
@@ -759,6 +765,7 @@ static __attribute__((noinline)) bool onGoal(uint8_t kind) {
 }
 
 static void capture(uint8_t b) {
+  InRoom<Room_map> in;   // for all the pictures
   static const uint8_t hop[12] = { 0, 2, 4, 5, 6, 6, 5, 4, 2, 0, 0, 0 };
   AWUnit &u = selected();
   u.moved = 1;
@@ -818,7 +825,8 @@ static bool unloadFrom(uint8_t c, uint8_t r) {
 // and has no sandbags yet), UNDO (takes the move back). On an own carrier: LOAD, UNDO. A unit that got out of a carrier: WAIT.
 // After an ambush: no CAPTURE, no UNDO. No UNDO either when the walk
 // uncovered an enemy.
-static __attribute__((noinline)) void unitMenu(bool ambushed) {
+DOOR(hack, void, unitMenu, (bool ambushed), (ambushed))
+static void unitMenuIn(bool ambushed) {
   AWUnit &u = selected();
   int carrier = match.unitCount[selSide];   // the own carrier the unit walked onto, -1 none
   while (carrier-- && (carrier == selUnit || inside(selSide, carrier) || distance(u, unitOf(selSide, carrier))));
