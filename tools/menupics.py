@@ -16,3 +16,12 @@ def source(texts, maps):   # all that is written in the pictures. texts: dxcard.
     return {**out, 'maps': maps}
 def save(head, data): open(File, 'wb').write(lzma.compress(json.dumps(head).encode() + b'\n' + data, preset=6))
 def load(): head, data = lzma.decompress(open(File, 'rb').read()).split(b'\n', 1); return json.loads(head), data
+# Player 1's menus, messages and prompts in a match have the color of its units' marks, number 2: its character's (user, 2026-12-27). The baker draws them in 14, which stays light blue.
+Mine = bytes((2 if v & 15 == 14 else v & 15) | (2 if v >> 4 == 14 else v >> 4) << 4 for v in range(256))
+def own(head, data):   # -> the pictures so, and NO and YES as they were: the main menu asks with them, there 14 is the entry's color
+    n, data = head['numbers'], bytearray(data); at = lambda i: (head['bake'] + i) * 512
+    answers = b''.join(bytes(data[at(head['texts'][t]):at(head['texts'][t] + 194)]) for t in ('LOCA_no', 'LOCA_yes'))
+    kinds = (n['NearStamp'] - n['ShopStamp']) // 1920
+    for a, b in [(n['LabelStamp'], n['LabelStamp'] + n['LabelLook']), (n['HintStamp'], n['ShopStamp']), (n['DialStamp'], n['TagStamp']), (n['BandFilm'], n['ResultFilm'])] + [(n['ShopStamp'] + k * 1920, n['ShopStamp'] + k * 1920 + 960) for k in range(kinds)]:
+        data[at(a):at(b)] = data[at(a):at(b)].translate(Mine)
+    return bytes(data), answers

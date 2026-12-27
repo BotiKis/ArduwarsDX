@@ -3,7 +3,7 @@
 # Same look as the attack view's and the charge's hints (finished in tools/standin). dxcard.py puts them on the card, the words come from loca.txt.
 import boxfont
 Clear, Black, White, Loop = 13, 0, 9, 64
-Words = [('LOCA_promptNext', 4), ('LOCA_promptStart', 10), ('LOCA_promptReplay', 10), ('LOCA_promptSkip', 15)]   # and the accent in the 16 colors of their screen: the battle's steel blue, the story's green, on the map the computer's color. The order of enum Prompt in Strips.h
+Words = [('LOCA_promptNext', 11), ('LOCA_promptStart', 10), ('LOCA_promptReplay', 10), ('LOCA_promptSkip', 15), ('LOCA_promptSkip', 1), ('LOCA_promptNext', 6)]   # and the accent in the 16 colors of their screen: in the battle player 1's character, the story's green, on the map the computer's character (Sable: gray), in the battle player 2's
 Lines = (1, 65, 34, 4, 1), (3, 7, 22, 2, 1), (5, 13, 14, 2, 2), (7, 95, 22, 2, 1), (9, 97, 34, 2, 1), (11, 63, 14, 2, 1), (13, 104, 22, 2, 1), (15, 99, 14, 2, 2)   # the moving lines: row, start, length, speed, height
 def strip(word, accent, t):   # rows 112 to 127 in step t: 2 blocks of 10 rows, columns 32 to 127
     p = [[Clear] * 128 for _ in range(16)]; w = boxfont.width(boxfont.bold(word)) - 1; d = 114 - w; assert d > 52, f'{word} is too long'

@@ -149,7 +149,7 @@ static bool battle(uint8_t left0, uint8_t left1) {
   if (left0 < arena.fighters[0].health) battleShot(1, left0);
   do {   // A or B goes back to the map
     drawBattle();
-    hint(PromptStamp, PromptNext);   // every time: its lines move
+    hint(PromptStamp, viewer ? PromptNext2 : PromptNext);   // every time: its lines move
     nextPicture();
   } while (!(closed() || hurry()));   // A still held in the enemy's turn: at once
   enter(AWScene::Map);

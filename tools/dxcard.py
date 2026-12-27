@@ -350,8 +350,8 @@ def main(names):
     const('EndLoop', len(strip) // 512); const('EndSteps', len(loop) // 48); strip += screens.screen(Image.frombytes('L', (128, len(loop)), bytes(sum(loop, []))))   # the end picture's rows that move, 6 blocks a step
     const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
     strip += screens.strips(len(strip) // 512, const, color, ART)
-    menu, menuData = menupics.load(); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
-    chars, charData = charpics.load(); charAt = len(strip) // 512; strip += charData
+    menu, menuData = menupics.load(); menuData, answers = menupics.own(menu, menuData); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
+    chars, charData = charpics.load(); charData = charpics.own(chars, charData); charAt = len(strip) // 512; strip += charData
     const('PromptStamp', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.data(dict(texts()))   # from BakeBlock on, as the menus' pictures
     const('BarFilm', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.bars(story.parse(features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()))[1])
     # The orders' strips once more, in the order of the orders (Turn.h, OLoad to OReturn): for each army the 9 with the usual words, then the 9
@@ -360,6 +360,7 @@ def main(names):
     labelAt = lambda n: bytes(strip[(bake + n) * 512:(bake + n + L) * 512])
     # Entries of the match menu that do nothing (user, 2026-12-27): all but the black turns gray, color 1 on the map and with every character
     gray = bytes((v & 15 if v & 15 in (0, 13) else 1) | (v >> 4 if v >> 4 in (0, 13) else 1) << 4 for v in range(256))
+    const('MenuAnswers', len(strip) // 512 - bake); strip += answers   # NO and YES over the main menu
     const('LockedLabel', len(strip) // 512 - bake)   # ULTIMATE without the full bar, army 1 and 2
     for a in (0, 1): strip += labelAt(charAt - bake + chars['at']['SkillLabel'] + a * L).translate(gray)
     # "0 left" for the match menu: "8 left" with an open middle. It goes where "N left" with N = 0 points, "Quit to menu" in the armies' looks, which only the story shows
@@ -567,7 +568,9 @@ def leadSets(P, C, tints):
         if not w: return [0] * 16
         s = list(C[w - 1])
         if side: s[15], s[14], s[8] = s[14], s[8], P[0][8]
-        return army(s, a, b, False, w)
+        s = army(s, a, b, False, w)
+        if not side: s[2], s[14] = tints[a - 1][1], P[0][14]   # side 1 has it in 2, the top bar stays light blue
+        return s
     def versus(a, b):
         if not (a and b): return [0] * 16
         s = list(C[11 if Wicket not in (a, b) else 14 if Pip in (a, b) else 13]); s[3], s[11] = tints[b - 1][1], tints[a - 1][1]

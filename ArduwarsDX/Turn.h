@@ -142,7 +142,7 @@ static __attribute__((noinline)) void coverAll() { over = { 0, 0, WIDTH, HEIGHT,
 #include "Strips.h"
 static void skipHint() {
   if (held < SkipTime) return;
-  hint(PromptStamp, PromptSkip);
+  hint(PromptStamp, PromptSkip + (leads.who[1] == Sable));
   noClip();
   grow(over, 48, HintTop, WIDTH, HEIGHT);
 }
@@ -185,11 +185,11 @@ enum : uint8_t { OLoad, OAttack, OCapture, OUnload, OFortify, OSkip, OMove, OSig
 static void sceneColors();
 static void explainColors();
 static void explain();
-// The boxes of player 2 have the light color of its units' accents. Sable's units are white, its boxes gray: while one is open the accents are gray too.
+// The boxes have the light color of the units' accents, 2 for player 1 and 15 for player 2. Sable's units are white, its boxes gray: while one is open the accents are gray too.
 static __attribute__((noinline)) void boxColor(bool open) {
-  if (scene != AWScene::Map || !match.side || leads.who[1] != Sable) return;
+  if (scene != AWScene::Map || leads.who[match.side] != Sable) return;
   sent();
-  gfx_pal[15] = open ? SableGray : 0xFFFF;
+  gfx_pal[match.side ? 15 : 2] = open ? SableGray : 0xFFFF;
   gfx_setPalette(gfx_pal, 16);
 }
 static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t number = 0, int skill = 0) {   // skill: the picture for a text 0
@@ -199,7 +199,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
   if (title) s.title = textPlace(title);
   for (int i = 0; i < 8; i++) if (shown >> i & 1) {
     at[s.count] = i;
-    s.add(!list[i] ? skill + (locked ? int(LockedLabel) - int(SkillLabel) : 0) : label(list[i]) + (number && !i ? number * LabelSize : 0));   // N LEFT: a picture for each number
+    s.add(!list[i] ? skill + (locked ? int(LockedLabel) - int(SkillLabel) : 0) : scene > AWScene::Story ? MenuAnswers + i * LabelSize : label(list[i]) + (number && !i ? number * LabelSize : 0));   // N LEFT: a picture for each number
   }
   s.x = scene == AWScene::Story && !title ? StoryX : 57;
   const int y = (skill ? 67 : scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
