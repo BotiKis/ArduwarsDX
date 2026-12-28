@@ -14,6 +14,7 @@ What is new against Arduwars FX 1.0.1.
 * Long range units and big ships hit less hard. Hurt units stay strong for longer.
 * Cover protects less, and the first hit breaks the sandbags. Buildings heal 1 health a turn instead of 2.
 * A smarter computer player, with three levels: Easy, Normal and Hard.
+* While you aim, you see how much health the enemy and your unit will lose.
 * The enemy's turn can be sped up or skipped.
 * A screen for the options, with separate sound levels.
 * The Map Builder is in color too, with new grounds, scenery and clouds.

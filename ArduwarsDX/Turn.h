@@ -736,8 +736,7 @@ static void fight(uint8_t t) {
   refreshMap();   // they face each other, with the health before the fight
   uint8_t hit = rollDamage(damage(a, d));
   hurt(d, hit);
-  if (d.health && distance(a, d) == 1 && unitReach(a.kind()) == 1 && unitReach(d.kind()) == 1 && (hit = damage(d, a, true)))
-    hurt(a, rollDamage(hit));
+  if ((hit = hitBack(d, a))) hurt(a, rollDamage(hit));
   d.fortified = 0;   // the first hit breaks the sandbags
   if (a.health < arena.fighters[0].health) a.fortified = 0;
   if (!battle(a.health, d.health)) {

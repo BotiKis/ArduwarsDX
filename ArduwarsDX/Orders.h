@@ -7,6 +7,18 @@ static void sight(int x, int y, bool on, int tick) {    // x odd or even: a pict
   if (on) stamp(SightStamp + ((tick >> 3 & 1) * 2 + (x & 1)) * 5, (x & ~1) - 20, y - 20, 41);
   else stamp(DotStamp + (x & 1) * 3, (x & ~1) - 20, y - 11, 23);
 }
+// The health unit u will lose, on a white card above or below it (look picked by the user, 2026-12-28). Luck still changes the real hit.
+static __attribute__((noinline)) void lossCard(const AWUnit &u, int hit, bool above) {
+  hit = min(hit, u.health);
+  if (!hit) return;
+  textBold = true;
+  const int w = 14 + numberWidth(hit), x = unitX(u) + 12 - camX - w / 2, y = within(unitTop(u) - camY + (above ? -13 : 26), BarH + 1, HintTop - 13);
+  cardRect(x - 1, y - 1, w + 2, 13, 0x112, Black);
+  cardRect(x, y, w, 11, 0x11, White);
+  printCharAt(x + 4, y + 2, '-');
+  printNumber(printX, printY, hit);
+  textBold = false;
+}
 static __attribute__((noinline)) uint8_t aimFirst() {
   InRoom<Room_map> in;   // for all the pictures
   int8_t foes[MaxUnits];
@@ -22,10 +34,17 @@ static __attribute__((noinline)) uint8_t aimFirst() {
     cursorR = e.r;
     face(selected(), e.c, e.r);   // the unit looks at the enemy under the sight
     const int cx = fx(chosen), cy = fy(chosen);
-    glideTo(within(camX, cx - WIDTH + 28, cx - 28), within(camY, cy - HEIGHT + 44, cy - BarH - 24));   // only as far as the enemy needs
+    glideTo(within(camX, cx - WIDTH + 28, cx - 28), within(camY, cy - HEIGHT + 50, cy - BarH - 38));   // only as far as the enemy and the cards need
     drawScene();
     for (int i = 0; i < count; i++) if (i != chosen) sight(fx(i) - camX, fy(i) - camY, false, tick);
     sight(cx - camX, cy - camY, true, tick);
+    const AWUnit &u = selected();
+    const int hit = damage(u, e);
+    const bool above = unitTop(e) <= unitTop(u);   // the cards stand on the far sides, never between the two
+    AWUnit left = e;
+    hurt(left, hit);
+    lossCard(e, hit, above);
+    lossCard(u, hitBack(left, u), !above);
     stamp(HintStamp, 0, HintTop, 16);
     hint(HintStamp + 2, army());
     noClip();

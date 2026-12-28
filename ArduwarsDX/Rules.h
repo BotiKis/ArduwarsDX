@@ -297,6 +297,11 @@ static bool isTarget(uint8_t i) {
   return d <= unitReach(u.kind()) && !inside(selSide ^ 1, i) && (d == 1 || !hidden(i)) && damage(u, e);
 }
 
+// The planned hit back of `d`, hit by `a`, with the health it has left. 0: destroyed, too far away or it can not hit `a`.
+static uint8_t hitBack(const AWUnit &d, const AWUnit &a) {
+  return d.health && distance(a, d) == 1 && unitReach(a.kind()) == 1 && unitReach(d.kind()) == 1 ? damage(d, a, true) : 0;
+}
+
 // The selected unit has a target.
 // A unit with reach over 1 can not move and attack in the same turn.
 static bool hasTarget() {
