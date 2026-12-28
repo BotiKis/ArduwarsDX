@@ -902,7 +902,6 @@ static void unitMenuIn(bool ambushed) {
 // Per shop (workshop, airport, shipyard): where its list starts in shopOrder (and the end). shopOrder: the unit kinds in the order the shops list them.
 const uint8_t shopFirstOf[4] = { 0, 13, 17, 21 };
 const uint8_t shopOrder[KindCount] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,  Airlift, 13, 14, 15,  20, Lander, 17, 18 };
-#define shopOrder tables.shopOrder
 static uint8_t shopFirst(int kind) { return shopFirstOf[kind - 2]; }
 static __attribute__((noinline)) int shopCount(int kind) { return shopFirstOf[kind - 1] - shopFirst(kind); }
 static __attribute__((noinline)) uint8_t shopUnit(int kind, int i) { return shopOrder[shopFirst(kind) + i]; }

@@ -198,26 +198,3 @@ static void measure() {
 }
 #endif
 #endif
-
-#ifdef CHSIM   // The tables from the card are those of the headers (Tables.h). The last lines of the file: here the names mean the headers' again
-#undef instruments
-#undef attackTable
-#undef unitStats
-#undef unitSounds
-#undef unitMove
-#undef unitPrice
-#undef unitSight
-#undef shopOrder
-static void checkTables() {
-  bool same = true;
-  same &= sizeof tables.instruments == sizeof instruments && !memcmp(tables.instruments, instruments, sizeof instruments);
-  same &= sizeof tables.attackTable == sizeof attackTable && !memcmp(tables.attackTable, attackTable, sizeof attackTable);
-  same &= sizeof tables.unitStats == sizeof unitStats && !memcmp(tables.unitStats, unitStats, sizeof unitStats);
-  same &= sizeof tables.unitSounds == sizeof unitSounds && !memcmp(tables.unitSounds, unitSounds, sizeof unitSounds);
-  same &= sizeof tables.unitMove == sizeof unitMove && !memcmp(tables.unitMove, unitMove, sizeof unitMove);
-  same &= sizeof tables.unitPrice == sizeof unitPrice && !memcmp(tables.unitPrice, unitPrice, sizeof unitPrice);
-  same &= sizeof tables.unitSight == sizeof unitSight && !memcmp(tables.unitSight, unitSight, sizeof unitSight);
-  same &= sizeof tables.shopOrder == sizeof shopOrder && !memcmp(tables.shopOrder, shopOrder, sizeof shopOrder);
-  if (!same) { fprintf(stderr, "the tables on the card are old: run tools/dxcard.py\n"); exit(1); }
-}
-#endif

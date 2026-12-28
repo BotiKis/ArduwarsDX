@@ -274,18 +274,19 @@ ROOM(score, aiScoreTile) static void aiScoreTile(int c, int r) {
   if (score > work.ai.best) { work.ai.best = score; work.ai.bestC = c; work.ai.bestR = r; work.ai.target = tileTarget; }
 }
 
-// Scores every tile the unit can reach, a picture after every 6 tiles. The picture is drawn from here, not from aiScoreTile: the stack would get too deep.
+// Scores every tile the unit can reach, a picture after every 18 tiles: as many as fit between two pictures (6 took a tenth longer for the whole turn).
+// The picture is drawn from here, not from aiScoreTile: the stack would get too deep.
 // shown: a picture before them too, its part of the program comes while the last one is sent.
 DOOR(score, void, aiScore, (bool shown), (shown))
 static void aiScoreIn(bool shown) {
   if (shown) mapPicture();
   work.ai.best = -32000;
   work.ai.target = 255;
-  int n = 6;
+  int n = 18;
   for (int i = 0; i < RangeTiles; i++) {
     if (!(way[i] >> 4)) continue;
     aiScoreTile(rangeC + i % RangeSize, rangeR + i / RangeSize);
-    if (!--n) { n = 6; mapPicture(); }
+    if (!--n) { n = 18; mapPicture(); }
   }
 }
 

@@ -4,13 +4,10 @@
 
 // Unit kinds: see Match.h. Move distance per kind, from the old game.
 // Planes fly: 1 more than the old game, and the ground under them costs nothing (flood). The AIRLIFT stays at 8, the move window's limit.
-static_assert(KindCount == Kinds, "Tables.h");
 const uint8_t unitMove[KindCount] = { 3, 2, 5, 3, 3,  7, 5, 7, 4, 4, 3, 3, 4,  6, 8, 5, 8,  5, 6, 6, 6 };
-#define unitMove tables.unitMove
 // The sounds of a kind (Music.h): how it moves, from SoundFoot on (foot, wheels and tracks, helicopter, plane, ship), * 16 + its weapon, from SoundGun on
 // (machine gun, cannon, big gun, rocket, bomb).
 const uint8_t unitSounds[KindCount] = { 0x00, 0x03, 0x00, 0x02, 0x02,  0x10, 0x14, 0x10, 0x11, 0x11, 0x12, 0x13, 0x13,  0x20, 0x30, 0x34, 0x20,  0x42, 0x42, 0x40, 0x40 };
-#define unitSounds tables.unitSounds
 
 // Terrain kinds (tools/mapconv.py): 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill.
 // The move range adds 7: a shipyard, land for land units and water for ships.
@@ -26,9 +23,7 @@ static uint8_t terrainBits(uint8_t kind) { return classTerrain[moveClass(kind)];
 
 // Price per kind in hundreds, and sight in tiles, from Arduwars 1.1.
 const uint8_t unitPrice[KindCount] = { 10, 30, 60, 30, 40,  40, 50, 50, 60, 120, 60, 60, 150,  90, 150, 220, 80,  120, 180, 100, 90 };
-#define unitPrice tables.unitPrice
 const uint8_t unitSight[KindCount] = { 2, 1, 3, 2, 2,  4, 2, 2, 2, 2, 2, 3, 3,  4, 5, 4, 4,  4, 5, 2, 3 };
-#define unitSight tables.unitSight
 
 // Building i on the SD card: its tile and kind.
 uint8_t bldC, bldR, bldKind;
@@ -63,7 +58,6 @@ const uint8_t unitStats[KindCount][3] = {
   {4,1,0}, {6,1,1}, {9,1,1}, {0,0,2},
   {6,1,2}, {7,3,3}, {0,0,4}, {3,1,1},
 };
-#define unitStats tables.unitStats
 static __attribute__((noinline)) uint8_t unitStat(uint8_t kind, uint8_t i) { return unitStats[kind][i]; }
 static uint8_t unitReach(uint8_t kind) { return unitStat(kind, 1); }
 
@@ -76,7 +70,7 @@ const uint8_t attackTable[KindCount][10] = {
   ROW(4, 4, 4, 10, 6, 6, 6, 7, 8, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4),   // MECH
   ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 2, 0, 0, 4, 2, 2, 2, 2),   // SPECOPS
   ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 4, 0, 0, 4, 2, 2, 2, 4),   // BULWARK
-  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 4, 4, 4, 4),   // MORTAR. It has no column: it is hit like a SOLDIER (damage), the tables fill their card block
+  ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 4, 4, 4, 4),   // MORTAR. It has no column: it is hit like a SOLDIER (damage)
   ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 2, 0, 0, 4, 2, 4, 4, 2),   // SCOUT
   ROW(3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 2, 2, 2, 2),   // RAM
   ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 4, 4, 4, 4, 4),   // ASSIST
@@ -94,7 +88,6 @@ const uint8_t attackTable[KindCount][10] = {
   ROW(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),   // LANDER
   ROW(4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 0, 0, 4, 6, 6, 6, 6),   // GUNBOAT
 };
-#define attackTable tables.attackTable
 
 constexpr uint8_t FullHealth = 10;
 // How much of its attack a unit keeps at 0 to 10 health, in %. It drops late and then fast, never below half (user, 2026-12-27).

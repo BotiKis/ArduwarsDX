@@ -1,5 +1,6 @@
 #pragma once
 // The instruments of the songs. tools/songs.py picks them by number: keep the order.
+struct AWInstrument { uint8_t width, volume, sustain, decay, kind, chord; };   // decay: volume lost per 8 ms. chord: two steps in half tones
 static const AWInstrument instruments[] = {
   // width of 256, volume, volume it holds, fading, kind, chord
   { 0, 0, 0, 0, Plain, 0 },             // 0 off
@@ -22,4 +23,3 @@ static const AWInstrument instruments[] = {
   { 128, 34, 0, 2, Noise, 0 },          // 17 soft drum
   { 128, 40, 0, 2, Kick, 0 },           // 18 heartbeat
 };
-#define instruments tables.instruments

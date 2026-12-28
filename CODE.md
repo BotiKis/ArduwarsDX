@@ -146,7 +146,6 @@ game draws the rows in several runs.
 | [Device.h](ArduwarsDX/Device.h) | The cache, unpacking pictures, simple drawing. |
 | [CardFile.h](ArduwarsDX/CardFile.h) | Finds the game's files on the SD card, reads them and writes the save. |
 | [Chip.h](ArduwarsDX/Chip.h) | Screen, buttons and clock of the CHGame. |
-| [Tables.h](ArduwarsDX/Tables.h) | Loads the tables of numbers from the card. |
 | [Rooms.h](ArduwarsDX/Rooms.h) | Brings the parts of the program that wait on the card. See the next section. |
 | [Features.h](ArduwarsDX/Features.h) | Switches for unfinished features. |
 | [SimTest.h](ArduwarsDX/SimTest.h) | Commands for tests, only in the simulator. |
@@ -239,16 +238,16 @@ The few clouds of the overworld are still painted in.
 **The unpackers.** The program that unpacks a map row and the one that draws the clouds lie on the card too, like other
 parts of the program.
 
-**Not packed.** Texts, tables and music. Units and other small sprites are not packed either, they just lie there without their see-through edges.
+**Not packed.** Texts and music. Units and other small sprites are not packed either, they just lie there without their see-through edges.
 
 ## How we made it fit
 
 The CHGame has 50,944 bytes for the program and 18,416 bytes of working memory (RAM), plus 2,048 for the calls between
-functions. The game uses nearly all of the working memory and about 35,700 bytes for the program. Here are the biggest tricks.
+functions. The game uses nearly all of the working memory and about 36,250 bytes for the program. Here are the biggest tricks.
 A number shows how many bytes a trick saved when we measured it.
 
-1. **Big things live on the SD card.** Pictures, maps, words, story, music and the tables of prices and damage are
-   there. The program memory is for code.
+1. **Big things live on the SD card.** Pictures, maps, words, story and music are there. The program memory is
+   for code and a few small tables, like the prices and the damage.
 2. **Our own drivers.** [Chip.h](ArduwarsDX/Chip.h) talks to the screen and the buttons itself, in place of the
    CHGame library. Saves 2,800 bytes and 1,400 bytes of RAM.
 3. **The functions sit in a clever order.** A call to a function less than 2 KB away takes 2 bytes of code.
@@ -264,5 +263,5 @@ A number shows how many bytes a trick saved when we measured it.
    computer player follows. The CHGame only looks them up.
 8. **One place for many jobs.** The menu, the fight and the story map never show together, so they use the same
    bytes. The rows on their way to the screen and the blocks from the card use the same buffer.
-9. **Use every free byte as cache.** A block of 4,120 bytes holds the map in play, and right behind it the pictures at
+9. **Use every free byte as cache.** A block of 4,612 bytes holds the map in play, and right behind it the pictures at
    hand. A small map leaves more room for pictures.

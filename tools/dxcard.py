@@ -525,11 +525,6 @@ def main(names):
     net, again, netNumbers = nets.build(menu, menuData, len(strip) // 512 - menuAt - menu['bake']); strip += again
     assert len(data) < 65536
     data += bytes(-len(data) % 512)
-    tables = b''   # Tables.h: AWTables, in its order
-    for name in 'instruments attackTable unitStats unitSounds unitMove unitPrice unitSight shopOrder'.split(): tables += numberTable(name)
-    tables += bytes(len(tables) % 2)   # the struct ends on an even place
-    const('TablesBlock', len(data) // 512); const('TablesSize', len(tables))
-    data += tables.ljust(512, b'\0'); assert len(tables) <= 512
     const('pairColors', len(data)); data += b''.join(struct.pack('<16H', *s) for s in pairSets); data += bytes(-len(data) % 512)   # 96 bytes a pair: the map, the black screen, the battle
     const('Nets', len(data)); data += net.data(); assert len(data) < 1 << 22, 'the game reads the data part up to 4 MB'
     for name, n in netNumbers.items(): const(name, n)
@@ -700,20 +695,6 @@ def effects():   # Assets/Music/effects.txt in places of 72 bytes, 7 a block, fo
     assert len(places) == len(order) and max(map(len, places)) < 72, 'effects.txt: a sound is missing or too long'
     places = [bytes(p + b'\xff').ljust(72, b'\0') for p in places]
     return b''.join(b''.join(places[i:i + 7]).ljust(512, b'\0') for i in range(0, len(places), 7))
-
-def numberTable(name, code='B'):   # the table `name` of the game's headers as bytes. In its braces: numbers, names of enums and constants, ROW (Rules.h)
-    src = re.sub(r'//.*', '', ''.join(open(os.path.join(GAME, f)).read() for f in sorted(os.listdir(GAME)) if f.endswith('.h') and f != 'card.h'))
-    names = {}
-    for body in re.findall(r'enum : uint8_t \{(.*?)\}', src, re.S):
-        n = -1
-        for item in filter(None, map(str.strip, body.split(','))):
-            key, _, value = item.partition('='); n = int(value, 0) if value else n + 1; names[key.strip()] = n
-    names.update((k, int(v)) for k, v in re.findall(r'\b(\w+) = (\d+)[,;]', ' '.join(re.findall(r'constexpr uint8_t [^;{]*;', src))))
-    names['ROW'] = lambda *v: [a << 4 | b for a, b in zip(v[::2], (*v[1::2], 0))]   # attackTable: two numbers in a byte
-    body = re.search(rf'const \w+ {name}\[[^=]*= (\{{.*?\}});', src, re.S)[1]
-    flat = lambda v: [x for y in v for x in flat(y)] if isinstance(v, list) else [v]
-    values = flat(eval(re.sub(r'(?<=\d)UL\b', '', body).replace('{', '[').replace('}', ']'), names))
-    return struct.pack(f'<{len(values)}{code}', *values)
 
 def test():
     color.test()
