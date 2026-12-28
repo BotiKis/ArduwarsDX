@@ -35,8 +35,8 @@
  </layer>
  <objectgroup id="2" name="Buildings">
   <object id="1" gid="457" type="player2" x="120" y="72" width="48" height="64"/>
-  <object id="2" gid="42" type="player2" x="48" y="96" width="48" height="64"/>
-  <object id="3" gid="809" type="player2" x="192" y="144" width="48" height="64"/>
+  <object id="2" gid="42" type="" x="48" y="96" width="48" height="64"/>
+  <object id="3" gid="809" type="" x="192" y="144" width="48" height="64"/>
   <object id="4" gid="809" type="" x="384" y="192" width="48" height="64"/>
   <object id="5" gid="43" type="" x="312" y="144" width="48" height="64"/>
   <object id="6" gid="43" type="player1" x="120" y="432" width="48" height="64"/>
