@@ -13,7 +13,7 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 ## Features
 
 * A story with 15 missions
-* 20 maps, against the computer or a friend
+* 23 maps, against the computer or a friend
 * 21 units and 8 characters
 * A [Map Builder](MapBuilder/README.md) for your own maps
 

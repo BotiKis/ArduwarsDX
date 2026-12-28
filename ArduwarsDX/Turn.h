@@ -1146,7 +1146,7 @@ static void shop(uint8_t kind) {
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
 // AWSAVE.BIN has two blocks, written in turn: when the power goes in the middle of a save, the one before is still there.
 // A block: the sum of what follows (4 bytes), which save it is (1 byte, counts up), the match.
-constexpr uint8_t SaveVersion = 10;   // another one after every change of what is in it: older saves then do not count, but for 9 (loadMatch)
+constexpr uint8_t SaveVersion = 11;   // another one after every change of what is in it: older saves then do not count, but for 9 and 10 (loadMatch)
 static_assert(sizeof kept <= 504, "the save must fit a block");
 static uint8_t saveCount;   // the last save's number
 static __attribute__((noinline)) uint32_t saveSum(const uint8_t *b, int version) {
@@ -1180,6 +1180,7 @@ static bool loadMatch() {
       storyWon = (storyWon & 15) | (storyWon & 0x7FF0) << 1;
       if (match.mission > 4) { match.mission++; match.map++; }
     }
+    if (savedVersion < 11) match.map += (match.map >= 8) + (match.map >= 14) + (match.map >= 19);   // from before Lanes, Quarters and Vaults: the maps behind them move up
   }
   return found;
 }

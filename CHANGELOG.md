@@ -6,6 +6,7 @@ What is new against Arduwars FX 1.0.1.
 
 * The whole game is in color, with new menus and new sound effects.
 * All maps have new scenery and new grounds, like sand and salt flats.
+* Three new maps built around walls: Lanes, Quarters and Vaults.
 * Cities look like real cities now, in three different looks.
 * The Lab is an observatory now, the Workshop a big factory with a silo and pipes.
 * 8 characters to pick in VS AI and VS PLAYER. One of them is unlocked by the story.
