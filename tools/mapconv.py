@@ -358,10 +358,10 @@ def sceneryPlace(ox, oy, h):
     return round(ox - oy + h * 24 - 24), round((ox + oy) / 2 - 24)
 
 def texGround(i, j, w, h, tiles, decks):
-    # what a ground texture finds on tile (i, j): 'land' (plains, grass, fields, and forest, hill, mountain: there it shows only where the tile shows grass, onRough in bake()), 'road' (a flat road), or None
+    # what a ground texture finds on tile (i, j): 'land' (plains, grass, fields, and forest, hill, mountain: there it shows only where the tile shows grass, onRough in bake()), 'road' (a flat road), 'gate' (always under it), or None
     if not (0 <= i < w and 0 <= j < h) or any(d[:2] == (i, j) for d in decks): return None
     t = tiles[j * w + i]
-    return 'land' if terrainKind(t) in (0, 1, 2, 6, 7) else 'road' if t in FlatRoads else None
+    return 'land' if terrainKind(t) in (0, 1, 2, 6, 7) else 'road' if t in FlatRoads else 'gate' if t in [ExtraId[g] for g in Gates] else None
 
 def loadScenery(tmx, w, h, tiles, decks=()):
     # the pieces of the object layer "Scenery": (slot, left, top, sort key x + y), and the ground texture pieces that
@@ -383,7 +383,7 @@ def loadScenery(tmx, w, h, tiles, decks=()):
                 dx, dy = ox - (24 * c + 24), oy - (24 * r + 24)
                 sx, sy = round(dx - dy), round((dx + dy) / 2)
                 if sx or sy: shifted.append((slot, c, r, sx, sy, *low)); continue   # any tile of the map, its pixels are cut to the ground (shiftedParts)
-                if not texGround(c, r, w, h, tiles, decks): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on plains, grass, fields, forest, hill, mountain or a flat road, no bridge')
+                if texGround(c, r, w, h, tiles, decks) in (None, 'gate'): sys.exit(f'{name}: {SceneryNames[slot]} {obj.get("id")} at {c},{r} must stand on plains, grass, fields, forest, hill, mountain or a flat road, no bridge or gate')
                 out.append((slot, *sceneryPlace(24 * c + 24, 24 * r + 24, h), 24 * (c + r) + 48, *low))
                 continue
             kind = terrainKind(tiles[r * w + c])
@@ -434,7 +434,7 @@ def underRoads(scenery, shifted, w, h, tiles, decks):
     for base, sx, sy in sorted({q[:3] for q in corners}):
         for r in range(h):
             for c in range(w):
-                if texGround(c, r, w, h, tiles, decks) != 'road' or (base, sx, sy, c, r) in here: continue
+                if texGround(c, r, w, h, tiles, decks) not in ('road', 'gate') or (base, sx, sy, c, r) in here: continue
                 bits = sum(bit for bit, i, j in Corners if (base, sx, sy, c + i, r + j) in corners)
                 slot = base + 16 * (2 * (c % 2) + r % 2) + bits
                 if bits and (sx or sy): moved.append((slot, c, r, sx, sy, 1))
@@ -471,10 +471,10 @@ def shiftedParts(shifted, w, h, tiles, decks, art):
         for (i, j), dots in cut.items():
             ground = texGround(i, j, w, h, tiles, decks)
             on = standing.get((*patch(slot, sx, sy), i, j))
-            if not ground and terrainKind(tiles[j * w + i]) != 4 or ground == 'road' and low == [2] and on is None: continue
+            if not ground and terrainKind(tiles[j * w + i]) != 4 or ground in ('road', 'gate') and low == [2] and on is None: continue
             part = Image.new('RGBA', (48, 64))
             for px, py, color in dots: part.putpixel((px, py), color)
-            parts.append((slot, i, j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16, *(low or ([1] if ground == 'road' and on != [] else []))))
+            parts.append((slot, i, j, part, (c - r) * 24 + (h - 1) * 24 + sx, (c + r) * 12 + sy - 16, *(low or ([1] if ground == 'gate' or ground == 'road' and on != [] else []))))
     return parts
 
 def snapShades(im):
@@ -1063,6 +1063,9 @@ def test():
     # ground textures: on a tile middle only on land, forest, hill, mountain or a flat road, not on a ramp, water or under a bridge
     assert [texGround(0, 0, 1, 1, [t], ()) for t in (15, 30, 36, 17, 18, 19, 0)] == ['land', 'road', None, 'land', 'land', 'land', None]
     assert texGround(0, 0, 1, 1, [15], [(0, 0, 2)]) is None and texGround(1, 0, 1, 1, [15], ()) is None
+    # under a gate it runs on, never over it
+    gate = ExtraId[796]; assert texGround(0, 0, 1, 1, [gate], ()) == 'gate'
+    assert underRoads([(150, *sceneryPlace(48, 48, 3), 96)], [], 3, 3, [15] * 5 + [gate] + [15] * 3, ())[0] == [(160, *sceneryPlace(72, 48, 3), 120, 1)]
     # off the middle: cut by the tile under each pixel, so no tile in front cuts it
     full = Image.new('RGBA', (48, 64)); flat = Image.new('RGBA', (48, 48))
     for y in range(24):

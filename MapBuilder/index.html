@@ -612,7 +612,7 @@ function texList(m, g, k, cells, shift) {
     for (let i = c - 1; i <= c + 1; i++) for (let j = r - 1; j <= r + 1; j++) {
       if (i < 0 || j < 0 || i >= m.w || j >= m.h) continue;
       const q = i + ',' + j, own = painted.has(q), road = !own && g[j][i] === '=', near = besideLow(i, j);
-      if (own || (road ? flatRoad(g, i, j) && (besideRoad(i, j) || runsOn(i, j)) : !grid || texGround(g[j][i]))) out.set(q, [i, j, texSlot(k, painted, i, j), own ? cells.low?.get(q) || 0 : road && !besideRoad(i, j) ? 1 : near]);
+      if (own || (road ? flatRoad(g, i, j) && (besideRoad(i, j) || runsOn(i, j)) || gateAt(g, i, j) && runsOn(i, j) : !grid || texGround(g[j][i]))) out.set(q, [i, j, texSlot(k, painted, i, j), own ? cells.low?.get(q) || 0 : road && (!besideRoad(i, j) || gateAt(g, i, j)) ? 1 : near]);
     } }
   return [...out.values()];
 }
@@ -638,10 +638,10 @@ function texParts(m, g, k, cells, shift, tiles = tileIds(m).tiles) {
   const [dx, dy] = shift.split(',').map(Number), list = toBeach(m, tiles, k, texList(m, g, k, cells, shift)), standing = new Map(list.map(([c, r, , low]) => [c + ',' + r, low])), out = [];
   for (const [c, r, n, low] of list) {
     const [x, y] = pieceXY(m, [k, 24 * c + 24 + dx, 24 * r + 24 + dy]);
-    if (shift === '0,0') { out.push(Object.assign([n, 0, k, x, y, c, r], { low, coast: coast(c, r) })); continue; }
+    if (shift === '0,0') { out.push(Object.assign([n, 0, k, x, y, c, r], { low, coast: coast(c, r), tile: tiles[r * m.w + c] })); continue; }
     for (let u = c - 1; u <= c + 1; u++) for (let v = r - 1; v <= r + 1; v++) {
-      const road = flatRoad(g, u, v), on = standing.get(u + ',' + v);
-      if (texGround(at(g, u, v)) || coast(u, v) || (road && (low !== 2 || on !== undefined))) out.push(Object.assign([n, 1, k, x, y, u, v, c, r, dx - dy, dx + dy], { low: low || (road && on !== 0 ? 1 : 0), coast: coast(u, v) }));   // the last 4 values: the order of pieces of the same slot
+      const gate = gateAt(g, u, v), road = gate || flatRoad(g, u, v), on = standing.get(u + ',' + v);
+      if (texGround(at(g, u, v)) || coast(u, v) || (road && (low !== 2 || on !== undefined))) out.push(Object.assign([n, 1, k, x, y, u, v, c, r, dx - dy, dx + dy], { low: low || (gate || road && on !== 0 ? 1 : 0), coast: coast(u, v), tile: tiles[v * m.w + u] }));   // the last 4 values: the order of pieces of the same slot
     }
   }
   return out;
@@ -661,7 +661,7 @@ function drawTexPart(ctx, m, part, picture) {
   const [n, off, k, x, y, u, v] = part;
   ctx.save();
   if (off) { const [tx, ty] = isoPos(m, u, v); ctx.translate(tx, ty + 16); ctx.clip(groundClip(u + 1 < m.w, v + 1 < m.h)); ctx.translate(-tx, -ty - 16); }
-  const ch = at(rows(m), u, v), mask = part.coast ? roughMask(part.coast) : ROUGH(ch) && !MOUND(ch) && roughMask(TERRAIN.find(q => q[0] === ch)[2]);
+  const ch = at(rows(m), u, v), mask = part.coast ? roughMask(part.coast) : ROUGH(ch) && !MOUND(ch) && roughMask(part.tile);   // the tile as it stands there: a wall runs along the columns or the rows
   if (mask) {   // draw the piece alone, take away what stands on the tile, then lay it on
     const q = texCut.getContext('2d'), [tx, ty] = isoPos(m, u, v);
     q.globalCompositeOperation = 'source-over'; q.clearRect(0, 0, 48, 64);
@@ -879,7 +879,7 @@ function toTmx(m) {
   for (let r = 0; r < m.h; r++) for (let c = 0; c < m.w; c++) if (landBridge(g, c, r))
     objs.push(`  <object id="${id++}" gid="${93 + landBridge(g, c, r)}" x="${24 * c + 24}" y="${24 * r + 24}" width="48" height="64"/>`);   // slot 99 + (axis 8 ? 1 : 0), gid = slot + 1
   const dirt = dirtCells(m);
-  const textures = TEXTURES.flatMap(k => [...texPatches(m, k)].flatMap(([s, cells]) => { const [dx, dy] = s.split(',').map(Number); return texList(m, g, k, cells, s).map(([c, r, n, low]) => [24 * c + 24 + dx, 24 * r + 24 + dy, n, low]); }));   // the painted tiles and their faded ring
+  const textures = TEXTURES.flatMap(k => [...texPatches(m, k)].flatMap(([s, cells]) => { const [dx, dy] = s.split(',').map(Number); return texList(m, g, k, cells, s).filter(([c, r]) => dx || dy || !gateAt(g, c, r)).map(([c, r, n, low]) => [24 * c + 24 + dx, 24 * r + 24 + dy, n, low]); }));   // the painted tiles and their faded ring. What lies under a gate the game finds itself (tools/mapconv.py underRoads)
   const others = (m.scenery || []).filter(p => !CUSTOM(p[0]) && !BIG[p[0]] && !TEX(p[0])).map(([k, x, y, , , low]) => [x, y, k === DIRT ? dirtSlot(m, g, dirt, ...pieceCell([k, x, y])) : PIECE_SLOT[k], low]);
   const below = n => n === 2 ? '<property name="below" value="hills"/>' : '<property name="below" type="bool" value="true"/>';   // below roads, hills and mountains (2: kept off the roads)
   const scenery = [...others, ...textures].map(([x, y, n, low]) => `  <object id="${id++}" gid="${n + 1}" x="${num(x)}" y="${num(y)}" width="48" height="64"${low ? `>\n   <properties>\n    ${below(low)}\n   </properties>\n  </object>` : '/>'}`);   // gid = slot of tiles.png + 1
@@ -1090,8 +1090,8 @@ function drawIso() {
   }
   for (let s = 0; s < m.w + m.h - 1; s++) {
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h) { const [x, y] = isoPos(m, c, r), t = [18, 19].includes(tiles[r * m.w + c]) ? 15 : tiles[r * m.w + c]; if (lay && stands(t)) stand(k => drawTerrain(k, t, x, y)); else drawTerrain(ictx, t, x, y); } }
-    for (let c = 0; c < m.w; c++) { const r = s - 1 - c, t = r >= 0 && r < m.h ? tiles[r * m.w + c] : 0; if (t === 810 || t === 811) { const [x, y] = isoPos(m, c, r), [sx, sy] = slot(t + 4), u = t === 810 ? 33 : 0; stand(k => k.drawImage(art.tiles, sx + u, sy, 15, 64, x + u, y - 16, 15, 64), x, y); } }   // a cracked wall goes on over the end of the wall in front
     for (const t of textures) if (t[5] + t[6] === s) drawTexPart(ictx, m, t);   // ground pieces lie on their own tile, textures in slot order under a dirt road
+    for (let c = 0; c < m.w; c++) { const r = s - 1 - c, t = r >= 0 && r < m.h ? tiles[r * m.w + c] : 0; if (t === 810 || t === 811) { const [x, y] = isoPos(m, c, r), [sx, sy] = slot(t + 4), u = t === 810 ? 33 : 0; stand(k => k.drawImage(art.tiles, sx + u, sy, 15, 64, x + u, y - 16, 15, 64), x, y); } }   // a cracked wall goes on over the end of the wall in front
     for (const p of m.scenery) if (p[0] === DIRT) { const [c, r] = pieceCell(p); if (c + r === s) drawPiece(ictx, DIRT, ...pieceXY(m, p), dirtSlot(m, g, dirt, c, r)); }
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && [18, 19].includes(tiles[r * m.w + c])) { const [x, y] = isoPos(m, c, r); const arms = first => [[c - 1, r, 4], [c, r - 1, 2], [c, r + 1, 8], [c + 1, r, 1]].forEach(([i, j, side], n) => {   // the walls beside it run on into it (tools/mapconv.py arms)
           const t = i >= 0 && j >= 0 && i < m.w && j < m.h ? tiles[j * m.w + i] : 0;
