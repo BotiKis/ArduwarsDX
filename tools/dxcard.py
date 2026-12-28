@@ -440,7 +440,7 @@ def main(names):
     const('PromptStamp', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.data(dict(texts()))   # from BakeBlock on, as the menus' pictures
     const('HeadStamp', len(strip) // 512 - menuAt - menu['bake']); strip += shophead.data(dict(texts()))   # the shop's name and the group of units
     const('BarFilm', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.bars(story.parse(features.script(open(os.path.join(ROOT, 'Assets/Story/story.txt')).read()))[1])
-    talks = talk.data([struct.unpack_from('<16H', charData, i * 32) for i in range(9)]) if features.on('Talk') else (b'', b'')   # what the leaders say in a battle
+    talks = talk.data([struct.unpack_from('<16H', charData, i * 32) for i in range(9)])   # what the leaders say in a battle
     for name, d in zip(('TalkFilm', 'TalkFace'), talks): const(name, len(strip) // 512 - menuAt - menu['bake']); strip += d
     # The orders' strips once more, in the order of the orders (Turn.h, OLoad to OReturn): for each army the 9 with the usual words, then the 9
     # with smaller words. Orders.h works their places out. SIGNAL's four come from the characters' pictures, the others from the menus'.

@@ -588,7 +588,7 @@ static void endTurn() {
   if (match.side == 0) match.day++;
   if (match.goal[0] == GoalDays && match.day >= match.goal[1]) { winner = 1; return; }   // a story mission: held out
   startTurn();
-  if (Talk) talkDanger();
+  talkDanger();
 }
 
 static __attribute__((noinline)) void centerOnUnit(AWUnit &u) { centerOn(u.c, u.r); }
@@ -756,8 +756,8 @@ static void fight(uint8_t t) {
   const bool gone = !a.health;
   if (gone) destroyUnit(selSide, selUnit);
   refreshMap();
-  if (Talk && !d0) talk(enemy, TalkLost);
-  if (Talk && gone) talk(selSide, TalkLost);
+  if (!d0) talk(enemy, TalkLost);
+  if (gone) talk(selSide, TalkLost);
 }
 
 // Infantry on a building that is not its side's: the building loses the unit's health in capture

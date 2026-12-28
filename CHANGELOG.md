@@ -9,6 +9,7 @@ What is new against Arduwars FX 1.0.1.
 * 8 characters to pick in VS AI and VS PLAYER. One of them is unlocked by the story.
 * Each character has an ultimate. You use them in the story too.
 * A new order, Signal, charges the ultimate.
+* The characters say a line now and then during a battle against the computer.
 * Two new units: the Ram ignores armor and cover, the Mortar is a foot unit that fires from afar.
 * New balance: every unit has its strengths and weaknesses against the others.
 * Long range units and big ships hit less hard. Hurt units stay strong for longer.

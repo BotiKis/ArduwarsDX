@@ -19,7 +19,7 @@ enum : uint8_t { TalkLost, TalkUltimate, TalkDanger };
 constexpr int TalkPause = 20, TalkLines = 6, DangerNear = 4;   // DangerNear: tiles from an enemy unit to the HQ
 static __attribute__((noinline)) void talk(int side, int moment) {
   const int chance = moment == TalkUltimate ? 128 : 64;   // of 256. The other two come more often
-  if (!Talk || match.aiSide == NoAI || winner || hurry() || match.day < kept.talkDay || match.day > 127 - TalkPause || nextRandom() >= chance) return;
+  if (match.aiSide == NoAI || winner || hurry() || match.day < kept.talkDay || match.day > 127 - TalkPause || nextRandom() >= chance) return;
   kept.talkDay = match.day + TalkPause;   // it holds 127 at most: none after day 107
   int who = leads.who[side];
   if (!who) who = side ? Foes[match.mission - 1] : Mira;   // the first missions
@@ -47,7 +47,7 @@ static __attribute__((noinline)) void talk(int side, int moment) {
 // As a side's turn starts: an enemy unit it sees stands close to its HQ.
 static void talkDanger() {
   const int side = match.side;
-  if (!Talk || enemyHQ(side ^ 1) >= buildingCount) return;
+  if (enemyHQ(side ^ 1) >= buildingCount) return;
   const int c = bldC, r = bldR;
   for (int i = 0; i < match.unitCount[side ^ 1]; i++) {
     const AWUnit &u = unitOf(side ^ 1, i);
@@ -64,7 +64,7 @@ static __attribute__((noinline)) void useSkill() {
   playSound(SoundSkill);
   leadBand(who, 4);
   refreshMap();
-  if (Talk) talk(side, TalkUltimate);
+  talk(side, TalkUltimate);
 }
 // ULTIMATE in Command: the character left of the list and what the ultimate does, in the colors of its band. Side 2 has its accent in 15 as the strips
 // and the bar, and the bar's gray: its pictures are numbered so (explainFace in bake.py).
