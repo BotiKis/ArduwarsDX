@@ -319,6 +319,7 @@ struct AWBattle {
   uint8_t boomHalf, boomTime;   // a lost figure blows up
   uint8_t fxHalf, fxFrame;      // muzzle flash or sparks (255: none)
   uint8_t was[2];               // the health before the fight
+  uint8_t bags;                 // the halves with sandbags, a bit each
 };
 struct AWList {          // the menu screen (Title.h)
   uint32_t screen;         // the finished screen behind it all, a place on the card

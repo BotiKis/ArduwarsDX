@@ -6,7 +6,7 @@
 // Only the rows that change are drawn again. The backgrounds come straight from the card (8 blocks a half), the figures through the cache.
 constexpr uint8_t ShotFrame = 2, SparkFrame = 3, NoFx = 255;
 ROOM(battle, figureXY) static const int8_t figureXY[3][2] = { { 15, 40 }, { -4, 56 }, { 14, 73 } };   // in the left half, back to front, on the ground. n figures use the last n. Planes fly AirUp rows higher
-constexpr uint8_t FightTop = 26, FightBottom = 122, PlateH = 25, ShotY = 62, AirUp = 16;   // the rows of the figures, the plate with its shields, the shot
+constexpr uint8_t FightTop = 26, FightBottom = 122, PlateH = 25, ShotY = 62, AirUp = 16, BagsY = 89;   // the rows of the figures, the plate with its shields, the shot
 
 static __attribute__((noinline)) uint8_t figures(uint8_t health) { return uint8_t(health * 3 + 9) / 10; }   // 10-7: 3, 6-4: 2, 3-1: 1
 
@@ -16,6 +16,7 @@ static void setFighter(uint8_t h, uint8_t side, const AWUnit &u) {
   f.kind = u.kind();
   f.health = u.health;
   f.dx = 0;
+  arena.bags = (h ? arena.bags & 1 : 0) | (u.fortified != 0) << h;
   f.shown = 0;   // else the last fight's, which may look the same
   uint8_t b = buildingAt(u.c, u.r);
   unsigned sort = f.kind - FirstPlane;   // 0-3 a plane, 4-7 a ship
@@ -48,13 +49,16 @@ static void battleRowsIn(int y0, int y1, uint8_t halves) {
     int boom = boomStep(h);
     unsigned ship = f.kind - FirstShip;
     if (ship < 3 && (first < 3 || boom > 1)) inHalf(h, f.dx - 2, 24, 64, 96, ShipPieces + ((f.side * 3 + ship) * 4 + (step & 3)) * ShipRoom);
+    const bool bags = arena.bags >> h & 1;   // the wall of a fortified unit: its curve lies behind the front figure, the rest before all
     for (int i = first - (boom > 0); i < 3; i++) {
+      if (bags && i == 2) inHalf(h, 0, BagsY, 64, 36, BagsPieces);
       int x = figureXY[i][0] + f.dx, y = figureXY[i][1];
       if (f.back == 13) y -= AirUp;
       if (i < first || ship >= 3) inHalf(h, x, y, 48, 48, i < first ? BoomPieces - BoomRoom + boom * BoomRoom : piece);
       if (ship < 3 && arena.fxFrame < SparkFrame) { if (i < 2) continue; y = ship == 1 ? 26 : 46; }   // one muzzle flash, at its gun
       if (i >= first && arena.fxFrame != NoFx && arena.fxHalf == h) effect(h, x + (arena.fxFrame < SparkFrame ? 24 : 8), y + 16, arena.fxFrame);   // muzzle flash at the front, sparks in the middle
     }
+    if (bags) inHalf(h, 0, BagsY, 64, 36, BagsPieces + BagsRoom);
     if (clipY0 < PlateH) {
       drawCells(x0, 0, 64, PlateH, PlatePieces + ((((h * 2 + (match.aiSide != NoAI)) * 2 + f.side) * 11 + f.health) * 8 + f.shields) * PlateRoom, 0);   // PLAYER 1, PLAYER 2, YOU, ENEMY
       for (int i = f.health; i < arena.was[h]; i++) {   // the health lost in this fight, in yellow, next to Branka's orange in red. The steps lean
@@ -117,6 +121,10 @@ ROOM(battle, battleShot) static void battleShot(uint8_t h, uint8_t left) {
   }
   arena.shotX = NoFx;
   battleRows(ShotY, ShotY + 32, 3);
+  if (arena.bags & 2 >> h) {   // the first hit breaks the sandbags
+    arena.bags &= ~(2 >> h);
+    battleRows(BagsY, HEIGHT, 2 >> h);
+  }
   playSound(bomb ? SoundBoom : SoundHit);
   arena.fxHalf = h ^ 1;
   for (int i = 0, k = 0, sp = 0; i < 24 || t.health > left; i++) {   // sparks, shake, health counts down
