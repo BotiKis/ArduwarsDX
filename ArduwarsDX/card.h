@@ -241,5 +241,5 @@ constexpr uint32_t ExplainFace = 188903;
 constexpr uint32_t SignalLabel = 189065;
 constexpr uint32_t LeadStrip = 205410;
 constexpr uint32_t SableGray = 40149;
-constexpr uint32_t MusicBlock = 72873;
-constexpr uint32_t RoomBlock = 72887;
+constexpr uint32_t MusicBlock = 72903;
+constexpr uint32_t RoomBlock = 72917;
