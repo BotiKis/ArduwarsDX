@@ -64,13 +64,24 @@ static void aiLook() {
 
 // Closeness of tile (c, r) to building b for a unit of `kind`, from the route maps. Move classes: foot, wheels, air, ship.
 // Closeness on the goal itself, 127 - route length elsewhere, 0 no way.
-static __attribute__((noinline)) uint8_t routeAt(uint8_t c, uint8_t r, uint8_t kind, uint8_t b) {
-  return cardPeek(mapRoutes + ((moveClass(kind) * buildingCount + b) * mapH + r) * mapW + c);
+// The maps have the cracked walls whole. Each of them has route maps of its own, for foot and wheels, behind those of the buildings: over a broken one the way is
+// the way from the building to it and from it on. deep: how many broken walls behind each other count.
+static __attribute__((noinline)) uint8_t routeAt(uint8_t c, uint8_t r, uint8_t kind, uint8_t b, int deep = 2) {
+  const int cls = moveClass(kind), tile = r * mapW + c, size = mapW * mapH;
+  int best = cardPeek(mapRoutes + (cls * buildingCount + b) * size + tile);
+  if (cls < 2 && deep) for (int i = 0; i < mapHdr.cracks; i++) {
+    if (!(kept.broken >> i & 1)) continue;
+    const int on = cardPeek(mapRoutes + (4 * buildingCount + cls * mapHdr.cracks + i) * size + tile);
+    if (on <= best) continue;   // no way over it is shorter
+    const int to = routeAt(crackAt(i)[0], crackAt(i)[1] & 31, kind, b, deep - 1);
+    if (to) best = max(best, on + to - FarAway);
+  }
+  return best;
 }
 
 // How close tile (c, r) is to the goal of the unit that thinks: by route, or straight.
 static __attribute__((noinline)) int nearness(int c, int r) {
-  return work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, selected().kind(), work.ai.goalB);
+  return work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, selected().kind(), work.ai.goalB, work.ai.deep);
 }
 
 // A wall stands on the straight line between two units.
@@ -216,6 +227,10 @@ ROOM(goal, aiGoal) static void aiGoal() {
 ROOM(score, aiWalls) static void aiWalls() {
   const AWUnit &u = selected();
   work.ai.cracks = 0;
+  // A broken wall makes its way 8 steps shorter than on the card's map. All 8 (or none): the map's way leads over it anyway (or not at all), and the map's step
+  // at the wall is good, it keeps a unit from wandering back. Something between: the map leads a longer way around, so the true way counts.
+  work.ai.deep = 2;
+  if (kept.broken && work.ai.goalB != 255 && !(nearness(u.c, u.r) - routeAt(u.c, u.r, u.kind(), work.ai.goalB, 0) & 7)) work.ai.deep = 0;
   if (isPlane(u.kind()) || !(Heavy >> u.kind() & 1)) return;
   for (int i = 0; i < mapHdr.cracks; i++) {
     const int c = crackAt(i)[0], r = crackAt(i)[1] & 31;

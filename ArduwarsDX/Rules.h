@@ -423,6 +423,7 @@ static union {
     int best;                      // the best tile so far while scoring: its score, place, the enemy to attack
     uint8_t bestC, bestR, target;
     uint16_t cracks;               // the cracked walls it wants to break, a bit each (aiWalls)
+    uint8_t deep;                  // for routeAt: how it counts broken walls for this unit (aiWalls)
     uint8_t wall;                  // the one it breaks from the best tile, 255 none
   } ai;
 } work;

@@ -389,7 +389,7 @@ def main(names):
         kinds = mapconv.kindsFor(w, [g & 7 for g in grid], blds)
         for i, t in enumerate(tiles):
             if t in crackIds: kinds[i] = mapconv.Crack
-        routeData += mapconv.routes(w, h, kinds, blds)
+        routeData += mapconv.routes(w, h, kinds, blds) + mapconv.crackRoutes(w, h, kinds)
         records.append(struct.pack('<4B2IHBx', w, h, len(blds), bool(mapfog.objects(path)), sb, routeAt, len(ram), len(cracks))   # AWMapHeader
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
         print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, {len(picture) >> 10} KB')

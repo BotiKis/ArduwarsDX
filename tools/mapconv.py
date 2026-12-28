@@ -707,9 +707,9 @@ def leftAfter(t, left):
     elif t == 2 and left > 2: left = 2
     return left - 1
 
-def routes(w, h, kinds, blds):
+def routes(w, h, kinds, blds, classes=4):
     out = bytearray()
-    for ci, bits in enumerate(ClassBits):
+    for ci, bits in enumerate(ClassBits[:classes]):
         for b in blds:
             left = [0] * (w * h)
             left[b[1] * w + b[0]] = FarAway
@@ -724,6 +724,11 @@ def routes(w, h, kinds, blds):
                         if 0 <= nc < w and 0 <= nr < h and l > left[n] and (ci == 2 or bits >> (0 if kinds[n] == Crack else kinds[n]) & 1): left[n] = l
             out += bytes(left)
     return out
+
+def crackRoutes(w, h, kinds):
+    # behind the buildings' maps: for foot, then wheels, the route maps from each cracked wall as if it were broken, a forest (routeAt in AI.h)
+    maps = [routes(w, h, kinds[:i] + [1] + kinds[i + 1:], [(i % w, i // w)], 2) for i, k in enumerate(kinds) if k == Crack]
+    return b''.join(m[c * w * h:(c + 1) * w * h] for c in (0, 1) for m in maps)
 
 Rev = bytes(int(f'{i:08b}'[::-1], 2) for i in range(256))
 
@@ -1032,6 +1037,7 @@ def test():
     assert terrainKind(18) == 6 and terrainKind(19) == 2
     k = kindsFor(5, [0, 0, 7, 0, 0], [(0, 0, 1, 0, 0, 0, 0)]); rt = routes(5, 1, k, [(0, 0)])   # a wall in the middle: only planes get past it
     assert [all(rt[i * 5 + 3:i * 5 + 5]) for i in range(4)] == [False, False, True, False] and terrainKind(ExtraId[Walls[0]]) == Wall
+    assert crackRoutes(5, 1, [0, 0, Crack, 0, 0]) == bytes([124, 125, 127, 125, 124] * 2)
     k = [0, 0, Crack, 0, 0]; rt = routes(5, 1, k, [(0, 0)])   # a cracked one: land units come to it, ships do not
     assert [all(rt[i * 5 + 3:i * 5 + 5]) for i in range(4)] == [True, True, True, False]
     assert [terrainKind(TerrainTiles + i) for i in range(len(ExtraKinds))] == ExtraKinds and list(ExtraSlots)[0] == 50
