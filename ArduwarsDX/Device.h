@@ -62,7 +62,7 @@ static_assert(GFX_CHUNK_ROWS == 1, "build with tools/game.py: the RAM is counted
 #endif
 // DataTag + n: 128 bytes of the data part. LookTag + n: a unit's picture. SmallTag + n: a small thing on the map (SmallBlocks in tools/dxcard.py).
 // ArrowTag: the pieces the arrow needs now. Else a piece number.
-constexpr uint16_t NoTag = 0xFFFF, DataTag = 0x8000, LookTag = 0x4000, SmallTag = 0x3FC0, ArrowTag = SmallTag - 1;
+constexpr uint16_t NoTag = 0xFFFF, DataTag = 0x8000, LookTag = 0x4000, SmallTag = 0x3F80, ArrowTag = SmallTag - 1;
 enum : uint8_t { SmallMarks = 2, SmallBags = 7, SmallHealth = 8, SmallUnder = 18 };   // 0, 1: the cursor's halves. Marks: the owners' flags, the escort's star, the crate, the arrow over a unit. SmallHealth + 1 to 9: the badges. SmallUnder: the cursor on each building
 constexpr uint8_t WindowSize = 128;
 
@@ -70,7 +70,7 @@ constexpr uint8_t WindowSize = 128;
 uint8_t cardRunCount;
 // The start of a map's record, as tools/dxcard.py packs it: size in tiles, the building count, how many more steps its clouds have (0: no clouds), the map
 // picture's first list (openRows in MapDraw.h), the address of the AI's route maps, the bytes that stay in RAM.
-struct AWMapHeader { uint8_t w, h, count, fogs; uint32_t slabs, routes; uint16_t bytes; } mapHdr;
+struct AWMapHeader { uint8_t w, h, count, fogs; uint32_t slabs, routes; uint16_t bytes; uint8_t cracks; } mapHdr;   // cracks: how many cracked walls
 #define mapRoutes mapHdr.routes
 uint32_t scratchBlock = NoBlock;        // the card block in the scratch buffer
 uint8_t pictureReads;                   // blocks read for this picture

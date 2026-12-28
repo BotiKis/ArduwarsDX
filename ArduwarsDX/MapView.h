@@ -66,7 +66,8 @@ uint8_t spot;                      // a card is open (openCard): the map is dark
 constexpr uint8_t NoUnit = 255;
 bool cardHit;                      // the card changed its shape: the map under it is drawn again
 bool drawAll;                      // draw the whole view again
-uint8_t flash;                     // this unit + 1 is all white (mapHit)
+uint8_t flash;                     // this unit + 1 is all white (mapHit), CrackFlash + i: cracked wall i
+constexpr uint8_t CrackFlash = 2 * MaxUnits + 1;
 static bool wiping;                // the map opens or closes, or a leader slides in with other colors: without the top bar
 
 // Big-endian reads from the card's data.
@@ -108,8 +109,14 @@ static __attribute__((noinline)) uint8_t cargoAt(uint8_t side, uint8_t c, uint8_
 // A unit of a side is inside the carrier on (c, r).
 static __attribute__((noinline)) bool loadOf(uint8_t side, uint8_t c, uint8_t r) { return cargoAt(side, c, r, 0) != 255; }
 
-// The map's byte of tile (c, r): terrain in the low 3 bits, 8 for a bridge, 16 for a building (loadMap).
+// The map's byte of tile (c, r): terrain in the low 3 bits, 8 for a bridge, 16 for a building (loadMap), 32 for a cracked or destroyed wall.
 static __attribute__((noinline)) int gridAt(int c, int r) { return pool[r * mapW + c]; }
+// Cracked wall i: its column, then its row, + 128 when it runs along the rows. They are the last of the map's bytes.
+static __attribute__((noinline)) const uint8_t *crackAt(int i) { return pool + mapHdr.bytes - 2 * (mapHdr.cracks - i); }
+// The tiles of the cracked walls as the match has them: a wall (7), or what is left of one, a forest for the rules.
+static __attribute__((noinline)) void setCracks() {
+  for (int i = 0; i < mapHdr.cracks; i++) { const uint8_t *p = crackAt(i); pool[(p[1] & 31) * mapW + p[0]] = kept.broken >> i & 1 ? 32 + 1 : 32 + 7; }
+}
 // A unit on a bridge stands on its deck, 5 pixels up (user, 2026-11-29). On a hill 4 up, on a mountain 9 (user, 2026-12-01).
 static __attribute__((noinline)) int liftAt(int c, int r) {
   int g = gridAt(c, r) & 15;

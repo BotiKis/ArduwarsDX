@@ -21,7 +21,7 @@ static void setFighter(uint8_t h, uint8_t side, const AWUnit &u) {
   uint8_t b = buildingAt(u.c, u.r);
   unsigned sort = f.kind - FirstPlane;   // 0-3 a plane, 4-7 a ship
   bool plane = sort < 4;
-  f.back = plane ? 13 : sort < 8 ? 3 : b == 255 ? terrainAt(u.c, u.r) : bldKind == 0 && ownerOf(b) == 2 ? 12 : 7 + (bldKind == Lab ? 1 : bldKind);   // ships always at sea, a lab fights on the city's
+  f.back = plane ? 13 : sort < 8 ? 3 : b == 255 ? gridAt(u.c, u.r) & 32 ? 0 : terrainAt(u.c, u.r) : bldKind == 0 && ownerOf(b) == 2 ? 12 : 7 + (bldKind == Lab ? 1 : bldKind);   // ships always at sea, a lab fights on the city's
   f.shields = plane ? 0 : coverAt(u.c, u.r) + (u.fortified ? FortifyBonus : 0);
 }
 

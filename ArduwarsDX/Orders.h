@@ -1,7 +1,8 @@
 #pragma once
 // The orders. An enemy in reach: no list, the sight is on an enemy at once, dots on the others, the arrows jump, B attacks, A opens the list.
 constexpr uint8_t NoOrder = 254;
-static uint8_t placeTarget;   // ATTACK: the enemy
+static uint8_t placeTarget;   // ATTACK: the enemy, or WallTarget + a cracked wall
+constexpr uint8_t WallTarget = 64;
 static void sight(int x, int y, bool on, int tick) {    // x odd or even: a picture for each
   if (y < BarH + 20) barDrawn = false;   // over the top bar: it is painted again
   if (on) stamp(SightStamp + ((tick >> 3 & 1) * 2 + (x & 1)) * 5, (x & ~1) - 20, y - 20, 41);
@@ -21,30 +22,36 @@ static __attribute__((noinline)) void lossCard(const AWUnit &u, int hit, bool ab
 }
 static __attribute__((noinline)) uint8_t aimFirst() {
   InRoom<Room_map> in;   // for all the pictures
-  int8_t foes[MaxUnits];
+  int8_t foes[MaxUnits + 16];
   int count = 0, chosen = 0;
-  for (int i = 0; i < enemyCount(); i++) if (isTarget(i)) { if (i == placeTarget) chosen = count; foes[count++] = i; }
-  auto fx = [&](int i) { return unitX(enemy(foes[i])) + 12; };
-  auto fy = [&](int i) { return unitTop(enemy(foes[i])) + 12; };
+  for (int i = 0; i < enemyCount(); i++) if (isTarget(i)) foes[count++] = i;
+  for (int i = 0; i < mapHdr.cracks; i++) if (canBreak(i)) foes[count++] = WallTarget + i;
+  for (int i = 0; i < count; i++) if (foes[i] == placeTarget) chosen = i;
+  auto wall = [&](int i) { return foes[i] >= WallTarget ? crackAt(foes[i] - WallTarget) : nullptr; };
+  auto fx = [&](int i) { const uint8_t *p = wall(i); return p ? tileX(p[0], p[1] & 31) + 24 : unitX(enemy(foes[i])) + 12; };
+  auto fy = [&](int i) { const uint8_t *p = wall(i); return p ? tileY(p[0], p[1] & 31) + 20 : unitTop(enemy(foes[i])) + 12; };
   uint8_t result;
   aimOn = cursorOn = cursorShown = true;   // the map draws its cursor on the enemy's tile, in its place among the units
   for (int tick = 0; ; tick++) {
-    AWUnit &e = enemy(foes[chosen]);
-    cursorC = e.c;
-    cursorR = e.r;
-    face(selected(), e.c, e.r);   // the unit looks at the enemy under the sight
+    const uint8_t *const w = wall(chosen);
+    AWUnit &e = enemy(w ? 0 : foes[chosen]);
+    cursorC = w ? w[0] : e.c;
+    cursorR = w ? w[1] & 31 : e.r;
+    face(selected(), cursorC, cursorR);   // the unit looks at the enemy under the sight
     const int cx = fx(chosen), cy = fy(chosen);
     glideTo(within(camX, cx - WIDTH + 28, cx - 28), within(camY, cy - HEIGHT + 50, cy - BarH - 38));   // only as far as the enemy and the cards need
     drawScene();
     for (int i = 0; i < count; i++) if (i != chosen) sight(fx(i) - camX, fy(i) - camY, false, tick);
     sight(cx - camX, cy - camY, true, tick);
-    const AWUnit &u = selected();
-    const int hit = damage(u, e);
-    const bool above = unitTop(e) <= unitTop(u);   // the cards stand on the far sides, never between the two
-    AWUnit left = e;
-    hurt(left, hit);
-    lossCard(e, hit, above);
-    lossCard(u, hitBack(left, u), !above);
+    if (!w) {   // a wall falls at the first hit and does not hit back
+      const AWUnit &u = selected();
+      const int hit = damage(u, e);
+      const bool above = unitTop(e) <= unitTop(u);   // the cards stand on the far sides, never between the two
+      AWUnit left = e;
+      hurt(left, hit);
+      lossCard(e, hit, above);
+      lossCard(u, hitBack(left, u), !above);
+    }
     stamp(HintStamp, 0, HintTop, 16);
     hint(HintStamp + 2, army());
     noClip();
@@ -101,8 +108,8 @@ static uint8_t orderCard(int shown) {
   const int backX = camX, backY = camY;
   if (!(shown >> OAttack & 1)) return orderList(shown, backX, backY);
   placeTarget = 255;
-  while (true) {
-    if (aimFirst() == OAttack) { centerOnUnit(selected()); updateMapView(); return OAttack; }   // behind the battle scene
+  for (bool aim = hasTarget() == 1; ; aim = true) {   // only a cracked wall in reach: the list first
+    if (aim && aimFirst() == OAttack) { centerOnUnit(selected()); updateMapView(); return OAttack; }   // behind the battle scene
     uint8_t o = orderList(shown, backX, backY);
     if (o != OAttack) return o;   // ATTACK: choose the enemy
   }

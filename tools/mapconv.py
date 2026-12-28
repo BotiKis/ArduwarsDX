@@ -81,9 +81,13 @@ RoadEnds = range(460, 525)   # the road end tiles: a paved road tile worn away t
 Walls = range(780, 796)   # DX: the concrete wall by the sides with wall behind them (780 + NE 8, SE 4, SW 2, NW 1), sources/wall/tiles.py. Only in the color sheet
 Gates = {796: 30, 797: 25}   # DX: the gate where a road goes through a wall, a road for the rules -> the road tile under it. Along the rows, along the columns (sources/wall/gates.py)
 WallArms = range(798, 806)   # DX: a wall runs on into the mountain (4) or hill (4) beside it: its arm on that tile, from NW, NE, SW, SE
-ExtraSlots = list(range(50, 54)) + list(range(59, 91)) + list(RoadEnds) + list(Walls) + list(Gates)   # decoration tiles (50-53), the river tiles (59-90) and the road ends as tile layer ids, terrain ids 40 and up inside the baker
+Cracks = {810: 812, 811: 813}   # DX: a cracked wall along the columns, along the rows -> what is left of it (sources/wall/both.py). The map's picture has bare ground there, the game draws one or the other on it
+Rubble = (812, 813)   # that destroyed wall as a tile, a forest for the rules
+CrackArt = (814, 815)   # the cracked walls alone
+MaxCracks = 16   # a bit each in the save
+ExtraSlots = list(range(50, 54)) + list(range(59, 91)) + list(RoadEnds) + list(Walls) + list(Gates) + list(Cracks) + list(Rubble)   # decoration tiles (50-53), the river tiles (59-90) and the road ends as tile layer ids, terrain ids 40 and up inside the baker
 MapKinds = [0, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 3, 6, 4]   # the unit numbers of units.tsx, which stand in the map files and never change, as the game's kinds (Match.h)
-ExtraKinds = [1, 0, 0, 0] + [4] * 32 + [5] * len(RoadEnds) + [7] * len(Walls) + [5] * len(Gates)   # their terrain kinds: 50 two trees forest, 51 and 52 fields, 53 grass 2 plains, rivers and mouths shore, road ends road, walls wall
+ExtraKinds = [1, 0, 0, 0] + [4] * 32 + [5] * len(RoadEnds) + [7] * len(Walls) + [5] * len(Gates) + [7, 7, 1, 1]   # their terrain kinds: 50 two trees forest, 51 and 52 fields, 53 grass 2 plains, rivers and mouths shore, road ends road, walls wall
 ExtraId = {s: TerrainTiles + i for i, s in enumerate(ExtraSlots)}
 RiverIds = range(ExtraId[59], ExtraId[90] + 1)   # glints on their water too
 # scenery pieces by slot of tiles.png (gid = slot + 1): the buoy goes on sea, the others on land
@@ -600,7 +604,7 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
             for i, (dc, dr, side) in enumerate(((-1, 0, 4), (0, -1, 2), (0, 1, 8), (1, 0, 1))):
                 if i // 2 != first // 2 or not (0 <= c + dc < w and 0 <= r + dr < h): continue
                 t = tiles[(r + dr) * w + c + dc]
-                if terrainKind(t) == 7 and t - ExtraId[Walls[0]] & side: im = mounds[4 + 4 * hill + i]; stand(im, (c - r + h - 1) * 24, s * 12); mark(s + 8, im, (c - r + h - 1) * 24, s * 12)
+                if ExtraId[Walls[0]] <= t <= ExtraId[Walls[-1]] and t - ExtraId[Walls[0]] & side: im = mounds[4 + 4 * hill + i]; stand(im, (c - r + h - 1) * 24, s * 12); mark(s + 8, im, (c - r + h - 1) * 24, s * 12)
         for c in range(w) if mounds else ():
             k = terrainKind(tiles[(s - c) * w + c]) if 0 <= s - c < h else 0
             if k in (2, 6): arms(c, k == 6, 0)
@@ -696,7 +700,9 @@ def kindsFor(w, kinds, blds):
     return kinds
 FarAway = 127
 
+Crack = 9   # a cracked wall for routes(): a detour of up to 10 steps is better, else the computer comes to it and shoots it (aiWall in AI.h)
 def leftAfter(t, left):
+    if t == Crack: left -= 9
     if t in (1, 6): left -= 1
     elif t == 2 and left > 2: left = 2
     return left - 1
@@ -715,7 +721,7 @@ def routes(w, h, kinds, blds):
                     c, r = i % w, i // w
                     for nc, nr in ((c + 1, r), (c, r + 1), (c - 1, r), (c, r - 1)):
                         n = nr * w + nc
-                        if 0 <= nc < w and 0 <= nr < h and l > left[n] and (ci == 2 or bits >> kinds[n] & 1): left[n] = l
+                        if 0 <= nc < w and 0 <= nr < h and l > left[n] and (ci == 2 or bits >> (0 if kinds[n] == Crack else kinds[n]) & 1): left[n] = l
             out += bytes(left)
     return out
 
@@ -1026,6 +1032,8 @@ def test():
     assert terrainKind(18) == 6 and terrainKind(19) == 2
     k = kindsFor(5, [0, 0, 7, 0, 0], [(0, 0, 1, 0, 0, 0, 0)]); rt = routes(5, 1, k, [(0, 0)])   # a wall in the middle: only planes get past it
     assert [all(rt[i * 5 + 3:i * 5 + 5]) for i in range(4)] == [False, False, True, False] and terrainKind(ExtraId[Walls[0]]) == Wall
+    k = [0, 0, Crack, 0, 0]; rt = routes(5, 1, k, [(0, 0)])   # a cracked one: land units come to it, ships do not
+    assert [all(rt[i * 5 + 3:i * 5 + 5]) for i in range(4)] == [True, True, True, False]
     assert [terrainKind(TerrainTiles + i) for i in range(len(ExtraKinds))] == ExtraKinds and list(ExtraSlots)[0] == 50
     # a road end is a road (terrain kind 5, a ground texture may lie on it) and its picture is in the baker's list
     assert all(terrainKind(ExtraId[s]) == 5 and ExtraId[s] in FlatRoads for s in RoadEnds) and len(ExtraSlots) == len(ExtraKinds)

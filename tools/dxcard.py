@@ -272,7 +272,7 @@ def mapArt(mapsDir):   # the terrain's gray sheet and pictures, the buildings'
     S = mapconv
     colored = color.cells(color.art('tiles.png'), 48, 64)
     slots = [*range(S.TerrainTiles), *S.ExtraSlots]; assert len(gray) == len(slots)
-    terrain = [colored[i].crop((0, 16, 48, 64)) for i in slots]
+    terrain = [colored[15 if i in S.Cracks else i].crop((0, 16, 48, 64)) for i in slots]
     terrain += [colored[i].crop((0, 16, 48, 64)) for i in (*S.HillArt, *S.WallArms)]   # after the tiles: bake() lays them on the plains and their ground textures
     sheet = [colored[i] for i in (*range(S.TerrainTiles, S.TerrainTiles + 10), *S.NewHQSlots)]
     buildings = sheet[:S.SheetHQ2] + [sheet[S.SheetLab], sheet[S.SheetHQ2], ImageOps.mirror(sheet[4])] + [colored[i] for i in S.CitySlots]
@@ -336,6 +336,7 @@ def main(names):
     pics, records = {k: colored[k] for k in mapconv.SceneryNames}, []
     bridges = [colored[i] for i in (mapconv.TerrainTiles + mapconv.SheetBridge, mapconv.TerrainTiles + mapconv.SheetBridge + 1, *mapconv.LandBridge, *mapconv.BridgeJoints)]
     strip, routeData = bytearray(), bytearray()
+    crackIds = [mapconv.ExtraId[i] for i in mapconv.Cracks]; looseIds = (*crackIds, *(mapconv.ExtraId[i] for i in mapconv.Rubble))
     def draw(at):   # the slow part of a map: its picture, with fog over it one for each step of the way
         f, step = at; path = os.path.join(MAPS, f)
         w, h, tiles, blds, decks = mapconv.loadMap(path, gray, buildings)
@@ -349,7 +350,10 @@ def main(names):
         pic, _, _ = mapconv.bake(w, h, tiles, blds, terrain, buildings, decks, bridges, scenery, {**pics, **custom}, over, parts, depth, mapconv.hillColors(path))
         grid = [mapconv.terrainKind(t) for t in tiles]
         for c, r, d in decks: grid[r * w + c] = mapconv.Road | mapconv.Bridge
-        return w, h, tiles, blds, grid, None if step or f.startswith('Story/') else pickmaps.sizes(pic), slabs(pic, depth, w, h, clouds=mapfog.load(path, h))
+        shown = pic.copy() if any(t in crackIds for t in tiles) else pic   # the picker shows the cracked walls whole
+        for i, t in enumerate(tiles):
+            if t in crackIds: shown.alpha_composite(colored[mapconv.CrackArt[crackIds.index(t)]], ((i % w - i // w + h - 1) * 24, (i % w + i // w) * 12 - 16) if i else (0, 0))
+        return w, h, tiles, blds, grid, None if step or f.startswith('Story/') else pickmaps.sizes(shown), slabs(pic, depth, w, h, clouds=mapfog.load(path, h))
     global job
     job = draw
     with multiprocessing.get_context('fork').Pool() as pool: done = iter(pool.map(runJob, [(f, 0) for f in files], 1))   # all maps side by side
@@ -374,15 +378,19 @@ def main(names):
         end = 142 + 2 * mapconv.MaxUnits * 4   # mapconv packs a unit in 4 bytes, and its tall tiles (the first 128) are not needed: the grid says it
         start = bytes(start[128:142]) + b''.join(unit(start[i:i + 4]) for i in range(142, end, 4)) + bytes(start[end:])
         late = bytes(late[:1]) + b''.join(bytes(late[i:i + 2]) + unit(late[i + 2:i + 6]) for i in range(1, len(late), 6))
-        ram = bytes(grid)
+        ram = bytes(g | 32 * (t in looseIds) for g, t in zip(grid, tiles))   # 32: a cracked or destroyed wall
+        cracks = [bytes([i % w, i // w | crackIds.index(t) << 7]) for i, t in enumerate(tiles) if t in crackIds]
+        if len(cracks) > mapconv.MaxCracks: sys.exit(f'{f}: {len(cracks)} cracked walls, {mapconv.MaxCracks} at most')
         for c, r, k, o, px, py, m in blds:   # AWBld (MapView.h)
             ram += bytes([c, r, k | mapconv.picture(k, o, m) << 4])
-        ram += late
+        ram += late + b''.join(cracks)   # crackAt (MapView.h) finds them from the end
         sb = place(picture, its)
         routeAt = len(routeData)
         kinds = mapconv.kindsFor(w, [g & 7 for g in grid], blds)
+        for i, t in enumerate(tiles):
+            if t in crackIds: kinds[i] = mapconv.Crack
         routeData += mapconv.routes(w, h, kinds, blds)
-        records.append(struct.pack('<4B2IH2x', w, h, len(blds), bool(mapfog.objects(path)), sb, routeAt, len(ram))   # AWMapHeader
+        records.append(struct.pack('<4B2IHBx', w, h, len(blds), bool(mapfog.objects(path)), sb, routeAt, len(ram), len(cracks))   # AWMapHeader
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)
         print(f'{f}: {w}x{h}, {len(blds)} buildings, {len(ram)} bytes in RAM, {len(picture) >> 10} KB')
     # ---- what lies over the map: every unit in 16 pictures (the front, then the back, 8 steps each), a block each, its last 2 bytes say how long it is. Then the small things and the arrow ----
@@ -405,6 +413,24 @@ def main(names):
     for i, b in enumerate(buildings):   # the cursor on a building's tile, for each building: it hides some of the back
         hides = lambda x, y: y < 12 and b.getpixel((x, y + 32))[3] >= 128 and not (i == 3 and x >= 32 and y >= 4)   # the airport's runway lies flat
         small += [packed([[None if hides(x + j, y) else ring[y][x + j] for j in range(24)] for y in range(24)], x) for x in (0, 24)]
+    const('SmallCrack', len(small))   # a cracked wall along the columns, along the rows. Each in the light, then in the fog, and that in four: the wall, its last 6 columns that lie over the wall in front, the left and the right half of what is left of it
+    inFog = lambda rows: [[v if v is None else 0 if (x // 4 ^ y) & 1 else v & 7 for x, v in enumerate(r)] for y, r in enumerate(rows)]
+    for way, (i, gone) in enumerate(zip(mapconv.CrackArt, mapconv.Rubble)):
+        lawn = indexes(colored[15]); bits = [[v if v != g else None for v, g in zip(r, l)] for r, l in zip(indexes(colored[gone]), lawn)]
+        for fog in (0, 1):
+            rows, left = [inFog(q) if fog else q for q in (indexes(colored[i]), bits)]
+            for x0, x1 in (((8, 33), (32, 39)), ((14, 40), (8, 15)))[way]:
+                own = lambda x: x <= 32 if way == 0 else x >= 15
+                a = x0 & ~1; small.append(packed([[r[x] if own(x) == ((x0, x1) in ((8, 33), (14, 40))) else None for x in range(a, x1)] for r in rows], a, -16))
+            small += [packed([r[x:x + 24] for r in left], x, -16) for x in (0, 24)]
+    const('SmallBlast', len(small))   # a wall that is shot (breakWall in Turn.h): the battle's burst, fireball, smoke and thin smoke in the map's colors, 48 wide in halves, then 3 stones
+    def onMap(im, thin=False):   # orange: yellow and brown in turn. No red, that is the enemy leader's color
+        to = {color.rgb(color.Sets['Battle'][k]): v for k, v in {0: 0, 1: 9, 2: 1, 3: 8, 4: 1, 5: 4, 6: 4, 8: 8, 9: 9, 10: 12, 11: 4}.items()}; fire = color.rgb(color.Sets['Battle'][7]); p = im.convert('RGBA').load()
+        return [[None if p[x, y][3] < 128 or thin and (x + y) & 1 else (12 if (x + y) & 1 else 4) if p[x, y][:3] == fire else to[p[x, y][:3]] for x in range(im.width)] for y in range(im.height)]
+    burst = Image.new('RGBA', (48, 48)); burst.paste(screens.battle('fx', color).crop((96, 0, 128, 32)), (8, 8)); booms = screens.battle('boom', color); ball, smoke = booms.crop((48, 0, 96, 48)), booms.crop((0, 0, 48, 48))
+    for rows in onMap(burst), onMap(ball), onMap(smoke), onMap(smoke, True): small += [packed([r[x:x + 24] for r in rows], x) for x in (0, 24)]
+    small += [packed(rows) for rows in ([[None, 0, 0, 0, 0, None], [0, 9, 9, 9, 1, 0], [0, 9, 1, 1, 8, 0], [0, 1, 1, 8, 8, 0], [None, 0, 0, 0, 0, None]], [[None, 0, 0, 0, None], [0, 9, 9, 1, 0], [0, 1, 8, 8, 0], [None, 0, 0, 0, None]], [[0, 0, 0, None], [0, 9, 1, 0], [0, 1, 8, 0], [None, 0, 0, 0]])]
+    assert len(small) < 128, 'SmallTag in Device.h'
     small = together(small); const('SmallBlocks', len(strip) // 512); strip += small + bytes(-len(small) % 512)
     arrows = color.art('arrow_48x24.png'); arrow = together(sum((halves(arrowart.slot(arrows, i)) for i in arrowart.SLOTS), []))
     const('ArrowBlocks', len(strip) // 512); const('ArrowParts', 2 * len(arrowart.SLOTS)); strip += arrow + bytes(-len(arrow) % 512)

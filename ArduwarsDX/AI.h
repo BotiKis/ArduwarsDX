@@ -301,6 +301,18 @@ ROOM(goal, aiStay) static void aiStay() {
   way[wayAt(selected().c, selected().r)] = 16;
 }
 
+// A cracked wall the unit shoots, with nothing else to do: the way to its goal leads through it. -1 none.
+ROOM(goal, aiWall) static int aiWall() {
+  AWUnit &u = selected();
+  if (isPlane(u.kind()) || (staysToShoot(u.kind()) && (u.c != startC || u.r != startR))) return -1;
+  auto close = [&](int c, int r) -> int { return work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, u.kind(), work.ai.goalB); };
+  for (int i = 0; i < mapHdr.cracks; i++) {
+    const int c = crackAt(i)[0], r = crackAt(i)[1] & 31;
+    if (canBreak(i) && close(c, r) > close(u.c, u.r)) return i;
+  }
+  return -1;
+}
+
 // One unit's move: plan in pieces, walk (hidden in the player's fog), then attack, capture or fortify.
 // only: a unit without a target waits for a later round, false.
 ROOM(goal, aiMove) static bool aiMove(bool only) {
@@ -377,6 +389,11 @@ ROOM(goal, aiMove) static bool aiMove(bool only) {
   if (!ambushed && b != 255) {
     aiShow(u.c, u.r);
     capture(b);
+    return true;
+  }
+  if (const int w = ambushed || u.seen ? -1 : aiWall(); w >= 0) {
+    aiShow(crackAt(w)[0], crackAt(w)[1] & 31);
+    breakWall(w);
     return true;
   }
   // a ferry next to the building it goes to: the first soldier inside moves next (aiPlay), out onto the building

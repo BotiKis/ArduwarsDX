@@ -505,6 +505,15 @@ static __attribute__((noinline)) uint32_t listThings(int col, int s0) {
       if (!n && match.goal[0] == GoalEscort) addSmall(key, SmallMarks + 2, x + 6, y - 11, sum);   // a story mission: the escort's star over its head
       if (cursorSum == c + r && c == cursorC && !aimOn && !lift) addSmall(key, SmallMarks + 4, x + 8, y - 8, sum);   // it hides the cursor: a still arrow over its head. Not over a plane, that flies above the cursor
     }
+  for (int i = 0; i < mapHdr.cracks; i++) {   // the cracked walls, or what is left of them
+    const uint8_t *p = crackAt(i);
+    const int c = p[0], r = p[1] & 31, sum = c + r - s0, x = tileX(c, r), y = tileY(c, r), n = SmallCrack + (p[1] >> 7) * 8 + isFog(c, r) * 4, key = (c + r) * 4 + 1;
+    if (unsigned(sum + 1) > 16 || unsigned(c - r - col + 2) > 10) continue;
+    const bool gone = kept.broken >> i & 1;
+    const int how = flash == CrackFlash + i ? HowFlash : 0;
+    addSmall(key, n + gone * 2, x, y, sum, how);
+    addSmall(gone ? key : key + 4, n + gone * 2 + 1, x, y, sum + !gone, how);   // the wall's last columns lie over the end of the wall in front
+  }
   int under = 0, up = 0;   // the cursor's pictures: a building on its tile hides some of its back half, and on a hill or mountain it lies as high as the building
   for (int i = 0; i < buildingCount; i++) {
     const AWBld &m = mapBlds[i];

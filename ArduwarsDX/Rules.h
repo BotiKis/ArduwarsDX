@@ -9,7 +9,7 @@ const uint8_t unitMove[KindCount] = { 3, 2, 5, 3, 3,  7, 5, 7, 4, 4, 3, 3, 4,  6
 // (machine gun, cannon, big gun, rocket, bomb).
 const uint8_t unitSounds[KindCount] = { 0x00, 0x03, 0x00, 0x02, 0x02,  0x10, 0x14, 0x10, 0x11, 0x11, 0x12, 0x13, 0x13,  0x20, 0x30, 0x34, 0x20,  0x42, 0x42, 0x40, 0x40 };
 
-// Terrain kinds (tools/mapconv.py): 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill, 7 Wall: only planes cross it.
+// Terrain kinds (tools/mapconv.py): 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill, 7 Wall: only planes cross it. A cracked wall is one until it is shot, then a forest (setCracks in MapView.h).
 // In the move range 7 is a shipyard, land for land units and water for ships.
 // Where each class of unit may go, one bit per terrain kind.
 // ponytail: other buildings are not checked. A ship may enter a building that stands on water.
@@ -314,11 +314,20 @@ static uint8_t hitBack(const AWUnit &d, const AWUnit &a) {
   return d.health && distance(a, d) == 1 && unitReach(a.kind()) == 1 && unitReach(d.kind()) == 1 ? damage(d, a, true) : 0;
 }
 
-// The selected unit has a target.
-static bool hasTarget() {
+// Cracked wall i can be shot by the selected unit from (c, r): it stands, is in reach, and the unit has a heavy weapon (user, 2026-12-28).
+constexpr uint32_t Heavy = 1 << 1 | 1 << Mortar | 1 << Ram | 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 15 | 1 << 17 | 1 << 18 | 1 << 20;   // MECH, MORTAR, RAM, both tanks, ARTILLERY, ROCKET, BOMBER, the ships that shoot
+static __attribute__((noinline)) bool canBreak(int i) {
+  const AWUnit &u = selected();
+  const uint8_t *p = crackAt(i);
+  return Heavy >> u.kind() & 1 && !(kept.broken >> i & 1) && dist(u.c, u.r, p[0], p[1] & 31) <= unitReach(u.kind());
+}
+
+// The selected unit has a target: 1 an enemy, 2 only a cracked wall.
+static int hasTarget() {
   AWUnit &u = selected();
   if (staysToShoot(u.kind()) && (u.c != startC || u.r != startR)) return 0;
   for (int i = 0; i < enemyCount(); i++) if (isTarget(i)) return 1;
+  for (int i = 0; i < mapHdr.cracks; i++) if (canBreak(i)) return 2;
   return 0;
 }
 

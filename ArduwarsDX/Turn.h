@@ -761,6 +761,53 @@ static void fight(uint8_t t) {
   if (gone) talk(selSide, TalkLost);
 }
 
+// The selected unit shoots cracked wall i, the RAM drives into it: a burst, a fireball, stones fly, the ground shakes, then smoke over the debris that all can pass.
+static __attribute__((noinline)) void breakWall(int i) {
+  InRoom<Room_map> in;   // for all the pictures
+  AWUnit &u = selected();
+  const int c = crackAt(i)[0], r = crackAt(i)[1] & 31;
+  auto fall = [&]() { kept.broken |= 1 << i; setCracks(); };
+  face(u, c, r);
+  u.moved = 1;
+  rangeOn = cursorShown = false;
+  if (!skipping && !(aiTurn && isFog(c, r))) {
+    static const int8_t fly[8][2] = { { -7, 6 }, { 6, 7 }, { -3, 9 }, { 3, 8 }, { -10, 4 }, { 9, 4 }, { 1, 10 }, { -5, 3 } };   // each stone's speed: to the right, up
+    const int x = tileX(c, r) + 24, y = tileY(c, r) + 18, dx = x - unitX(u) - 12, dy = y - unitTop(u) - 12, homeY = camY, far = max(abs(dx), 2 * abs(dy));
+    const bool ram = u.kind() == Ram;
+    auto blast = [&](int n, int px, int py) { for (int h = 0; h < 2; h++) drawThing(SmallTag + SmallBlast + n * 2 + h, (px - camX - 24) & ~1, py - camY - 24, 0); };
+    if (!ram) playSound(SoundGun + (unitSounds[u.kind()] & 15));
+    walkC = u.c; walkR = u.r;
+    for (int t = -8; t < 46 && !skipping; t++) {   // it hits at 0
+      if (!t) playSound(SoundBoom);
+      if (t == 5) fall();
+      walking = ram && t < 8;
+      const int near = (t < 0 ? t + 8 : 8 - t) * 2;   // how far the RAM is on its way, in 16ths
+      walkX = unitX(u) + dx * near / 24; walkY = unitY(u) + dy * near / 24;
+      flash = t >= 0 && t < 3 ? CrackFlash + i : 0;
+      camY = homeY + (t >= 0 && t < 14 ? (t & 2) - 1 : 0);
+      drawMap();
+      if (t < -3 && !ram) blast(0, x - dx + dx * 14 / far, y - dy + dy * 14 / far);   // at the gun
+      if (t >= 0) {
+        if (t < 3) blast(0, x, y);
+        else if (t < 13) blast(1, x, y - 2);
+        else if (t < 32) blast(t < 24 ? 2 : 3, x, y - 2 - (t - 13) / 2);
+        for (int k = 0; k < 8; k++) {
+          const int px = x + fly[k][0] * t / 7, py = y - fly[k][1] * t / 3 + t * t / 12;
+          if (t > 2 && py < y + 6 + 2 * k) drawThing(SmallTag + SmallBlast + 8 + k % 3, (px - camX) & ~1, py - camY, 0);
+        }
+      }
+      if (aiTurn) skipHint();
+      nextPicture();
+    }
+    walking = false;
+    flash = 0;
+    camY = homeY;
+  }
+  fall();
+  refog(c, r);   // it no longer blocks the view
+  refreshMap();
+}
+
 // Infantry on a building that is not its side's: the building loses the unit's health in capture
 // points. At 0 it changes owner, the HQ ends the match. The unit hops on its tile meanwhile.
 // A story mission: the selected unit is player 1's and stands on the goal building of a goal of this kind.
@@ -861,7 +908,7 @@ static void unitMenuIn(bool ambushed) {
     int o = boarding && unloading ? OLoad : orderCard(shown);   // back inside: no box
     boxColor(false);
     if (o == OAttack) {
-      fight(placeTarget);
+      if (placeTarget < WallTarget) fight(placeTarget); else breakWall(placeTarget - WallTarget);
       break;
     }
     if (o == OCapture) {
@@ -1099,7 +1146,7 @@ static void shop(uint8_t kind) {
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
 // AWSAVE.BIN has two blocks, written in turn: when the power goes in the middle of a save, the one before is still there.
 // A block: the sum of what follows (4 bytes), which save it is (1 byte, counts up), the match.
-constexpr uint8_t SaveVersion = 8;   // another one after every change of what is in it: older saves then do not count
+constexpr uint8_t SaveVersion = 9;   // another one after every change of what is in it: older saves then do not count
 static_assert(sizeof kept <= 504, "the save must fit a block");
 static uint8_t saveCount;   // the last save's number
 static __attribute__((noinline)) uint32_t saveSum(const uint8_t *b) {
@@ -1141,6 +1188,7 @@ static void startMatch(int map) {
   memset(&match, 0, sizeof(match));
   undone = 0;
   kept.talkDay = 0;
+  kept.broken = 0;
   match.aiSide = NoAI;
   if (mission || vsAI) match.aiSide = 1;
   match.mission = mission;
@@ -1152,7 +1200,7 @@ static void startMatch(int map) {
   loadMap(map);
   match.day = 1;
   if (mission--) { missionByte(mission, MisGoal - 1); cardBytes(match.goal, 3); }
-  if (saved) loadMatch();   // over the start: loadMap set the start owners and views
+  if (saved) { loadMatch(); setCracks(); }   // over the start: loadMap set the start owners and views
   playTheme(cardPeek(missionThemes + match.mission) + 1);   // the game theme, or a story mission's battle
   winner = 0;
   turn = AWTurn::Free;
@@ -1169,7 +1217,7 @@ static void endTurnMenu() {
   int8_t chosen = showBox(0, options, 53 | !!leads.who[side] << 1 | (match.aiSide != NoAI && aiLevel + undone < 2) << 3, ready, leads.who[side] ? SkillLabel + side * LabelSize : 0);   // BACK (4) and A (-1) close it
   if (chosen == 1) useSkill();
   if (chosen == 2) endTurn();
-  if (chosen == 3 && isYes(TX(LOCA_undoAsk))) { const int day = kept.talkDay; loadMatch(); undone = 1; kept.talkDay = day; startTurn(); }   // it saves again, so Continue does not bring the undo back
+  if (chosen == 3 && isYes(TX(LOCA_undoAsk))) { const int day = kept.talkDay; loadMatch(); setCracks(); undone = 1; kept.talkDay = day; startTurn(); }   // it saves again, so Continue does not bring the undo back
   if (chosen == 5 && isYes(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle))) winner = Quit;
   if (chosen == 0) {   // the first unit that can still act
     AWUnit *o = &unitOf(match.side, 0);
