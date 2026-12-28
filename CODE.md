@@ -139,7 +139,7 @@ game draws the rows in several runs.
 | [Orders.h](ArduwarsDX/Orders.h) | Picking a target and the list of orders. |
 | [Rules.h](ArduwarsDX/Rules.h) | Walking, damage, cover, seeing, loading units onto carriers. Prices, strength and range of each unit, and who can hit whom. |
 | [AI.h](ArduwarsDX/AI.h) | The computer player. |
-| [Leads.h](ArduwarsDX/Leads.h), [Charge.h](ArduwarsDX/Charge.h) | The characters, their ultimates, and the order SIGNAL that charges them. |
+| [Leads.h](ArduwarsDX/Leads.h), [Charge.h](ArduwarsDX/Charge.h) | The characters, their ultimates, what they say in a battle (`talk`, the lines are in [talk.txt](Assets/Story/talk.txt), the pictures from [talk.py](tools/talk.py)), and the order SIGNAL that charges them. |
 | [MapView.h](ArduwarsDX/MapView.h) | The camera, the cursor, loading a map, the glints on the sea. |
 | [MapDraw.h](ArduwarsDX/MapDraw.h), [RowUnpack.h](ArduwarsDX/RowUnpack.h) | Drawing the map, unpacking its rows. |
 | [Fog.h](ArduwarsDX/Fog.h) | The fog's bits. Who sees what is in Rules.h. |

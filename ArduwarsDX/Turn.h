@@ -588,6 +588,7 @@ static void endTurn() {
   if (match.side == 0) match.day++;
   if (match.goal[0] == GoalDays && match.day >= match.goal[1]) { winner = 1; return; }   // a story mission: held out
   startTurn();
+  if (Talk) talkDanger();
 }
 
 static __attribute__((noinline)) void centerOnUnit(AWUnit &u) { centerOn(u.c, u.r); }
@@ -743,7 +744,8 @@ static void fight(uint8_t t) {
     mapHit(1, d);
     mapHit(0, a);
   }
-  if (!d.health) {
+  const int d0 = d.health;   // the unit may be another one after this
+  if (!d0) {
     destroyUnit(enemy, t);
     if (skillOn(selSide) == Pip) {   // SPARE PARTS: 3 health back for a unit destroyed
       arena.fighters[0].health = a.health;
@@ -751,8 +753,11 @@ static void fight(uint8_t t) {
       mapHit(0, a);
     }
   }
-  if (!a.health) destroyUnit(selSide, selUnit);
+  const bool gone = !a.health;
+  if (gone) destroyUnit(selSide, selUnit);
   refreshMap();
+  if (Talk && !d0) talk(enemy, TalkLost);
+  if (Talk && gone) talk(selSide, TalkLost);
 }
 
 // Infantry on a building that is not its side's: the building loses the unit's health in capture
@@ -1134,6 +1139,7 @@ static void startMatch(int map) {
   else if (map >= StoryMission) { mission = map - StoryMission + 1; map = missionByte(mission - 1, MisMap); }
   memset(&match, 0, sizeof(match));
   undone = 0;
+  kept.talkDay = 0;
   match.aiSide = NoAI;
   if (mission || vsAI) match.aiSide = 1;
   match.mission = mission;
@@ -1162,7 +1168,7 @@ static void endTurnMenu() {
   int8_t chosen = showBox(0, options, 53 | !!leads.who[side] << 1 | (match.aiSide != NoAI && aiLevel + undone < 2) << 3, ready, leads.who[side] ? SkillLabel + side * LabelSize : 0);   // BACK (4) and A (-1) close it
   if (chosen == 1) useSkill();
   if (chosen == 2) endTurn();
-  if (chosen == 3 && isYes(TX(LOCA_undoAsk))) { loadMatch(); undone = 1; startTurn(); }   // it saves again, so Continue does not bring the undo back
+  if (chosen == 3 && isYes(TX(LOCA_undoAsk))) { const int day = kept.talkDay; loadMatch(); undone = 1; kept.talkDay = day; startTurn(); }   // it saves again, so Continue does not bring the undo back
   if (chosen == 5 && isYes(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle))) winner = Quit;
   if (chosen == 0) {   // the first unit that can still act
     AWUnit *o = &unitOf(match.side, 0);
