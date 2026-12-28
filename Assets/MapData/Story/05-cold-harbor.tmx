@@ -7323,19 +7323,19 @@
   </object>
   <object id="1913" gid="84" type="player2" x="42" y="474" width="24" height="24">
    <properties>
-    <property name="day" type="int" value="11"/>
+    <property name="day" type="int" value="8"/>
     <property name="facing" type="int" value="0"/>
    </properties>
   </object>
   <object id="1914" gid="84" type="player2" x="42" y="498" width="24" height="24">
    <properties>
-    <property name="day" type="int" value="11"/>
+    <property name="day" type="int" value="8"/>
     <property name="facing" type="int" value="0"/>
    </properties>
   </object>
   <object id="1915" gid="68" type="player2" x="186" y="498" width="24" height="24">
    <properties>
-    <property name="day" type="int" value="11"/>
+    <property name="day" type="int" value="8"/>
     <property name="facing" type="int" value="1"/>
    </properties>
   </object>
