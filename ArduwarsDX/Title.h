@@ -47,7 +47,7 @@ static __attribute__((noinline)) void showScreen(uint32_t n) {
 // A screen of finished pictures is a net of places in the card's data part (tools/nets.py writes them with the rules of each screen).
 // A place is a run of pictures, one after the other: the first one (blocks from BakeBlock on) and how many, where it goes on after the last one and
 // with A, B, UP, DOWN, UP and DOWN at once (0: that button does nothing here, Beep: only its beep), the rows drawn, its colors, flags 1: B comes
-// before A when both are pressed in one picture. A way from Leave on leaves the screen with that number. A picture that is on screen already is
+// before A when both are pressed in one picture, 2: LEFT and RIGHT are UP and DOWN. A way from Leave on leaves the screen with that number. A picture that is on screen already is
 // not read again. Behind a place can lie 8 bytes for each of its pictures, for what the screen draws over it (more: where they lie, and the rows
 // of a new picture, 0 if it is the old one). `more` is called twice more, so a screen's own sounds start when they did with a loop of its own:
 // with Pressed when the buttons are read, before their ways, and with Came for a picture that is about to be drawn.
@@ -77,10 +77,12 @@ ROOM(menu, walk) static uint8_t walk(int at, void (*more)(int, int)) {
     nextPicture();
     more(own, Pressed);
     if (++t == int(place.run >> 24)) { t = 0; at = place.next; }
-    int b = buttonsNow & ~buttonsBefore & 15;   // A, B, UP, DOWN
+    int b = buttonsNow & ~buttonsBefore;
+    if (place.flags & 2) b |= b >> 2 & (UP_BUTTON | DOWN_BUTTON);
+    b &= 15;   // A, B, UP, DOWN
     if ((b & 12) == 12) b ^= 12 ^ 16;   // UP and DOWN at once: a way of its own
     for (int i = 0; i < 5; i++) {
-      const int k = i < 2 ? i ^ place.flags : i, to = place.to[k];
+      const int k = i < 2 ? i ^ (place.flags & 1) : i, to = place.to[k];
       if (!(b >> k & 1) || !to) continue;
       if (to != Beep) { at = to; t = 0; }
       playSound(k < 2 ? k ^ 1 : SoundCursor);   // A back, B confirm
@@ -90,9 +92,10 @@ ROOM(menu, walk) static uint8_t walk(int at, void (*more)(int, int)) {
   }
 }
 
-// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, OPTIONS as slices of their pictures, one under the other.
+// The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, HANDBOOK, OPTIONS as slices of their pictures, one under the other.
 // The chosen one is open and in color, the others are gray. Another entry: its slice opens while the old one closes. The names answer at once.
 // Films: for every entry 64 pictures round and round, 2 it goes with (DOWN), 2 (UP), 7 it comes with (DOWN), 7 (UP). The names are in them.
+// HANDBOOK, 8 pages in which Pip explains the rules, is only pictures and net (tools/nets.py, spikes/handbook of the workspace), it never leaves tileMenu.
 enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileOptions };
 DOOR(menu, uint8_t, tileMenu, (int chosen, bool saved), (chosen, saved))
 static uint8_t tileMenuIn(int chosen, bool saved) {   // the chosen entry on B, 255 on A
