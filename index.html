@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Arduwars DX (test build 0.0.10-test)</title>
+<title>Arduwars DX (test build 0.0.11-test)</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="data:,">
 <style>
@@ -20,9 +20,14 @@ button { font:inherit; color:inherit; background:none; border:0; padding:0; curs
 
 /* the case with the screen in it */
 #frame { flex:none; position:relative; width:calc(154 * var(--u)); height:calc(170 * var(--u)); background:url(case.png) 0 0 / 100% 100%; }
-#screen { position:absolute; left:calc(13 * var(--u)); top:calc(19 * var(--u)); width:calc(128 * var(--u)); height:calc(128 * var(--u)); overflow:hidden; background:var(--dark); touch-action:none; }
-#canvas { display:block; width:calc(128 * var(--u)) !important; height:calc(128 * var(--u) + 24px) !important; outline:0; image-rendering:pixelated; }   /* the player draws a line of its own under the picture, 24 high: cut off */
-#start { position:absolute; inset:0; background:url(start.png) 0 0 / 100% 100%; }
+#screen { position:absolute; left:calc(13 * var(--u)); top:calc(19 * var(--u)); width:calc(128 * var(--u)); height:calc(128 * var(--u)); background:var(--dark); touch-action:none; }
+/* the player draws 1 to 1, only the browser makes it bigger, in one step: every pixel gets the same size. Under the picture it has a line of its own, 24 high: cut off */
+#canvas { display:block; width:128px !important; height:152px !important; clip-path:inset(0 0 24px); transform:scale(var(--k)); transform-origin:0 0; outline:0; image-rendering:pixelated; }
+/* the screen's edge, pressed into the metal: a raised lip, the wall that goes down, a dark gap */
+#screen::before, #screen::after { content:""; position:absolute; pointer-events:none; border:var(--u) solid; }
+#screen::before { inset:calc(-3 * var(--u)); border-color:#a9a397 #55524e #3a3836 #8b867c; }
+#screen::after { inset:calc(-2 * var(--u)); border-color:#1c1b1c #706c66 #8b867c #2b2a2a; box-shadow:inset 0 0 0 var(--u) #121012; }
+#start { position:absolute; inset:0; z-index:1; background:url(start.png) 0 0 / 100% 100%; }
 #start.off { display:none; }
 
 /* a metal plate to press */
@@ -41,20 +46,21 @@ button { font:inherit; color:inherit; background:none; border:0; padding:0; curs
 
 /* touch */
 .pad { display:none; touch-action:none; flex:none; position:relative; width:calc(54 * var(--t)); height:calc(54 * var(--t)); z-index:1; }
+#dpad { width:calc(70 * var(--t)); height:calc(70 * var(--t)); background:url(disc.png) 0 0 / 100% 100%; }   /* the metal plate, the cross lies on it */
 .touch #side { display:none; }
 .touch { gap:0; }
 .touch .pad { display:block; }
-#dpad::before { content:""; position:absolute; inset:0; background:url(dpad.png) 0 0 / 100% 100%; translate:calc(var(--x, 0) * var(--t)) calc(var(--y, 0) * var(--t)); }   /* pressed, it goes one pixel that way */
+#dpad::before { content:""; position:absolute; inset:calc(8 * var(--t)); background:url(dpad.png) 0 0 / 100% 100%; translate:calc(var(--x, 0) * var(--t)) calc(var(--y, 0) * var(--t)); }   /* pressed, it goes one pixel that way */
 #dpad[data-on~=up] { --y:-1; } #dpad[data-on~=down] { --y:1; } #dpad[data-on~=left] { --x:-1; } #dpad[data-on~=right] { --x:1; } #dpad[data-on]:not([data-on=""])::before { filter:brightness(1.25); }
-.touch.tall { --t:min(3px, calc((100vw - 8px) / 108)); }
 .key { position:absolute; display:flex; align-items:center; justify-content:center; width:calc(28 * var(--t)); height:calc(28 * var(--t)); background:url(round.png) 0 0 / 100% 100%; touch-action:none; } .key[data-b=b] { right:0; top:0; } .key[data-b=a] { left:0; bottom:0; }
 .key[data-on]:not([data-on=""]) { filter:brightness(1.4); }
 .key .px { --u:var(--t); }
 .alone #side { display:none; }
 .touch.wide { justify-content:space-between; padding:0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left)); }
-.touch.wide #frame { margin:calc(-20 * var(--u)) calc(-13 * var(--u)); translate:0 calc(2 * var(--u)); }   /* the case may run out of the picture, the screen not */
-.touch.tall { flex-wrap:wrap; align-content:space-evenly; justify-content:space-around; }
-.touch.tall #frame { order:-1; margin:0 calc((100vw - 154 * var(--u)) / 2); }
+.touch.wide #frame { margin:calc(-18 * var(--u)) calc(-10 * var(--u)) calc(-22 * var(--u)); }   /* the case may run out of the picture, the screen not */
+.touch.tall { display:grid; grid-template:5fr auto 6fr auto 8fr / auto auto; justify-content:space-evenly; justify-items:center; align-items:center; padding-top:env(safe-area-inset-top); }   /* a little above the middle */
+.touch.tall #frame { grid-area:2 / 1 / 3 / 3; margin:0 -100px; }
+.touch.tall #dpad { grid-area:4 / 1; } .touch.tall #ab { grid-area:4 / 2; }
 </style>
 </head>
 <body>
@@ -115,15 +121,24 @@ const Game = {
   open: () => !$('#start').classList.contains('off'),
 };
 
-// The biggest picture that fits. Whole screen pixels for each pixel of the game where that loses little.
+// The biggest picture that fits, always with whole screen pixels for each pixel of the game: u for the game and the case, t for the touch buttons.
 function fit() {
-  const w = innerWidth, h = innerHeight, t = body.classList.contains('touch'), tall = h > w, alone = !t && w < h * 1.15;
-  body.classList.toggle('tall', t && tall); body.classList.toggle('wide', t && !tall); body.classList.toggle('alone', alone);
-  let u = t ? tall ? Math.min(w / 130, (h - 180) / 170) : Math.min(h / 130, (w - 6 * 54 - 16) / 130) : Math.min(h / 170, w / (alone ? 156 : 239));
-  const d = devicePixelRatio || 1, whole = Math.floor(u * d + .001) / d;
-  if (whole > u * .87) u = whole;
-  document.documentElement.style.setProperty('--u', Math.max(1, u) + 'px');
+  const w = innerWidth, h = innerHeight, touch = body.classList.contains('touch'), tall = h > w, alone = !touch && w < h * 1.15;
+  body.classList.toggle('tall', touch && tall); body.classList.toggle('wide', touch && !tall); body.classList.toggle('alone', alone);
+  const d = devicePixelRatio || 1, whole = v => Math.max(1, Math.floor(v * d + .001) / d), css = getComputedStyle(body), edge = parseFloat(css.paddingLeft) + parseFloat(css.paddingRight), high = h - parseFloat(css.paddingTop);
+  let t = 3, u;
+  if (touch && tall) {
+    const room = () => Math.min(w / 134, (high - 16 - 70 * t) / 170);   // the case may run out at the sides, the screen and its edge not
+    t = whole(Math.min(3, (w - 8) / 126)); u = whole(room());
+    if (u < t) { t = whole(Math.max(u, Math.min(t, 8 / 3))); u = Math.min(t, room()); }   // a low window: smaller buttons, but never too small for a thumb
+  } else if (touch) { t = whole(w < 720 ? 2.5 : 3); u = Math.min(h / 134, (w - edge - 124 * t) / 134); }
+  else u = Math.min(h / 170, w / (alone ? 156 : 239));
+  u = whole(u);
+  for (const [k, v] of [['--u', u + 'px'], ['--t', t + 'px'], ['--k', u]]) document.documentElement.style.setProperty(k, v);
+  const at = $('#frame').style; at.left = at.top = 0;   // and the picture starts on a whole pixel of the page: the browser puts it there anyway, the border would stay behind
+  const r = $('#screen').getBoundingClientRect(), off = v => Math.round(v) - v + 'px'; [at.left, at.top] = [off(r.left), off(r.top)];
 }
+$('#canvas').getBoundingClientRect = () => new DOMRect(0, 0, 128, 152);   // the player asks here how big to draw
 if (matchMedia('(hover: none) and (pointer: coarse)').matches) body.classList.add('touch');
 addEventListener('touchstart', () => { if (!body.classList.contains('touch')) { body.classList.add('touch'); fit(); dispatchEvent(new Event('resize')); } }, { passive: true });
 addEventListener('resize', fit); fit();
