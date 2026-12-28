@@ -9,8 +9,8 @@ const uint8_t unitMove[KindCount] = { 3, 2, 5, 3, 3,  7, 5, 7, 4, 4, 3, 3, 4,  6
 // (machine gun, cannon, big gun, rocket, bomb).
 const uint8_t unitSounds[KindCount] = { 0x00, 0x03, 0x00, 0x02, 0x02,  0x10, 0x14, 0x10, 0x11, 0x11, 0x12, 0x13, 0x13,  0x20, 0x30, 0x34, 0x20,  0x42, 0x42, 0x40, 0x40 };
 
-// Terrain kinds (tools/mapconv.py): 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill.
-// The move range adds 7: a shipyard, land for land units and water for ships.
+// Terrain kinds (tools/mapconv.py): 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill, 7 Wall: only planes cross it.
+// In the move range 7 is a shipyard, land for land units and water for ships.
 // Where each class of unit may go, one bit per terrain kind.
 // ponytail: other buildings are not checked. A ship may enter a building that stands on water.
 constexpr uint8_t Shipyard = 7;
@@ -227,7 +227,8 @@ static void fillWindow() {
   for (int i = 0; i < RangeTiles; i++) {
     const int c = rangeC + i % RangeSize, r = rangeR + i / RangeSize;
     int g = unsigned(c) < mapW && unsigned(r) < mapH ? terrainAt(c, r) : 15;
-    if (g < 8 && buildingAt(c, r) != 255 && bldKind == 4) g = Shipyard;
+    if (g == 7) g = isPlane(u.kind()) ? 0 : 15;   // a wall
+    else if (g < 8 && buildingAt(c, r) != 255 && bldKind == 4) g = Shipyard;
     if (g < 8) g = terrainBits(u.kind()) >> g & 1 ? isPlane(u.kind()) ? 0 : g : 15;
     way[i] = g;
   }
@@ -429,7 +430,7 @@ static bool lineOfSight(int c0, int r0, int c, int r, int side) {
     if (e2 <= dx) { err += dx; r0 += sy; }
     if (c0 == c && r0 == r) return true;
     uint8_t g = terrainAt(c0, r0);
-    if (g == 2 || g == 6 || unitAt(side ^ 1, c0, r0) != 255) return false;
+    if (g == 2 || g > 5 || unitAt(side ^ 1, c0, r0) != 255) return false;
     if (g == 1 && ++forests == 3) return false;
   }
 }

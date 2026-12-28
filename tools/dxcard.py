@@ -273,7 +273,7 @@ def mapArt(mapsDir):   # the terrain's gray sheet and pictures, the buildings'
     colored = color.cells(color.art('tiles.png'), 48, 64)
     slots = [*range(S.TerrainTiles), *S.ExtraSlots]; assert len(gray) == len(slots)
     terrain = [colored[i].crop((0, 16, 48, 64)) for i in slots]
-    terrain += [colored[i].crop((0, 16, 48, 64)) for i in S.HillArt]   # after the tiles: bake() lays them on the plains and their ground textures
+    terrain += [colored[i].crop((0, 16, 48, 64)) for i in (*S.HillArt, *S.WallArms)]   # after the tiles: bake() lays them on the plains and their ground textures
     sheet = [colored[i] for i in (*range(S.TerrainTiles, S.TerrainTiles + 10), *S.NewHQSlots)]
     buildings = sheet[:S.SheetHQ2] + [sheet[S.SheetLab], sheet[S.SheetHQ2], ImageOps.mirror(sheet[4])]
     return gray, terrain, buildings + [Image.new('RGBA', (48, 64))] * (S.NewHQ1 - len(buildings)) + sheet[-2:]
@@ -380,9 +380,7 @@ def main(names):
         ram += late
         sb = place(picture, its)
         routeAt = len(routeData)
-        kinds = [g & 7 for g in grid]
-        for b in blds:
-            if b[2] == 4: kinds[b[1] * w + b[0]] = 7   # as mapconv.main
+        kinds = mapconv.kindsFor(w, [g & 7 for g in grid], blds)
         routeData += mapconv.routes(w, h, kinds, blds)
         records.append(struct.pack('<4B2IH2x', w, h, len(blds), bool(mapfog.objects(path)), sb, routeAt, len(ram))   # AWMapHeader
                        + bytes(start) + goal + bytes([at & 255, at >> 8]) + ram)

@@ -434,12 +434,12 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
 const TERRAIN = [
   ['.', 'Plains', 15, 'Open ground. Turns water into land.'], ['g', 'Grass 1', 20, 'Plains with grass. Plays like plains'], ['t', 'Tree', 16, 'A lone tree. Counts as forest'], ['f', 'Forest', 17, 'Hides units. Costs 1 more move to leave.'],
   ['^', 'Hill', 18, 'Costs 1 more move to leave.'], ['M', 'Mountain', 19, 'Units leave it with 2 moves at most.'], ['~', 'Water', 0, '1 tile wide becomes a river.'],
-  ['=', 'Road', 25, 'Joins by itself. A bridge over water.'],
+  ['=', 'Road', 25, 'Joins by itself. A bridge over water. Through a wall it gets a gate.'], ['W', 'Wall', 785, 'Only planes and helicopters cross it. In fog it hides what is behind it. Joins by itself, to mountains and hills too.'],
   // decoration tiles (slots 50-53 of tiles.png): looks only, no new rules
   ['T', 'Two trees', 50, 'Two small trees. Counts as forest'], ['F', 'Field', 51, 'Farm field, furrows along the columns. Plays like plains. Fields next to each other join up'],
   ['E', 'Field 2', 52, 'Farm field, furrows along the rows. Plays like plains. Fields next to each other join up'], ['p', 'Grass 2', 53, 'A second grass tile, plains with your own grass details. Plays like plains'],
 ];
-const GROUPS = [['terrainTools', '. ~'], ['landTools', '= f ^ M']];   // Grass (one random tool of g and p) is added to the scenery group first; trees (t, T) have no tool, old maps still show them   // palette groups: terrain characters in order, scenery pieces follow Field 2
+const GROUPS = [['terrainTools', '. ~'], ['landTools', '= f ^ M W']];   // Grass (one random tool of g and p) is added to the scenery group first; trees (t, T) have no tool, old maps still show them   // palette groups: terrain characters in order, scenery pieces follow Field 2
 // Scenery pieces (slots 54-58 and 91-98 of tiles.png): free objects placed at any pixel, no rules. [name, hint]. Stored as [kind, x, y] in the .tmx object space of buildings.
 const SCENERY = [['Barn', 'On land. Drag to adjust.'], ['Ruin 1', 'On land. Drag to adjust.'],
   ['Ruin 2', 'On land. Drag to adjust.'], ['Ruin 3', 'On land. Drag to adjust.'],
@@ -480,7 +480,7 @@ let soilKind = SOIL;   // the direction the inspector remembers
 const TEX = k => TEXTURES.includes(k), texBase = k => TEX_BASE[TEXTURES.indexOf(k)];
 const GROUND = k => k === DIRT || TEX(k);   // pieces painted by tiles, one on a tile middle
 const FLATGROUND = ch => ['.', 'g', 'p', 'F', 'E'].includes(ch);   // where a dirt road goes
-const ROUGH = ch => ['t', 'T', 'f', '^', 'M'].includes(ch);   // forest, hill, mountain: a ground texture shows where the tile shows grass
+const ROUGH = ch => ['t', 'T', 'f', '^', 'M', 'W'].includes(ch);   // forest, hill, mountain, wall: a ground texture shows where the tile shows grass
 const texGround = ch => FLATGROUND(ch) || ROUGH(ch);   // the tiles a texture lies on, besides flat roads
 const brush = { size: 2.5, density: 5, lone: true, two: true };   // the Trees brush: radius in tiles, trees per stamp, which variants
 const BUILDINGS = [ // name, tile in buildings.png, hint
@@ -493,7 +493,7 @@ const bpic = (k, own, look) => k !== 'HQ' ? BUILDINGS.find(b => b[0] === k)[1] :
 const faceOf = u => Number.isInteger(u[6]) && u[6] >= 0 && u[6] <= 3 ? u[6] : -1;   // -1: it faces the enemy HQ
 const unitSrc = u => { const f = faceOf(u); return f < 0 ? [0, u[1] === 2] : [FACE_COL[f], false]; };   // [column, mirrored]
 const PRICE = [10, 30, 60, 40, 50, 60, 120, 60, 60, 150, 90, 150, 220, 80, 120, 180, 100, 90, 30, 50, 40]; // hundreds (Rules.h unitPrice)
-const SHIP = new Set([14, 15, 16, 17]);
+const SHIP = new Set([14, 15, 16, 17]), PLANE = new Set([10, 11, 12, 13]);
 const OLD_UNIT = { CRUISER: 'AIRLIFT', BATTLESHIP: 'CRUISER', TRANSPORT: 'BATTLESHIP' };   // maps saved in a browser before the fix called kinds 13, 14, 15 Cruiser, Battleship, Transport
 const OWNER = ['', 'player1', 'player2'];
 const SIDE = ['neutral', 'Player 1', 'Player 2'];   // in VS AI maps player 2 is the Enemy
@@ -568,7 +568,15 @@ function pieceOk(m, p, g, tiles) {   // barns and ruins stand on land, a buoy on
 // Ground textures lie on patch grids: the map's own tiles, or a grid moved off the tile middles, the same way for a whole patch (free placement).
 const shiftOf = p => { const [c, r] = pieceCell(p); return [p[1] - 24 * c - 24, p[2] - 24 * r - 24]; };
 const onGrid = p => shiftOf(p).every(v => !v);
-const flatRoad = (g, c, r) => g[r]?.[c] === '=' && [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].every(([i, j]) => at(g, i, j) !== 'b');   // a road tile that is no ramp and no bridge on land
+// A road that goes through a wall gets a gate: a wall on both sides, or a wall and a mountain or hill. 10: the road runs along the rows, 5: along the columns.
+// A road that runs between two walls has one gate only, at its first tile.
+const gateAt = (g, c, r) => {
+  const road = (i, j) => ['=', 'b'].includes(at(g, i, j)), wall = (i, j) => at(g, i, j) === 'W';
+  const between = (i, j, u, v) => road(i, j) && (wall(i - u, j - v) || wall(i + u, j + v)) && [at(g, i - u, j - v), at(g, i + u, j + v)].every(ch => ['W', '^', 'M'].includes(ch));
+  if (at(g, c, r) !== '=' || [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].some(([i, j]) => at(g, i, j) === 'b')) return 0;   // a ramp to a bridge has none
+  return between(c, r, 1, 0) && (road(c, r - 1) || road(c, r + 1)) && !between(c, r - 1, 1, 0) ? 10 : between(c, r, 0, 1) && (road(c - 1, r) || road(c + 1, r)) && !between(c - 1, r, 0, 1) ? 5 : 0;
+};
+const flatRoad = (g, c, r) => g[r]?.[c] === '=' && !gateAt(g, c, r) && [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].every(([i, j]) => at(g, i, j) !== 'b');   // a road tile that is no ramp and no bridge on land
 function texPatches(m, k) {   // shift "dx,dy" -> the painted tiles ("c,r") of texture k on that grid
   const out = new Map();
   for (const p of m.scenery || []) if (p[0] === k) { const s = shiftOf(p).join(); if (!out.has(s)) out.set(s, Object.assign(new Set(), { low: new Map() })); const q = pieceCell(p).join(','), o = out.get(s); o.add(q); if (p[5]) o.low.set(q, p[5]); }   // low: the tiles whose texture lies below roads, hills and mountains (1), or off the roads (2)
@@ -663,7 +671,7 @@ function wallsOf(m) {
   for (let r = 0; r < m.h; r++) for (let c = 0; c < m.w; c++) {
     const [x, y] = isoPos(m, c, r), t = tiles[r * m.w + c], ch = g[r][c], land = landBridge(g, c, r);
     if (MOUND(ch)) walls.push([x, y, c, r, q => drawMound(q, ch === 'M' ? 3 : 0, x, y)]);
-    if (ch === '=') { const mask = raisedMask(t); if (mask) walls.push([x, y, c, r, q => q.drawImage(mask, x, y)]); }
+    if (ch === '=' || ch === 'W') { const mask = raisedMask(t); if (mask) walls.push([x, y, c, r, q => q.drawImage(mask, x, y)]); }
     const deck = ch === 'b' ? (jointSlot(g, c, r) ? jointSlot(g, c, r) - 40 : bridgeTile(g, c, r)) : land ? (land === 7 ? 59 : 60) : null;
     if (deck !== null) walls.push([x, y - 16, c, r, q => drawBuilding(q, deck, x, y - 16)]);
   }
@@ -790,6 +798,7 @@ function tileIds(m) {
       const ramp = landBridge(g, c, r) ? null : [[c + 1, r, 36], [c - 1, r, 37], [c, r + 1, 38], [c, r - 1, 39]]
         .find(([i, j]) => at(g, i, j) === 'b');
       if (ramp) { out.push(ramp[2]); continue; }
+      const gate = gateAt(g, c, r); if (gate) { out.push(gate === 10 ? 796 : 797); continue; }   // tools/mapconv.py Gates
       const nb = [[c, r - 1, 8], [c + 1, r, 4], [c, r + 1, 2], [c - 1, r, 1]];
       let n = 0;
       for (const [i, j, bit] of nb) if (road(i, j)) n |= bit;
@@ -799,7 +808,8 @@ function tileIds(m) {
       for (const [i, j, bit] of nb) if (!inMap(i, j)) { if (ov === 1 || (ov !== 0 && (n & opp[bit]))) n |= bit; else n &= ~bit; }
       let d = 0; for (const [i, j, bit] of nb) if ((n & bit) && dirt.has(i + ',' + j)) d |= bit;   // the sides that lead into a dirt road
       out.push(d ? ROAD_ENDS[n * 16 + d] : 20 + (n || 15));
-    } else out.push(DECOR[ch] ?? { '.': 15, g: 20, t: 16, f: 17, '^': 18, M: 19 }[ch] ?? 15);
+    } else if (ch === 'W') out.push(780 + [[c, r - 1, 8], [c + 1, r, 4], [c, r + 1, 2], [c - 1, r, 1]].reduce((n, [i, j, bit]) => ['W', '^', 'M'].includes(at(g, i, j)) || gateAt(g, i, j) === (bit & 5 ? 10 : 5) ? n | bit : n, 0));   // the concrete wall by the sides it joins (tools/mapconv.py Walls)
+    else out.push(DECOR[ch] ?? { '.': 15, g: 20, t: 16, f: 17, '^': 18, M: 19 }[ch] ?? 15);
   }
   for (const [k, [a, id]] of Object.entries(m.keep || {})) {
     const [c, r] = k.split(',').map(Number);
@@ -921,7 +931,7 @@ function fromTmx(text, name) {
   const ids = doc.querySelector('layer data').textContent.split(',').map(s => +s.trim() - tf);
   const g = Array.from({ length: h }, (_, r) => Array.from({ length: w }, (_, c) => {
     const t = ids[r * w + c];
-    return t < 15 || (t >= 59 && t <= 90) ? '~' : Object.keys(DECOR).find(k => DECOR[k] === t) || (t === 16 ? 't' : t === 17 ? 'f' : t === 18 ? '^' : t === 19 ? 'M' : t === 20 ? 'g' : (t >= 21 && t <= 39) || (t >= 460 && t <= 524) ? '=' : '.');
+    return t < 15 || (t >= 59 && t <= 90) ? '~' : Object.keys(DECOR).find(k => DECOR[k] === t) || (t === 16 ? 't' : t === 17 ? 'f' : t === 18 ? '^' : t === 19 ? 'M' : t === 20 ? 'g' : (t >= 21 && t <= 39) || (t >= 460 && t <= 524) || t === 796 || t === 797 ? '=' : t >= 780 && t <= 795 ? 'W' : '.');
   }));
   const m = blankMap(name, w, h);
   m.money = [1000, 1000];   // a file without the settings plays with 1,000 (tools/mapconv.py)
@@ -1068,7 +1078,11 @@ function drawIso() {
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h) { const [x, y] = isoPos(m, c, r), t = [18, 19].includes(tiles[r * m.w + c]) ? 15 : tiles[r * m.w + c]; if (lay && stands(t)) stand(k => drawTerrain(k, t, x, y)); else drawTerrain(ictx, t, x, y); } }
     for (const t of textures) if (t[5] + t[6] === s) drawTexPart(ictx, m, t);   // ground pieces lie on their own tile, textures in slot order under a dirt road
     for (const p of m.scenery) if (p[0] === DIRT) { const [c, r] = pieceCell(p); if (c + r === s) drawPiece(ictx, DIRT, ...pieceXY(m, p), dirtSlot(m, g, dirt, c, r)); }
-    for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && [18, 19].includes(tiles[r * m.w + c])) { const [x, y] = isoPos(m, c, r); stand(k => drawMound(k, tiles[r * m.w + c] === 19 ? 3 : m.hills?.[c + ',' + r] ?? hillLook(looks[c + ',' + r] || 0), x, y)); } }
+    for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && [18, 19].includes(tiles[r * m.w + c])) { const [x, y] = isoPos(m, c, r); const arms = first => [[c - 1, r, 4], [c, r - 1, 2], [c, r + 1, 8], [c + 1, r, 1]].forEach(([i, j, side], n) => {   // the walls beside it run on into it (tools/mapconv.py arms)
+          const t = i >= 0 && j >= 0 && i < m.w && j < m.h ? tiles[j * m.w + i] : 0;
+          if (n >> 1 === first && t >= 780 && t <= 795 && t - 780 & side) stand(k => k.drawImage(art.tiles, ...slot(798 + (tiles[r * m.w + c] === 18 ? 4 : 0) + n), 48, 64, x, y - 16, 48, 64), x, y);
+        });
+        arms(0); stand(k => drawMound(k, tiles[r * m.w + c] === 19 ? 3 : m.hills?.[c + ',' + r] ?? hillLook(looks[c + ',' + r] || 0), x, y)); arms(1); } }
     for (const [d, , p] of pieces) if (FLAT.has(p[0]) && Math.min(d + 1, m.w + m.h - 2) === s) drawPlaced(ictx, m, p);   // flat pieces lie on the ground: after the tiles around them, so no tile in front cuts them
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && g[r][c] === 'b') { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, jointSlot(g, c, r) ? jointSlot(g, c, r) - 40 : bridgeTile(g, c, r), x, y - 16)); } }
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && landBridge(g, c, r)) { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, landBridge(g, c, r) === 7 ? 59 : 60, x, y - 16)); } }
@@ -1158,7 +1172,7 @@ function erase(c, r, pi = -1, cats = 'bus') {   // cats: which kinds may go (b b
   if (di >= 0) { cur.scenery.splice(di, 1); selPiece = null; osel = new Set(); return true; }
   return clearGround(c, r, cats);
 }
-const CLEARABLE = 'tTf^M=gpFEb';   // the landscape, grass and field tiles the eraser takes back to plains (a bridge back to water)
+const CLEARABLE = 'tTf^MW=gpFEb';   // the landscape, grass and field tiles the eraser takes back to plains (a bridge back to water)
 function clearGround(c, r, cats) {
   if (!cats.includes('l')) return false;
   const ch = at(rows(cur), c, r);
@@ -1183,11 +1197,16 @@ function apply(c, r, first, right, pi) {
     // water keeps its place: only plains (land again) and road (a bridge) change it
     const tv = tool.v;
     if (WET(here) && !['.', '=', '~'].includes(tv)) { if (first) say(`${NAMES[tv]} cannot go on water. Paint plains first.`); return false; }
+    if (tv === 'W' && here === '=') {   // a wall drawn across a road leaves it open: that becomes the gate
+      const g = rows(cur), road = (i, j) => ['=', 'b'].includes(at(g, i, j));
+      if (road(c - 1, r) && road(c + 1, r) || road(c, r - 1) && road(c, r + 1)) { if (first) say('The road stays: with a wall on both sides it gets a gate. Erase the road to close it.'); return false; }
+    }
     const ch = tv === '=' && WET(here) ? 'b' : tv; // a road over water is a bridge
     const changed = setCell(c, r, ch);
     const n = cur.scenery.length;   // a piece on this tile that no longer fits the ground goes: barns and ruins on water, a buoy on land
     cur.scenery = cur.scenery.filter(p => { const [pc, pr] = pieceCell(p); return CUSTOM(p[0]) || pc !== c || pr !== r || (p[0] === BUOY ? ch === '~' : (!GROUND(p[0]) || (p[5] === 1 && ch === '=' || p[5] && ['^', 'M'].includes(ch))) && !WET(ch)); });   // painting ground takes a dirt road and ground textures away, but a texture below roads, hills and mountains stays under a new one
     const gone = cur.scenery.length !== n; if (gone) selPiece = null;
+    if (ch === 'W' && bi >= 0) { cur.buildings.splice(bi, 1); return true; }   // nothing stands on a wall
     if (WET(ch) && bi >= 0 && cur.buildings[bi][0] !== 'SHIPYARD') { cur.buildings.splice(bi, 1); return true; }
     if (!WET(ch) && bi >= 0 && cur.buildings[bi][0] === 'SHIPYARD') { cur.buildings.splice(bi, 1); return true; }
     return changed || gone;
@@ -1205,7 +1224,7 @@ function apply(c, r, first, right, pi) {
   if (tool.kind === 'building') {
     if (tool.v === 'SHIPYARD' && !shipyardPlace(cur, c, r)) { say('A shipyard stands on the coast: a water tile with land on one side.'); return false; }
     if (tool.v !== 'SHIPYARD' && WET(at(rows(cur), c, r))) { say('Buildings cannot stand on water. Paint plains first.'); return false; }
-    if (tool.v !== 'SHIPYARD' && ['t', 'f', 'T'].includes(at(rows(cur), c, r))) setCell(c, r, '.'); // a building clears trees under it, on a hill or mountain it stands higher
+    if (tool.v !== 'SHIPYARD' && ['t', 'f', 'T', 'W'].includes(at(rows(cur), c, r))) setCell(c, r, '.'); // a building clears trees and walls under it, on a hill or mountain it stands higher
     if (tool.v === 'HQ' && owner) cur.buildings = cur.buildings.filter(b => !(b[0] === 'HQ' && b[1] === owner));
     const i = cur.buildings.findIndex(b => b[2] === c && b[3] === r);
     const nb = [tool.v, owner, c, r, i >= 0 && cur.buildings[i][4] ? 1 : 0, ...(tool.v === 'HQ' && toolBunker ? [1] : [])];   // the inspector's HQ picture
@@ -1675,7 +1694,7 @@ function selEntries(a) {
   const row = i => ['s:' + i, pieceName(cur.scenery[i][0]), CLOUD(cur.scenery[i][0]) ? 'Fog above everything' : 'Scenery piece', 0, 's'], cloud = i => CLOUD(cur.scenery[i][0]);   // clouds first
   return [...a.s.filter(cloud).map(row), ...a.b.map(o => [objKey('b', o[2], o[3]), nice(o[0]), side(o), o[1], 'b']), ...a.u.map(o => [objKey('u', o[2], o[3]), nice(o[0]), side(o), o[1], 'u']), ...a.l.map(([c, r]) => [objKey('l', c, r), NAMES[at(rows(cur), c, r)], `Landscape · column ${c}, row ${r}`, 0, 'l']), ...a.s.filter(i => !cloud(i)).map(row)];
 }
-const landAt = (c, r) => { const ch = at(rows(cur), c, r); return !!ch && 'tTf^M=b'.includes(ch); };   // is there a road, bridge, forest, hill or mountain
+const landAt = (c, r) => { const ch = at(rows(cur), c, r); return !!ch && 'tTf^MW=b'.includes(ch); };   // is there a road, bridge, forest, hill or mountain
 function selItems(s = sel, o = osel) {   // l: the landscape of the selected tiles, [column, row]
   const out = { b: [], u: [], s: [], l: [] };
   if (!cur) return out;
@@ -1750,7 +1769,7 @@ function moveObjs(m, keys, dc, dr) {
     if (o[2] < 0 || o[3] < 0 || o[2] >= m.w || o[3] >= m.h) return null;
     const list = t === 'b' ? m.buildings : m.units;
     if (list.some(x => x !== o && x[2] === o[2] && x[3] === o[3])) return null;
-    if (t === 'b' && (o[0] === 'SHIPYARD' ? !shipyardPlace(m, o[2], o[3], tiles) : WET(g[o[3]][o[2]]))) return null;
+    if (t === 'b' && (o[0] === 'SHIPYARD' ? !shipyardPlace(m, o[2], o[3], tiles) : WET(g[o[3]][o[2]]) || g[o[3]][o[2]] === 'W')) return null;
   }
   return { m, next };
 }
@@ -1872,6 +1891,8 @@ function checks() {   // story maps (01-first-light) never show their name in th
   if (badPieces) out.push(`${badPieces} scenery piece${badPieces > 1 ? 's stand' : ' stands'} on the wrong ground (orange cross). The build stops: barns and ruins stand on land, a dirt road and ground textures on plains, grass or fields, a buoy on the sea.`);
   const bad = m.units.filter(([k, , c, r]) => SHIP.has(UNITS.indexOf(k)) !== (g[r][c] === '~'));
   if (bad.length) out.push(`${bad.length} start unit${bad.length > 1 ? 's stand' : ' stands'} on the wrong ground (ships on water, the rest on land).`);
+  const walled = m.units.filter(([k, , c, r]) => g[r][c] === 'W' && !PLANE.has(UNITS.indexOf(k))).length;
+  if (walled) out.push(`${walled} unit${walled > 1 ? 's stand' : ' stands'} on a wall. The build stops: only planes and helicopters can be there.`);
   if (m.money.some(v => v % 100)) out.push('Money counts in hundreds. The game drops the rest.');
   out.push(...goalOf(m).problems);
   const cost = [1, 2].map(o => m.units.filter(u => u[1] === o && !u[5]).reduce((s, u) => s + PRICE[UNITS.indexOf(u[0])] * 100, 0));

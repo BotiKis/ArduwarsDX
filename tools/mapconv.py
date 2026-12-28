@@ -68,6 +68,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from graysprite import convert, lit, shade, LAYERS
 
 MaxSize, MaxBuildings = 32, 48
+FirstPlane, FirstShip = 13, 17   # Match.h
 MaxUnits, FullHealth, MountainTile = 24, 10, 19   # Match.h, Rules.h, the mountain tile of tiles.tsx
 HillTile = 18
 BuildingKinds = ['HQ', 'City', 'Workshop', 'Airport', 'Shipyard', 'Lab']
@@ -77,9 +78,12 @@ YardMirror = HQ2 + 1       # the shipyard mirrored, for coasts with the water on
 TerrainTiles = 40   # tiles.tsx: terrain first, then the building pictures:
 SheetHQ2, SheetLab, SheetBridge = 5, 6, 7   # counted after the terrain (player 2's HQ stayed at 5 for the old maps)
 RoadEnds = range(460, 525)   # the road end tiles: a paved road tile worn away toward the dirt road it leads into (sources/dirt-roads/roadends.py)
-ExtraSlots = list(range(50, 54)) + list(range(59, 91)) + list(RoadEnds)   # decoration tiles (50-53), the river tiles (59-90) and the road ends as tile layer ids, terrain ids 40 and up inside the baker
+Walls = range(780, 796)   # DX: the concrete wall by the sides with wall behind them (780 + NE 8, SE 4, SW 2, NW 1), sources/wall/tiles.py. Only in the color sheet
+Gates = {796: 30, 797: 25}   # DX: the gate where a road goes through a wall, a road for the rules -> the road tile under it. Along the rows, along the columns (sources/wall/gates.py)
+WallArms = range(798, 806)   # DX: a wall runs on into the mountain (4) or hill (4) beside it: its arm on that tile, from NW, NE, SW, SE
+ExtraSlots = list(range(50, 54)) + list(range(59, 91)) + list(RoadEnds) + list(Walls) + list(Gates)   # decoration tiles (50-53), the river tiles (59-90) and the road ends as tile layer ids, terrain ids 40 and up inside the baker
 MapKinds = [0, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 3, 6, 4]   # the unit numbers of units.tsx, which stand in the map files and never change, as the game's kinds (Match.h)
-ExtraKinds = [1, 0, 0, 0] + [4] * 32 + [5] * len(RoadEnds)   # their terrain kinds: 50 two trees forest, 51 and 52 fields, 53 grass 2 plains, rivers and mouths shore, road ends road
+ExtraKinds = [1, 0, 0, 0] + [4] * 32 + [5] * len(RoadEnds) + [7] * len(Walls) + [5] * len(Gates)   # their terrain kinds: 50 two trees forest, 51 and 52 fields, 53 grass 2 plains, rivers and mouths shore, road ends road, walls wall
 ExtraId = {s: TerrainTiles + i for i, s in enumerate(ExtraSlots)}
 RiverIds = range(ExtraId[59], ExtraId[90] + 1)   # glints on their water too
 # scenery pieces by slot of tiles.png (gid = slot + 1): the buoy goes on sea, the others on land
@@ -102,7 +106,7 @@ def picture(k, o, m=0): return (NewHQ2 if o == 2 else NewHQ1) if m == 2 else HQ2
 LandBridge = (99, 100)   # slots of the bridge on land: along the columns, along the rows
 BridgeJoints = tuple(range(101, 110))   # bridge pieces over water for corners, T junctions and the crossing: the road tiles raised (same script)
 Road, Bridge = 5, 8   # Bridge: bit 3 of a tile's byte, the game lifts units there
-# Terrain kind per terrain tile id, for the rules. 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill.
+# Terrain kind per terrain tile id, for the rules. 0 Plains, 1 Forest, 2 Mountain, 3 Sea, 4 Shore, 5 Road, 6 Hill, 7 Wall.
 # Tiles 36-39 are ramps: along the columns up to +c, to -c, along the rows up to +r, to -r.
 def terrainKind(t):
     if t >= TerrainTiles: return ExtraKinds[t - TerrainTiles]
@@ -125,7 +129,7 @@ def loadTileset(tsx):
 def loadSheet(mapsDir):
     # tiles.tsx: the terrain tiles (cut to their 48x48 art) and the building pictures (48x64)
     sheet = loadTileset(os.path.join(mapsDir, 'tiles.tsx'))
-    extra = [sheet[i] for i in ExtraSlots] if len(sheet) > ExtraSlots[-1] else []
+    extra = [sheet[15 if i >= Walls[0] else i] for i in ExtraSlots] if len(sheet) > RoadEnds[-1] else []   # the gray sheet has no walls and gates
     return [t.crop((0, 16, 48, 64)) for t in sheet[:TerrainTiles] + extra], sheet[TerrainTiles:TerrainTiles + 10] + [sheet[i] for i in NewHQSlots]
 
 def cutTop(t):
@@ -297,7 +301,7 @@ def loadMap(tmx, terrain, buildings):
     gids = [int(v) for v in data.text.replace('\n', '').split(',')]
     tiles = [g - firstgid['tiles.tsx'] for g in gids]
     tiles = [ExtraId.get(t, t) for t in tiles]   # decoration slots 50-53 are terrain ids 40-43, river slots 59-90 are 44-75
-    if len(tiles) != w * h or not all(0 <= t < TerrainTiles + len(ExtraSlots) for t in tiles): fail('every tile of the tile layer must be terrain (tiles 0-39, the decoration tiles 50-53, the river tiles 59-90 or the road ends 460-524)')
+    if len(tiles) != w * h or not all(0 <= t < TerrainTiles + len(ExtraSlots) for t in tiles): fail('every tile of the tile layer must be terrain (tiles 0-39, the decoration tiles 50-53, the river tiles 59-90, the road ends 460-524 or the walls and gates 780-797)')
     blds, decks = [], []
     # the object layers "units" (a story map's start units) and "Goal" (its escort goal tile): tools/story.py reads them
     for obj in (o for g in root.findall('objectgroup') if g.get('name') not in ('units', 'Scenery', 'Goal', 'Custom', 'Clouds') for o in g.findall('object')):
@@ -322,6 +326,7 @@ def loadMap(tmx, terrain, buildings):
         owner = obj.get('type', obj.get('class', ''))
         if owner not in Owners: fail(f'building {obj.get("id")}: Class must be player1, player2 or empty, not "{owner}"')
         if not (0 <= c < w and 0 <= r < h): fail(f'building {obj.get("id")} stands outside the map')
+        if terrainKind(tiles[r * w + c]) == Wall: fail(f'building {obj.get("id")} stands on a wall at {c},{r}')
         if any(b[0] == c and b[1] == r for b in blds): fail(f'two buildings on tile {c},{r}')
         # picture top left on the map picture: Tiled draws a tile object with its bottom middle at the point,
         # moved by the tileset's tile offset (0, 8). Map picture y = Tiled y + 16 (tile pictures are 48 tall).
@@ -349,7 +354,7 @@ def texGround(i, j, w, h, tiles, decks):
     # what a ground texture finds on tile (i, j): 'land' (plains, grass, fields, and forest, hill, mountain: there it shows only where the tile shows grass, onRough in bake()), 'road' (a flat road), or None
     if not (0 <= i < w and 0 <= j < h) or any(d[:2] == (i, j) for d in decks): return None
     t = tiles[j * w + i]
-    return 'land' if terrainKind(t) in (0, 1, 2, 6) else 'road' if t in FlatRoads else None
+    return 'land' if terrainKind(t) in (0, 1, 2, 6, 7) else 'road' if t in FlatRoads else None
 
 def loadScenery(tmx, w, h, tiles, decks=()):
     # the pieces of the object layer "Scenery": (slot, left, top, sort key x + y), and the ground texture pieces that
@@ -527,6 +532,7 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
     tall = {t: cutTop(terrain[t]) is not None for t in set(tiles)} if lay or depth else {}
     lawn, solid, laid = depth and terrain[15].getpixel((24, 28))[:3], {}, depth and Image.new('L', pic.size)   # laid: the depth of `lay`
     high = {t: standing(terrain[t], lawn) for t in tall if tall[t]} if depth else {}
+    high.update({ExtraId[g]: raised(terrain[ExtraId[g]], terrain[road]) for g, road in Gates.items() if ExtraId[g] in high})   # the road under a gate is flat
     def mark(n, im, x, y, mask=None, to=depth, stands=True):
         if not depth: return
         if not mask:
@@ -539,7 +545,7 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
         if lay: lay.paste((0, 0, 0, 0), (x, y, x + art.width, y + art.height), art.getchannel('A').point(lambda a: 255 if a >= 128 else 0))
     def onRough(k, im, x, y, c, r):   # a ground texture on a forest, hill or mountain tile only where that tile shows grass: its trees and peaks stay in front
         t = tiles[r * w + c]
-        if k not in TextureSlots or terrainKind(t) not in ((1, 4) if mounds else (1, 2, 4, 6)): return im
+        if k not in TextureSlots or terrainKind(t) not in ((1, 4, 7) if mounds else (1, 2, 4, 6, 7)): return im
         u, v = x - (c - r) * 24 - (h - 1) * 24, y - (c + r) * 12   # the texture's corner on the tile's picture
         im = im.copy(); q = terrain[t].load(); p = im.load(); lawn = Grass if terrainKind(t) == 4 else (terrain[15].getpixel((24, 28)),)   # a coast tile: all its grass
         for j in range(im.height):
@@ -559,7 +565,7 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
     # Trees and houses stand up: only their own tile cuts them, so what lies behind them never does.
     walls, cuts = [], []   # cuts: the cut pictures stay, mark() knows a picture by its id
     if any(len(p) > 4 for p in scenery) or any(len(p) > 6 for p in parts):
-        masks = {t: mounds[0 if terrainKind(t) == 6 else 3].getchannel('A') if mounds and terrainKind(t) != 5 else raised(terrain[t], terrain[15]) for t in set(tiles) if terrainKind(t) in (2, 5, 6)}
+        masks = {t: mounds[0 if terrainKind(t) == 6 else 3].getchannel('A') if mounds and terrainKind(t) not in (5, 7) else raised(terrain[t], terrain[15]) for t in set(tiles) if terrainKind(t) in (2, 5, 6, 7)}
         walls = [((i % w - i // w) * 24 + (h - 1) * 24, (i % w + i // w) * 12, masks[t], (i % w, i // w)) for i, t in enumerate(tiles) if t in masks]
         walls += [((c - r) * 24 + (h - 1) * 24, (c + r) * 12 - 16, bridges[d].getchannel('A').point(lambda a: 255 if a >= 128 else 0), (c, r)) for c, r, d in decks]
     def below(im, x, y, tile=None):
@@ -586,9 +592,18 @@ def bake(w, h, tiles, blds, terrain, buildings, decks=(), bridges=(), scenery=()
         ground += [(k, onRough(k, below(im, x, y) if low else im, x, y, i, j), x, y) for k, i, j, im, x, y, *low in parts if i + j == s]
         for k, im, x, y in sorted(ground, key=lambda p: (p[0] not in TextureSlots, p[0])):
             pic.alpha_composite(im, (x, y))   # ground pieces lie on their own tile, textures in slot order under a dirt road: art of the tiles in front still covers them
+        def arms(c, hill, first):   # the walls beside a hill or mountain run on into it: the two arms behind it, then the two before it
+            r = s - c
+            for i, (dc, dr, side) in enumerate(((-1, 0, 4), (0, -1, 2), (0, 1, 8), (1, 0, 1))):
+                if i // 2 != first // 2 or not (0 <= c + dc < w and 0 <= r + dr < h): continue
+                t = tiles[(r + dr) * w + c + dc]
+                if terrainKind(t) == 7 and t - ExtraId[Walls[0]] & side: im = mounds[4 + 4 * hill + i]; stand(im, (c - r + h - 1) * 24, s * 12); mark(s + 8, im, (c - r + h - 1) * 24, s * 12)
         for c in range(w) if mounds else ():
+            k = terrainKind(tiles[(s - c) * w + c]) if 0 <= s - c < h else 0
+            if k in (2, 6): arms(c, k == 6, 0)
             if 0 <= s - c < h and terrainKind(tiles[(s - c) * w + c]) == 2: stand(mounds[3], (2 * c - s + h - 1) * 24, s * 12)
             if 0 <= s - c < h and terrainKind(tiles[(s - c) * w + c]) == 6: stand(mounds[hills.get((c, s - c), hillLook(looks.get((c, s - c), 0)))], (2 * c - s + h - 1) * 24, s * 12)
+            if k in (2, 6): arms(c, k == 6, 2)
         for k, px, py, key, *low in scenery:   # a flat piece lies over the diagonals before and after its own: right after the terrain of the next one
             if k in FlatSlots and min(min(max(round(key / 24 - 2), 0), w + h - 2) + 1, w + h - 2) == s: y = py + 48 - pieces[k].height; pic.alpha_composite(below(pieces[k], px, y) if low else pieces[k], (px, y))
         for c, r, d in decks:
@@ -670,6 +685,12 @@ def water(terrain):
 # a route ends soon after a mountain, as in the old game). A shipyard tile is open to every class (Rules.h).
 # Units do not block, unlike the old game's flood.
 ClassBits = [0b11100111, 0b11100011, 0b11111111, 0b10011000]
+Wall = 7   # terrainKind. routes() has the shipyard at 7: kindsFor() makes a wall 8, only planes cross it
+def kindsFor(w, kinds, blds):
+    kinds = [8 if k == Wall else k for k in kinds]
+    for b in blds:
+        if b[2] == 4: kinds[b[1] * w + b[0]] = 7   # Shipyard, as in Rules.h
+    return kinds
 FarAway = 127
 
 def leftAfter(t, left):
@@ -691,7 +712,7 @@ def routes(w, h, kinds, blds):
                     c, r = i % w, i // w
                     for nc, nr in ((c + 1, r), (c, r + 1), (c - 1, r), (c, r - 1)):
                         n = nr * w + nc
-                        if 0 <= nc < w and 0 <= nr < h and l > left[n] and bits >> kinds[n] & 1: left[n] = l
+                        if 0 <= nc < w and 0 <= nr < h and l > left[n] and (ci == 2 or bits >> kinds[n] & 1): left[n] = l
             out += bytes(left)
     return out
 
@@ -770,6 +791,7 @@ def startSetup(tmx, w, h, tiles, blds):
         day = int(dp.get('value')) if dp is not None else 0
         if day and not 2 <= day <= 255: fail(f'unit {obj.get("id")} has day {day}, a reinforcement comes on day 2 to 255')
         if day and obj.get('name') == 'ESCORT': fail('the ESCORT unit cannot be a reinforcement')
+        if terrainKind(tiles[r * w + c]) == Wall and not FirstPlane <= MapKinds[kind] < FirstShip: fail(f'unit {obj.get("id")} stands on a wall at {c},{r}: only planes can')
         up = tiles[r * w + c] == MountainTile or (c, r) in high
         hp = obj.find("./properties/property[@name='hold']")
         hold = hp.get('value', '') if hp is not None and owner == 2 else ''   # hold position: 'true' for good, or the day it ends
@@ -930,9 +952,7 @@ def main(mapsDir, fxDir):
         txt.append(f'map{i}Blocks = uint8_t ' + ', '.join(f'{v & 255}, {v >> 8}' for v in ids))   # low byte first: the game reads them straight into RAM
         # buildings back to front, with the index of the first building on each diagonal c+r
         blds.sort(key=lambda b: (b[0] + b[1], b[4]))
-        kinds = [g & 7 for g in grid]
-        for b in blds:
-            if b[2] == 4: kinds[b[1] * w + b[0]] = 7   # Shipyard, as in Rules.h
+        kinds = kindsFor(w, [g & 7 for g in grid], blds)
         routeFiles.append((f'map{i}Routes', routes(w, h, kinds, blds)))
         first = [next((j for j, b in enumerate(blds) if b[0] + b[1] >= s), len(blds)) for s in range(w + h - 1)]
         txt.append(f'map{i}First = uint8_t ' + ', '.join(map(str, first)))
@@ -1001,6 +1021,8 @@ def test():
     assert [b[layer * 128 + 33] for layer in range(LAYERS)] == [0, 2]
     assert terrainKind(0) == 3 and terrainKind(15) == 0 and terrainKind(17) == 1 and terrainKind(30) == 5
     assert terrainKind(18) == 6 and terrainKind(19) == 2
+    k = kindsFor(5, [0, 0, 7, 0, 0], [(0, 0, 1, 0, 0, 0, 0)]); rt = routes(5, 1, k, [(0, 0)])   # a wall in the middle: only planes get past it
+    assert [all(rt[i * 5 + 3:i * 5 + 5]) for i in range(4)] == [False, False, True, False] and terrainKind(ExtraId[Walls[0]]) == Wall
     assert [terrainKind(TerrainTiles + i) for i in range(len(ExtraKinds))] == ExtraKinds and list(ExtraSlots)[0] == 50
     # a road end is a road (terrain kind 5, a ground texture may lie on it) and its picture is in the baker's list
     assert all(terrainKind(ExtraId[s]) == 5 and ExtraId[s] in FlatRoads for s in RoadEnds) and len(ExtraSlots) == len(ExtraKinds)
