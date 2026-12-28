@@ -80,10 +80,11 @@ enum : uint8_t { NoLead, Mira, Pip, Branka, Vree, Twins, Orm, Sable, Tomas, Wick
 constexpr int Leads = 9;   // Wicket is the secret one
 constexpr uint8_t SkillUsed = 128, SignalGiven = 1;   // of signal
 struct AWLeads { uint8_t who[2], charge[2], signal[2]; };
-struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWon; uint8_t aiLevel, undone : 1, talkDay : 7; uint16_t broken; } kept;   // all that the save holds, as it is
+struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWon; uint8_t aiLevel, undone : 1, talkDay : 7; uint16_t broken; uint8_t wicket; } kept;   // all that the save holds, as it is
 // quiet, the options: how much is taken off the volume, the music, the effects, the menus' beeps, 0 to Levels (silent). storyWon: the won missions, a bit each.
 // aiLevel, the difficulty: how well the computer thinks (dials in AI.h), 0 Easy, 1 Normal, 2 Hard. undone: 1 once this match had an UNDO TURN.
 // broken: the cracked walls that were shot, a bit each (crackAt in MapView.h).
+// wicket: 1 once the Konami code in the options has found the secret character.
 // talkDay: from this day on a leader may say something again (talk in Leads.h). The two share a byte.
 #define match kept.match
 #define leads kept.leads
@@ -91,9 +92,9 @@ struct AWKept { AWMatch match; AWLeads leads; uint8_t quiet[4]; uint16_t storyWo
 #define storyWon kept.storyWon
 #define aiLevel kept.aiLevel
 #define undone kept.undone
-// The missions take the bits 0 to 14 (15 missions), the top one is Wicket, the secret character: the Konami code in the options finds him.
-constexpr uint16_t WicketFound = 0x8000;
-static bool hasWicket() { return storyWon & WicketFound; }
+#define wicket kept.wicket
+static_assert(MissionCount <= 16, "a bit each in storyWon");
+static bool hasWicket() { return wicket; }
 static bool ormLocked() { return !(storyWon >> (MissionCount - 1) & 1); }   // the last mission is not won: nobody picks him, his place in the picker is dark
 static __attribute__((noinline)) int skillOn(int side) { return leads.signal[side] & SkillUsed ? leads.who[side] : 0; }
 constexpr uint8_t Levels = 5;

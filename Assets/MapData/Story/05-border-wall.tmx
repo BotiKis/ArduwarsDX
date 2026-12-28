@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.2" orientation="isometric" renderorder="right-down" width="16" height="18" tilewidth="48" tileheight="24" infinite="0" nextlayerid="5" nextobjectid="3">
+ <properties>
+  <property name="money1" type="int" value="3000"/>
+  <property name="money2" type="int" value="3000"/>
+  <property name="goal" value="HQ"/>
+  <property name="onePlayer" type="bool" value="true"/>
+  <property name="twoPlayer" type="bool" value="true"/>
+  <property name="category" value="5 Border wall"/>
+ </properties>
+ <tileset firstgid="1" source="../tiles.tsx"/>
+ <tileset firstgid="60" source="../units.tsx"/>
+ <layer id="1" name="Terrain" width="16" height="18">
+  <data encoding="csv">
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,
+16,16,16,16,16,16,16,16,16,16,16,16,16,16,16,16
+</data>
+ </layer>
+ <objectgroup id="2" name="Buildings">
+  <object id="1" gid="457" type="player2" x="216" y="48" width="48" height="64"/>
+  <object id="2" gid="456" type="player1" x="192" y="408" width="48" height="64"/>
+ </objectgroup>
+ <objectgroup id="3" name="units">
+
+ </objectgroup>
+</map>

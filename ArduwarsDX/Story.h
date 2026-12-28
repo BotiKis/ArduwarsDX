@@ -3,7 +3,7 @@
 // New for this device: everything comes from the card. The continent lies there like a match map (slabs) and is made fresh for every picture,
 // flags and portraits are pieces, the end credits one tall picture. No map is loaded meanwhile: the whole pool is cache.
 // The speakers stand on their box, head to hips. The end credits have their own 16 colors, those of the end picture.
-constexpr uint8_t FogMission = 10, SnapDistance = 32;
+constexpr uint8_t FogMission = 11, SnapDistance = 32;
 constexpr uint8_t DPad = UP_BUTTON | DOWN_BUTTON | LEFT_BUTTON | RIGHT_BUTTON;
 
 // A picture of up to 16 pieces from piece `first` on: how many follow stands in the piece (tools/dxcard.py).
@@ -25,7 +25,7 @@ static __attribute__((noinline)) int spotY(uint8_t m) { return missionByte(m, Mi
 
 // The marks' beat: each mission is 9 pictures ahead of the one before, so few flags change in the same picture.
 constexpr uint8_t FlagStep = 48 / FlagFrames;   // pictures per frame, a whole wave takes 48
-static uint8_t markBeat(uint8_t m) { return story.wave + m * 9; }   // 221 at most
+static uint8_t markBeat(uint8_t m) { return story.wave + m * 9; }   // 230 at most, 16 missions
 static void drawMark(uint8_t m) {
   int x = spotX(m), y = spotY(m);
   if (m == story.shown) drawCells(x - 24, y - 12, 48, 24, CursorPieces, 0);
@@ -258,7 +258,7 @@ static int storyScreens(bool back) {
     storyCamera(m, true);
     if (winner != Quit) playScene(winner == 1 ? missionText(m, MisAfter) : TX(storyLost));
     if (ormNew) { ormNew = false; menuBegin(AWScene::Menu); unlocked(Orm); }   // after the end credits
-  } else if (!(storyWon & ~WicketFound)) {
+  } else if (!storyWon) {
     storyCamera(0, true);
     playTheme(ThemeScene1);
     playScene(TX(storyScenes));

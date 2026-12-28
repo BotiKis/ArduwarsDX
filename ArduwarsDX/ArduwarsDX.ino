@@ -66,7 +66,7 @@ void loop() {
     updateTurn();
 #ifdef CHSIM
     if (turnOver) { turnOver = false; endTurn(); }
-    if (powerOff) { powerOff = next = false; scene = AWScene::Black; storyWon = 0; memset(&match, 0xAA, sizeof match); memset(quiet, 0, sizeof quiet); aiLevel = 1; return; }
+    if (powerOff) { powerOff = next = false; scene = AWScene::Black; storyWon = wicket = 0; memset(&match, 0xAA, sizeof match); memset(quiet, 0, sizeof quiet); aiLevel = 1; return; }
 #endif
   }
   enter(AWScene::Black);

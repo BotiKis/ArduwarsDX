@@ -50,8 +50,8 @@ struct AWStrips {
 };
 // The band of a turn in the story, a place in TurnFilm: Mira YOUR TURN, then ENEMY TURN with Branka, Vree, Nil and Noll, Orm or Sable, the one the mission
 // is against. Sides with a character show that one instead (Leads.h).
-constexpr uint8_t Foes[] = { Branka, Branka, Vree, Branka, Vree, Vree, Vree, Vree, Orm, Twins, Sable, Twins, Sable, Orm, Orm };
+constexpr uint8_t Foes[] = { Branka, Branka, Vree, Branka, Branka, Vree, Vree, Vree, Vree, Orm, Twins, Sable, Twins, Sable, Orm, Orm };
 // The main characters of the missions: the player has their skill. From FoeSkills on the enemy has one too. The scenes tell it (story.txt).
-constexpr uint8_t Heroes[] = { NoLead, NoLead, Pip, Mira, Mira, Pip, Branka, Branka, Mira, Pip, Branka, Tomas, Branka, Mira, Mira };
-constexpr int FoeSkills = 9;
+constexpr uint8_t Heroes[] = { NoLead, NoLead, Pip, Mira, Mira, Mira, Pip, Branka, Branka, Mira, Pip, Branka, Tomas, Branka, Mira, Mira };
+constexpr int FoeSkills = 10;
 static __attribute__((noinline)) int leader() { return match.side ? Foes[match.mission - 1] : Mira; }

@@ -174,7 +174,7 @@ When another one is needed, it takes that place. That takes about 1.5 ms.
 | battle | The fight scene. |
 | goal, score, shop, skill | The computer player: where a unit goes, the points of each tile, buying, the ultimate. |
 | story | The talking scenes and the end credits. |
-| turn, hack | The start of a turn. The hack game of mission 15 and which orders a unit has. |
+| turn, hack | The start of a turn. The hack game of mission 16 and which orders a unit has. |
 
 [Rooms.h](ArduwarsDX/Rooms.h) has three words for it:
 

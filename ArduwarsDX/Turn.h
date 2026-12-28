@@ -458,7 +458,7 @@ ROOM(turn, reinforce) static void reinforce() {
 
 static void drawCells(int x, int y, int w, int h, int first, int how);
 
-// Mission 15, SHORT CIRCUIT: every 4th day as player 1's turn starts, Pip hacks Orm on screens of its own (hack in tools/screens.py).
+// Mission 16, SHORT CIRCUIT: every 4th day as player 1's turn starts, Pip hacks Orm on screens of its own (hack in tools/screens.py).
 // A line runs over the signal, 32 columns, there and back. B stops it: on the middle 2 columns of the peak every Orm unit loses
 // 3 health, on its other 6 one, none dies. Beside it or after 5 seconds: nothing. The peak stands in another place each time.
 enum : uint8_t { HackAsk, HackMiss, HackHit, HackPower, HackCalm, HackRun };   // from HackRun on one for each block of time left, 1 to 10
@@ -490,7 +490,7 @@ ROOM(hack, drawSignal) static void drawSignal(int t, int line, int lit) {
 }
 DOOR(hack, void, shortCircuit, (), ())
 static void shortCircuitIn() {
-  if (match.mission != 15 || match.day & 3) return;
+  if (match.mission != 16 || match.day & 3) return;
   enter(AWScene::Story);
   do { hackScreen(HackAsk, 0); nextPicture(); } while (!confirmed());
   hackPeak = (hackPeak + 4 + (pictureCount & 15)) % 23;   // 4 columns or more from the last one
@@ -1146,24 +1146,26 @@ static void shop(uint8_t kind) {
 // A unit's health sits in the 3 free bits of its kind and in the place of `high`, which its tile tells (setHigh).
 // AWSAVE.BIN has two blocks, written in turn: when the power goes in the middle of a save, the one before is still there.
 // A block: the sum of what follows (4 bytes), which save it is (1 byte, counts up), the match.
-constexpr uint8_t SaveVersion = 9;   // another one after every change of what is in it: older saves then do not count
+constexpr uint8_t SaveVersion = 10;   // another one after every change of what is in it: older saves then do not count, but for 9 (loadMatch)
 static_assert(sizeof kept <= 504, "the save must fit a block");
 static uint8_t saveCount;   // the last save's number
-static __attribute__((noinline)) uint32_t saveSum(const uint8_t *b) {
-  uint32_t s = SaveVersion;
+static __attribute__((noinline)) uint32_t saveSum(const uint8_t *b, int version) {
+  uint32_t s = version;
   for (int i = 4; i < 512; i++) s = s * 33 + b[i];
   return s;
 }
+static uint8_t savedVersion;   // of the block savedAt found
 static const uint8_t *savedAt(int i) {   // 0: no good save there
   const uint8_t *b = cardBlock(SaveBlock + i);
-  return *(const uint32_t *)b == saveSum(b) ? b + 4 : nullptr;
+  for (savedVersion = SaveVersion; savedVersion >= 9; savedVersion--) if (*(const uint32_t *)b == saveSum(b, savedVersion)) return b + 4;
+  return nullptr;
 }
 static void saveMatch() {
   uint8_t *b = scratch();
   const uint8_t n = saveCount + 1;
   b[4] = n;
   memcpy(b + 8, &kept, sizeof kept);
-  *(uint32_t *)b = saveSum(b);
+  *(uint32_t *)b = saveSum(b, SaveVersion);
   if (saveWrite(n & 1, b)) saveCount = n;   // else the next save tries the same block again
   else cardRunCount = 0;                    // and the card starts anew
 }
@@ -1173,6 +1175,11 @@ static bool loadMatch() {
     found = true;
     saveCount = *p;
     memcpy(&kept, p + 4, sizeof kept);
+    if (savedVersion == 9) {   // from before Border Wall, the 5th of now 16 missions: the later ones and their maps move up. Wicket had the top bit
+      wicket = storyWon >> 15;
+      storyWon = (storyWon & 15) | (storyWon & 0x7FF0) << 1;
+      if (match.mission > 4) { match.mission++; match.map++; }
+    }
   }
   return found;
 }

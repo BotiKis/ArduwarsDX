@@ -537,7 +537,7 @@ def main(names):
     lines2 = {t: number(i) for i, t in enumerate(text)}   # a map's own goal
     for name, n in menu['texts'].items(): i = menuAt + len(menuData) // 512; at = i * 512 + (place[name] if name in place else lines2[name]) * 2; strip[at:at + 2] = n.to_bytes(2, 'little')
     data += blob
-    data += bytes(-(len(data) + 2 + 23) % 128)   # a read of the card's data brings 128 bytes: so none cuts a mission's camera and scenes, or its map and goal, in two (15 missions)
+    data += bytes(-(len(data) + 2 + 11) % 128)   # a read of the card's data brings 128 bytes: so none cuts a mission's camera and scenes, or its map and goal, in two (16 missions: the cuts are in front of a name, a BEFORE and an AFTER)
     const('storyMissions', len(data)); const('MissionCount', rec[0]); data += rec
     # the songs: first piece of 32 bytes, pieces, tempo. Then the scene theme of each mission
     tracks, scenes = songs.build()

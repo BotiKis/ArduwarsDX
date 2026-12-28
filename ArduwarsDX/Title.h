@@ -122,7 +122,7 @@ ROOM(menu, optionLevels) static void optionLevels(int a, int rows) {
   if (rows == Came) {
     if (row == OptionDelete) {
       match.day = 0;
-      storyWon &= WicketFound;   // Wicket stays
+      storyWon = 0;   // Wicket stays
       saveMatch();
       playSound(SoundDestroyed);
     }
@@ -171,7 +171,7 @@ static bool optionsIn(bool saved) {   // -> if a battle is still saved
   if (saved) loadMatch(); else match.day = 0;
   codeStep = 0;
   walk(OptionNet + saved * OptionSaved, optionLevels);
-  if (codeStep == 10) { storyWon |= WicketFound; unlocked(Wicket); }
+  if (codeStep == 10) { wicket = 1; unlocked(Wicket); }
   saveMatch();
   return match.day;
 }

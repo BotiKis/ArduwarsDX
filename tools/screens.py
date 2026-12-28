@@ -59,7 +59,7 @@ def sprites(cells, color, ART, head, text):
 def screen(im):   # an index picture, 2 pixels a byte
     p = im.tobytes(); return bytes(a | b << 4 for a, b in zip(p[::2], p[1::2]))
 Shock = {0: 9, 1: 8, 4: 8, 5: 13, 6: 9, 7: 13, 8: 13, 9: 0, 12: 0, 14: 0, 15: 8}   # Orm under power: light and dark swapped
-# Mission 15, SHORT CIRCUIT: Pip above, Orm below, the signal between them (the game draws it). Finished screens in the story's colors, 64 steps of the
+# Mission 16, SHORT CIRCUIT: Pip above, Orm below, the signal between them (the game draws it). Finished screens in the story's colors, 64 steps of the
 # moving lines each, in the order of Turn.h: ask, miss, hit, Orm under power, Orm calm, then the running signal with 1 to 10 blocks of time left.
 HackLines = (1, 65, 34, 4, 1), (3, 7, 22, 2, 1), (5, 13, 14, 2, 2), (7, 95, 22, 2, 1), (9, 97, 34, 2, 1), (11, 63, 14, 2, 1), (13, 104, 22, 2, 1), (15, 99, 14, 2, 2), (17, 35, 34, 4, 1), (19, 32, 14, 2, 1)   # row (again after 20), start, length, speed, height
 HackTop, HackLow, HackH, White, Green, Red = 12, 98, 30, 9, 10, 6

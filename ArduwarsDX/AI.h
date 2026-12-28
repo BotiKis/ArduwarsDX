@@ -53,7 +53,7 @@ static constexpr uint8_t dials[4][DialCount] = {   // a row for each aiLevel: th
   { 1, 6, 8, 0, 3, 3, 7, 2, 20, 1, 26, 0, 31, 9, 5, 5, 3, 6, 16, 2, 2 },   // Hard, 80%
   { 1, 5, 6, 0, 3, 2, 7, 2, 15, 1, 19, 0, 31, 11, 4, 5, 3, 6, 16, 2, 6 },   // Normal in Iron Shore, 60%: with 40% it was too easy (the user, 2026-12-28)
 };
-static __attribute__((noinline)) int mind(Dial d) { return dials[aiLevel == 1 && match.mission == 14 ? 3 : aiLevel][d]; }
+static __attribute__((noinline)) int mind(Dial d) { return dials[aiLevel == 1 && match.mission == 15 ? 3 : aiLevel][d]; }
 #endif
 
 // The AI's view: marks the enemy units it sees now. Seen stays seen for the rest of its turn.
