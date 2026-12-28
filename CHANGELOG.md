@@ -7,6 +7,7 @@ What is new against Arduwars FX 1.0.1.
 * The whole game is in color, with new menus and new sound effects.
 * All maps have new scenery and new grounds, like sand and salt flats.
 * Cities look like real cities now, in three different looks.
+* The Lab is an observatory now.
 * 8 characters to pick in VS AI and VS PLAYER. One of them is unlocked by the story.
 * Each character has an ultimate. You use them in the story too.
 * A new order, Signal, charges the ultimate.
