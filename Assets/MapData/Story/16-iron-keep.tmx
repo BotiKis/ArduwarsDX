@@ -75,7 +75,7 @@
   <object id="28" gid="43" type="" x="312" y="288" width="48" height="64"/>
   <object id="29" gid="42" type="" x="72" y="288" width="48" height="64"/>
   <object id="30" gid="44" type="" x="480" y="360" width="48" height="64"/>
-  <object id="31" gid="45" type="player2" x="600" y="240" width="48" height="64"/>
+  <object id="31" gid="45" type="player2" x="600" y="264" width="48" height="64"/>
   <object id="32" gid="809" type="" x="120" y="144" width="48" height="64"/>
   <object id="33" gid="49" x="480" y="120" width="48" height="64"/>
   <object id="34" gid="49" x="480" y="144" width="48" height="64"/>
@@ -6771,7 +6771,7 @@
   </object>
  </objectgroup>
  <objectgroup id="3" name="units">
-  <object id="3419" gid="120" type="player2" x="594" y="258" width="24" height="24">
+  <object id="3419" gid="120" type="player2" x="594" y="234" width="24" height="24">
    <properties>
     <property name="hold" type="int" value="7"/>
     <property name="facing" type="int" value="0"/>
@@ -7026,7 +7026,7 @@
     <property name="facing" type="int" value="2"/>
    </properties>
   </object>
-  <object id="3463" gid="60" type="player2" x="594" y="234" width="24" height="24">
+  <object id="3463" gid="60" type="player2" x="594" y="258" width="24" height="24">
    <properties>
     <property name="hold" type="int" value="10"/>
     <property name="facing" type="int" value="2"/>
@@ -7118,7 +7118,7 @@
    </properties>
    <point/>
   </object>
-  <object id="3478" x="602" y="256">
+  <object id="3478" x="603" y="237">
    <properties>
     <property name="sprite" value="custom-jetties-1"/>
    </properties>
