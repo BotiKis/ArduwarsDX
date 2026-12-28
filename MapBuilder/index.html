@@ -577,10 +577,10 @@ function pieceOk(m, p, g, tiles) {   // barns and ruins stand on land, a buoy on
 // Ground textures lie on patch grids: the map's own tiles, or a grid moved off the tile middles, the same way for a whole patch (free placement).
 const shiftOf = p => { const [c, r] = pieceCell(p); return [p[1] - 24 * c - 24, p[2] - 24 * r - 24]; };
 const onGrid = p => shiftOf(p).every(v => !v);
-// A road that goes through a wall gets a gate: a wall on both sides, or a wall and a mountain or hill. 10: the road runs along the rows, 5: along the columns.
+// A road that goes through a wall gets a gate: a wall on both sides, cracked and destroyed ones too, or a wall and a mountain or hill. 10: the road runs along the rows, 5: along the columns.
 // A road that runs between two walls has one gate only, at its first tile.
 const gateAt = (g, c, r) => {
-  const road = (i, j) => ['=', 'b'].includes(at(g, i, j)), wall = (i, j) => at(g, i, j) === 'W';
+  const road = (i, j) => ['=', 'b'].includes(at(g, i, j)), wall = (i, j) => ['W', 'C', 'D'].includes(at(g, i, j));
   const between = (i, j, u, v) => road(i, j) && (wall(i - u, j - v) || wall(i + u, j + v)) && [at(g, i - u, j - v), at(g, i + u, j + v)].every(ch => ['W', '^', 'M', 'C', 'D'].includes(ch));
   if (at(g, c, r) !== '=' || [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].some(([i, j]) => at(g, i, j) === 'b')) return 0;   // a ramp to a bridge has none
   return between(c, r, 1, 0) && (road(c, r - 1) || road(c, r + 1)) && !between(c, r - 1, 1, 0) ? 10 : between(c, r, 0, 1) && (road(c - 1, r) || road(c + 1, r)) && !between(c - 1, r, 0, 1) ? 5 : 0;
@@ -589,6 +589,14 @@ const gateAt = (g, c, r) => {
 const crackSide = (g, i, j) => ['W', 'C', 'D', '^', 'M'].includes(at(g, i, j)) || gateAt(g, i, j) > 0;
 const crackEnds = (g, c, r, way) => way ? crackSide(g, c, r - 1) + crackSide(g, c, r + 1) : crackSide(g, c - 1, r) + crackSide(g, c + 1, r);
 const crackWay = (g, c, r) => +(crackEnds(g, c, r, 1) > crackEnds(g, c, r, 0));
+// The piece of a concrete wall by the sides it joins (tools/mapconv.py Walls): NE 8, SE 4, SW 2, NW 1. In a straight line it ends at a cracked wall, so that it has an end when that
+// one is gone. At a corner, a junction or a crossing it joins the cracked wall too.
+const wallBits = (g, c, r) => {
+  const sides = [[c, r - 1, 8], [c + 1, r, 4], [c, r + 1, 2], [c - 1, r, 1]], sum = on => sides.reduce((n, [i, j, bit]) => on(i, j, bit) ? n | bit : n, 0);
+  const n = sum((i, j, bit) => ['W', '^', 'M'].includes(at(g, i, j)) || gateAt(g, i, j) === (bit & 5 ? 10 : 5));
+  const all = n | sum((i, j, bit) => ['C', 'D'].includes(at(g, i, j)) && crackWay(g, i, j) === +!(bit & 5));
+  return all & 5 && all & 10 || !n && all & 10 ? all : n;
+};
 const flatRoad = (g, c, r) => g[r]?.[c] === '=' && !gateAt(g, c, r) && [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].every(([i, j]) => at(g, i, j) !== 'b');   // a road tile that is no ramp and no bridge on land
 function texPatches(m, k) {   // shift "dx,dy" -> the painted tiles ("c,r") of texture k on that grid
   const out = new Map();
@@ -821,7 +829,7 @@ function tileIds(m) {
       for (const [i, j, bit] of nb) if (!inMap(i, j)) { if (ov === 1 || (ov !== 0 && (n & opp[bit]))) n |= bit; else n &= ~bit; }
       let d = 0; for (const [i, j, bit] of nb) if ((n & bit) && dirt.has(i + ',' + j)) d |= bit;   // the sides that lead into a dirt road
       out.push(d ? ROAD_ENDS[n * 16 + d] : 20 + (n || 15));
-    } else if (ch === 'W') out.push(780 + [[c, r - 1, 8], [c + 1, r, 4], [c, r + 1, 2], [c - 1, r, 1]].reduce((n, [i, j, bit]) => ['W', '^', 'M'].includes(at(g, i, j)) || gateAt(g, i, j) === (bit & 5 ? 10 : 5) ? n | bit : n, 0));   // the concrete wall by the sides it joins (tools/mapconv.py Walls)
+    } else if (ch === 'W') out.push(780 + wallBits(g, c, r));
     else if (ch === 'C' || ch === 'D') out.push((ch === 'C' ? 810 : 812) + crackWay(g, c, r));   // tools/mapconv.py Cracks, Rubble
     else out.push(DECOR[ch] ?? { '.': 15, g: 20, t: 16, f: 17, '^': 18, M: 19 }[ch] ?? 15);
   }
