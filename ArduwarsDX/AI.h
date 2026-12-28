@@ -47,12 +47,13 @@ enum Dial : uint8_t {
 static uint8_t dials[2][DialCount];   // the test tool sets them per side
 static int mind(Dial d) { return dials[selSide][DOn] ? dials[selSide][d] : 0; }
 #else
-static constexpr uint8_t dials[3][DialCount] = {   // a row for each aiLevel: the user's levels, in the order of the enum (tools/ai/play.py --dials)
+static constexpr uint8_t dials[4][DialCount] = {   // a row for each aiLevel: the user's levels, in the order of the enum (tools/ai/play.py --dials)
   { 1, 1, 1, 0, 3, 0, 7, 0, 2, 0, 3, 0, 31, 15, 1, 5, 3, 6, 16, 0, 32 },   // Easy, 10%
   { 1, 3, 4, 0, 3, 2, 7, 1, 10, 0, 13, 0, 31, 12, 2, 5, 3, 6, 16, 1, 14 },   // Normal, 40%
   { 1, 6, 8, 0, 3, 3, 7, 2, 20, 1, 26, 0, 31, 9, 5, 5, 3, 6, 16, 2, 2 },   // Hard, 80%
+  { 1, 5, 6, 0, 3, 2, 7, 2, 15, 1, 19, 0, 31, 11, 4, 5, 3, 6, 16, 2, 6 },   // Normal in Iron Shore, 60%: with 40% it was too easy (the user, 2026-12-28)
 };
-static __attribute__((noinline)) int mind(Dial d) { return dials[aiLevel][d]; }
+static __attribute__((noinline)) int mind(Dial d) { return dials[aiLevel == 1 && match.mission == 14 ? 3 : aiLevel][d]; }
 #endif
 
 // The AI's view: marks the enemy units it sees now. Seen stays seen for the rest of its turn.
