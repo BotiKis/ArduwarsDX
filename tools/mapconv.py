@@ -700,7 +700,7 @@ def kindsFor(w, kinds, blds):
     return kinds
 FarAway = 127
 
-Crack = 9   # a cracked wall for routes(): a detour of up to 10 steps is better, else the computer comes to it and shoots it (aiWall in AI.h)
+Crack = 9   # a cracked wall for routes(): a detour of up to 10 steps is better, else the computer comes to it and shoots it (aiWalls in AI.h)
 def leftAfter(t, left):
     if t == Crack: left -= 9
     if t in (1, 6): left -= 1

@@ -68,6 +68,18 @@ static __attribute__((noinline)) uint8_t routeAt(uint8_t c, uint8_t r, uint8_t k
   return cardPeek(mapRoutes + ((moveClass(kind) * buildingCount + b) * mapH + r) * mapW + c);
 }
 
+// How close tile (c, r) is to the goal of the unit that thinks: by route, or straight.
+static __attribute__((noinline)) int nearness(int c, int r) {
+  return work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, selected().kind(), work.ai.goalB);
+}
+
+// A wall stands on the straight line between two units.
+static __attribute__((noinline)) bool walled(const AWUnit &a, const AWUnit &b) {
+  const int dc = b.c - a.c, dr = b.r - a.r, n = max(abs(dc), abs(dr));
+  for (int k = 1; k < n; k++) if (terrainAt(a.c + (2 * dc * k + n) / (2 * n), a.r + (2 * dr * k + n) / (2 * n)) == 7) return true;
+  return false;
+}
+
 // A story mission with an escort: the escorted unit is player 1's first.
 static bool isEscort(const AWUnit &e) { return match.goal[0] == GoalEscort && &e == match.units[0]; }
 
@@ -92,7 +104,7 @@ static __attribute__((noinline)) int dangerAt(const AWUnit &u, int gone) {
   for (int i = 0; i < enemyCount(); i++) {
     if (hidden(i) || i == gone) continue;
     const AWUnit &e = enemy(i);
-    if (distance(u, e) <= strikeSteps(e.kind())) sum += damage(e, u, true);
+    if (distance(u, e) <= strikeSteps(e.kind()) && (isPlane(e.kind()) || unitReach(e.kind()) > 1 || !walled(u, e))) sum += damage(e, u, true);
   }
   if (!sum) return 0;
   sum = 8 * cash(u, sum);
@@ -141,7 +153,7 @@ ROOM(goal, aiGoal) static void aiGoal() {
       if (b == 255) {
         closeness = FarAway - distance(u, e);
         // a land unit or ship hunts by straight distance only nearby: farther off, any building beats it (soldiers waited at the shore of a bay)
-        if (!isPlane(u.kind()) && closeness <= near) closeness >>= 2;
+        if (!isPlane(u.kind()) && (closeness <= near || (unitReach(u.kind()) == 1 && walled(u, e)))) closeness >>= 2;   // nor one behind a wall
       } else {
         closeness = routeAt(u.c, u.r, u.kind(), b);
         if (mine(b) && closeness > near) closeness += 128;
@@ -199,6 +211,25 @@ ROOM(goal, aiGoal) static void aiGoal() {
   }
 }
 
+// The cracked walls the unit can come to this turn and that its way to the goal leads through, into work.ai.cracks: the tile behind such a wall is
+// just the wall's 10 steps (Crack in tools/mapconv.py) farther than the wall. With a shorter way around it is nearer.
+ROOM(score, aiWalls) static void aiWalls() {
+  const AWUnit &u = selected();
+  work.ai.cracks = 0;
+  if (isPlane(u.kind()) || !(Heavy >> u.kind() & 1)) return;
+  for (int i = 0; i < mapHdr.cracks; i++) {
+    const int c = crackAt(i)[0], r = crackAt(i)[1] & 31;
+    if (kept.broken >> i & 1 || dist(u.c, u.r, c, r) > strikeSteps(u.kind())) continue;
+    const int at = nearness(c, r), here = nearness(u.c, u.r);
+    bool way = work.ai.goalB == 255 && here < at;
+    for (int d = 0; d < 4 && here <= at - 10; d++) {
+      const int x = c + dirCR[d][0], y = r + dirCR[d][1];
+      way |= unsigned(x) < mapW && unsigned(y) < mapH && nearness(x, y) == at - 10;
+    }
+    if (way) work.ai.cracks |= 1 << i;
+  }
+}
+
 // Scores one tile the unit can reach.
 ROOM(score, aiScoreTile) static void aiScoreTile(int c, int r) {
   AWUnit &u = selected();
@@ -217,7 +248,7 @@ ROOM(score, aiScoreTile) static void aiScoreTile(int c, int r) {
     }
   }
   // get closer to the goal along a real route (enemy units: straight), prefer cover
-  int closeness = work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, u.kind(), work.ai.goalB);
+  int closeness = nearness(c, r);
   uint8_t cover = isPlane(u.kind()) ? 0 : coverAt(c, r);   // planes get no cover
   score += (mind(DOn) ? mind(DPush) : 4) * closeness;
   // Capture, the enemy HQ most of all. New in Arduwars FX: a unit that can not capture stands next to a
@@ -268,10 +299,16 @@ ROOM(score, aiScoreTile) static void aiScoreTile(int c, int r) {
   if (mind(DDanger)) score -= mind(DDanger) * (384 - mind(DBold) * match.unitCount[selSide]) * (dangerAt(there, kills ? tileTarget : 255) / 8) / (16 * 48);
   if (hit) score += mind(DOn) ? hit : 100 + 10 * hit;
   else score -= (role == 2 && near <= 10 ? 100 : 0) + (near <= 2 ? 4 : 0) + (reach > 1 && near <= 1 ? 20 : 0);
+  uint8_t wall = 255;
+  if (!hit && !take) for (int i = 0; i < mapHdr.cracks; i++) {   // a cracked wall in its way: as good as a building to take. A unit that can not break it leaves the place beside it free
+    const int d = dist(c, r, crackAt(i)[0], crackAt(i)[1] & 31);
+    if (work.ai.cracks >> i & 1 && d <= shot) { score += 200; wall = i; break; }
+    if (d == 1 && !(Heavy >> u.kind() & 1) && !(kept.broken >> i & 1)) score -= 250;
+  }
   // a random 0-3 on top only decides between tiles that tie
   if (mind(DSlip)) score += nextRandom() * mind(DSlip) / 16;
   score = 4 * score + (nextRandom() >> 6);
-  if (score > work.ai.best) { work.ai.best = score; work.ai.bestC = c; work.ai.bestR = r; work.ai.target = tileTarget; }
+  if (score > work.ai.best) { work.ai.best = score; work.ai.bestC = c; work.ai.bestR = r; work.ai.target = tileTarget; work.ai.wall = wall; }
 }
 
 // Scores every tile the unit can reach, a picture after every 18 tiles: as many as fit between two pictures (6 took a tenth longer for the whole turn).
@@ -280,6 +317,7 @@ ROOM(score, aiScoreTile) static void aiScoreTile(int c, int r) {
 DOOR(score, void, aiScore, (bool shown), (shown))
 static void aiScoreIn(bool shown) {
   if (shown) mapPicture();
+  aiWalls();
   work.ai.best = -32000;
   work.ai.target = 255;
   int n = 18;
@@ -301,18 +339,6 @@ ROOM(goal, aiStay) static void aiStay() {
   way[wayAt(selected().c, selected().r)] = 16;
 }
 
-// A cracked wall the unit shoots, with nothing else to do: the way to its goal leads through it. -1 none.
-ROOM(goal, aiWall) static int aiWall() {
-  AWUnit &u = selected();
-  if (isPlane(u.kind()) || (staysToShoot(u.kind()) && (u.c != startC || u.r != startR))) return -1;
-  auto close = [&](int c, int r) -> int { return work.ai.goalB == 255 ? FarAway - dist(c, r, work.ai.goalC, work.ai.goalR) : routeAt(c, r, u.kind(), work.ai.goalB); };
-  for (int i = 0; i < mapHdr.cracks; i++) {
-    const int c = crackAt(i)[0], r = crackAt(i)[1] & 31;
-    if (canBreak(i) && close(c, r) > close(u.c, u.r)) return i;
-  }
-  return -1;
-}
-
 // One unit's move: plan in pieces, walk (hidden in the player's fog), then attack, capture or fortify.
 // only: a unit without a target waits for a later round, false.
 ROOM(goal, aiMove) static bool aiMove(bool only) {
@@ -332,6 +358,8 @@ ROOM(goal, aiMove) static bool aiMove(bool only) {
       if (mind(DClaim) && isFoot(u.kind())) work.ai.goalB = 255;   // it goes nowhere: the building it looked at stays free for the others
     } else u.seen = 0;
   }
+  const uint8_t wall = u.seen ? 255 : work.ai.wall;
+  if (wall != 255) only = false;   // a wall is broken early: the others walk through
   if (only && work.ai.target == 255) return false;
   if (mind(DClaim) && isFoot(u.kind()) && work.ai.goalB != 255) setBit(claimed, work.ai.goalB);
   uint8_t target = work.ai.target, bestC = work.ai.bestC, bestR = work.ai.bestR, carrier = unitAt(selSide, bestC, bestR);
@@ -391,9 +419,9 @@ ROOM(goal, aiMove) static bool aiMove(bool only) {
     capture(b);
     return true;
   }
-  if (const int w = ambushed || u.seen ? -1 : aiWall(); w >= 0) {
-    aiShow(crackAt(w)[0], crackAt(w)[1] & 31);
-    breakWall(w);
+  if (!ambushed && wall != 255) {
+    aiShow(crackAt(wall)[0], crackAt(wall)[1] & 31);
+    breakWall(wall);
     return true;
   }
   // a ferry next to the building it goes to: the first soldier inside moves next (aiPlay), out onto the building
@@ -527,6 +555,24 @@ static void aiRoundsIn() {
     if (selected().moved || (!round && unitReach(selected().kind()) < 2 && selected().kind() != Ram) || !aiMove(round < 2 && !unloading)) selUnit++;
     else if (!unloading) selUnit = 0;   // a unit may be gone: the last one took its place
 }
+// Its way is closed: from its workshop a cracked wall stands on the shortest way to a building that is not its own, and it has no unit that can break it.
+// On the way: both parts of the way and the wall's 10 steps are together as long as the way.
+ROOM(shop, aiShut) static bool aiShut() {
+  for (int i = 0; i < match.unitCount[selSide]; i++) if (Heavy >> unitOf(selSide, i).kind() & 1 && moveClass(unitOf(selSide, i).kind()) < 2) return false;
+  for (int i = 0; i < mapHdr.cracks; i++) if (!(kept.broken >> i & 1)) {
+    const int c = crackAt(i)[0], r = crackAt(i)[1] & 31;
+    for (int s = 0; s < buildingCount; s++) {
+      readBuilding(s);
+      if (!mine(s) || bldKind != 2) continue;
+      const int sc = bldC, sr = bldR, there = routeAt(c, r, Scout, s);
+      for (int b = 0; there && b < buildingCount; b++) if (!mine(b)) {
+        const int on = routeAt(c, r, Scout, b), all = routeAt(sc, sr, Scout, b);
+        if (on && all && on + there - FarAway - 8 >= all) return true;
+      }
+    }
+  }
+  return false;
+}
 DOOR(shop, void, aiBuy, (), ())
 static void aiBuyIn() {
   bool yard = false;   // the player can have ships
@@ -544,10 +590,12 @@ static void aiBuyIn() {
   int free = 0;   // buildings to take
   if (mind(DGrab)) for (i = 0; i < buildingCount; i++) free += !mine(i);
   uint8_t hq = enemyHQ(selSide);
+  bool shut = aiShut();
   for (int top = 4; top > 1; top--) if (top == 2 || (top == 4 ? ships : planes) < (mind(DOn) ? mind(DFleet) : 5))   // the building kind of this round: shipyards, airports, workshops
   for (uint8_t b = 0; b < buildingCount && match.unitCount[selSide] < MaxUnits; b++) {
     readBuilding(b);
     if (!mine(b) || bldKind != top || unitOn(bldC, bldR)) continue;
+    if (shut && top > 2) continue;
     uint8_t choice = 255;
     const bool rich = mind(DGrab) && match.money[selSide] >= 160;   // cash piles up: it buys the best unit, not one more Soldier
     bool foot = top == 2 && !rich && (infantry < 3 || infantry < units / 4);
@@ -556,10 +604,10 @@ static void aiBuyIn() {
       int cls = moveClass(k), sold = cls + 1;   // where it is sold, the building kinds 2 to 4
       if (!cls) sold = 2;
       if (sold != top) continue;
-      if (!canPay(k) || (foot && cls)) continue;
+      if (!canPay(k) || (shut ? !(Heavy >> k & 1) : foot && cls)) continue;   // the way is closed: only a unit that opens it, or it saves for one
       const bool grab = !rich && infantry < free * mind(DGrab) / 16;
-      if (top == 2 && grab && k) continue;
-      if (!grab && mind(DFoot) && !cls && infantry >= max(4, units * mind(DFoot) / 16) && canPay(Assist)) continue;   // enough of them
+      if (top == 2 && !shut && grab && k) continue;
+      if (!shut && !grab && mind(DFoot) && !cls && infantry >= max(4, units * mind(DFoot) / 16) && canPay(Assist)) continue;   // enough of them
       if (top < 4 && (cls || infantry >= 3) && hq < buildingCount && !routeAt(bldC, bldR, k, hq)) continue;   // no enemy HQ: any. Ships have no route to a land HQ
       mapPicture();
       int v = mind(DOn) ? shopWorth(k) * (256 - (nextRandom() >> 2)) / 256 : shopValue(k) >> (nextRandom() >> 6);
@@ -568,6 +616,7 @@ static void aiBuyIn() {
     }
     if (choice == 255) continue;
     addUnit(selSide, choice, bldC, bldR);
+    shut = false;
     infantry += isFoot(choice);
     ferries += isFerry(choice);
     mapPicture();

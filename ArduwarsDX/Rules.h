@@ -422,6 +422,8 @@ static union {
     uint8_t goalC, goalR, goalB;   // the goal of the unit that thinks: a tile, and its building or 255
     int best;                      // the best tile so far while scoring: its score, place, the enemy to attack
     uint8_t bestC, bestR, target;
+    uint16_t cracks;               // the cracked walls it wants to break, a bit each (aiWalls)
+    uint8_t wall;                  // the one it breaks from the best tile, 255 none
   } ai;
 } work;
 
