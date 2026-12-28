@@ -18,8 +18,7 @@ static __attribute__((noinline)) void leadBand(int who, int say) {
 enum : uint8_t { TalkLost, TalkUltimate, TalkDanger };
 constexpr int TalkPause = 20, TalkLines = 6, DangerNear = 4;   // DangerNear: tiles from an enemy unit to the HQ
 static __attribute__((noinline)) void talk(int side, int moment) {
-  const int chance = moment == TalkUltimate ? 128 : 64;   // of 256. The other two come more often
-  if (match.aiSide == NoAI || winner || hurry() || match.day < kept.talkDay || match.day > 127 - TalkPause || nextRandom() >= chance) return;
+  if (match.aiSide == NoAI || winner || hurry() || match.day < kept.talkDay || match.day > 127 - TalkPause || nextRandom() < 64) return;   // 3 times in 4
   kept.talkDay = match.day + TalkPause;   // it holds 127 at most: none after day 107
   int who = leads.who[side];
   if (!who) who = side ? Foes[match.mission - 1] : Mira;   // the first missions
