@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arduwars DX (test build 0.0.10-test)</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<style>
+/* --u: one pixel of the page's pictures, the same size as a pixel of the game. --t: the same for the touch buttons */
+:root { --u:4px; --t:3px; --dark:#1c1b1c; --metal:#42403e; --gold:#ffd478; --cream:#ffffee; }
+* { box-sizing:border-box; }
+html, body { height:100%; margin:0; overflow:hidden; overscroll-behavior:none; }
+body { background:var(--metal) url(ground.png) 50% 50% / calc(100 * var(--u)) auto; image-rendering:pixelated; color:var(--cream); font:16px/1.35 Futura, "Trebuchet MS", system-ui, sans-serif;
+  display:flex; align-items:center; justify-content:center; gap:calc(5 * var(--u)); user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+.px { display:inline-block; } .px img { display:block; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+
+/* the case with the screen in it */
+#frame { flex:none; position:relative; width:calc(154 * var(--u)); height:calc(170 * var(--u)); background:url(case.png) 0 0 / 100% 100%; }
+#screen { position:absolute; left:calc(13 * var(--u)); top:calc(19 * var(--u)); width:calc(128 * var(--u)); height:calc(128 * var(--u)); overflow:hidden; background:var(--dark); touch-action:none; }
+#canvas { display:block; width:calc(128 * var(--u)) !important; height:calc(128 * var(--u) + 24px) !important; outline:0; image-rendering:pixelated; }   /* the player draws a line of its own under the picture, 24 high: cut off */
+#start { position:absolute; inset:0; background:url(start.png) 0 0 / 100% 100%; }
+#start.off { display:none; }
+
+/* a metal plate to press */
+.plate { display:flex; align-items:center; justify-content:center; position:relative; width:calc(68 * var(--u)); height:calc(25 * var(--u)); padding-bottom:calc(3 * var(--u)); background:url(button66.png) 0 0 / 100% 100%; }
+.plate:hover { filter:brightness(1.12); } .plate:active { filter:brightness(.9); }
+#go { position:absolute; left:0; right:0; margin:auto; top:calc(103 * var(--u)); }
+#go.small { width:calc(52 * var(--u)); background-image:url(button50.png); }
+#go i { position:absolute; left:calc(3 * var(--u)); bottom:calc(5 * var(--u)); height:calc(2 * var(--u)); width:calc((100% - 6 * var(--u)) * var(--p, 0)); background:var(--gold); }
+#go:disabled { cursor:progress; filter:none; }
+
+/* beside it */
+#side { flex:none; display:flex; flex-direction:column; align-items:center; gap:calc(9 * var(--u)); }
+#side dl { margin:0; width:calc(78 * var(--u)); height:calc(100 * var(--u)); padding-top:calc(14 * var(--u)); background:url(plate.png) 0 0 / 100% 100%; text-align:center; }
+#side dt, #side dd { margin:0; display:flex; justify-content:center; height:calc(10 * var(--u)); } #side dd { height:calc(14 * var(--u)); }
+#say { position:absolute; left:0; right:0; top:0; padding:8px 12px; background:var(--dark); font-size:14px; z-index:3; } #say:empty { display:none; }
+
+/* touch */
+.pad { display:none; touch-action:none; flex:none; position:relative; width:calc(54 * var(--t)); height:calc(54 * var(--t)); z-index:1; }
+.touch #side { display:none; }
+.touch { gap:0; }
+.touch .pad { display:block; }
+#dpad::before { content:""; position:absolute; inset:0; background:url(dpad.png) 0 0 / 100% 100%; translate:calc(var(--x, 0) * var(--t)) calc(var(--y, 0) * var(--t)); }   /* pressed, it goes one pixel that way */
+#dpad[data-on~=up] { --y:-1; } #dpad[data-on~=down] { --y:1; } #dpad[data-on~=left] { --x:-1; } #dpad[data-on~=right] { --x:1; } #dpad[data-on]:not([data-on=""])::before { filter:brightness(1.25); }
+.touch.tall { --t:min(3px, calc((100vw - 8px) / 108)); }
+.key { position:absolute; display:flex; align-items:center; justify-content:center; width:calc(28 * var(--t)); height:calc(28 * var(--t)); background:url(round.png) 0 0 / 100% 100%; touch-action:none; } .key[data-b=b] { right:0; top:0; } .key[data-b=a] { left:0; bottom:0; }
+.key[data-on]:not([data-on=""]) { filter:brightness(1.4); }
+.key .px { --u:var(--t); }
+.alone #side { display:none; }
+.touch.wide { justify-content:space-between; padding:0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left)); }
+.touch.wide #frame { margin:calc(-20 * var(--u)) calc(-13 * var(--u)); translate:0 calc(2 * var(--u)); }   /* the case may run out of the picture, the screen not */
+.touch.tall { flex-wrap:wrap; align-content:space-evenly; justify-content:space-around; }
+.touch.tall #frame { order:-1; margin:0 calc((100vw - 154 * var(--u)) / 2); }
+</style>
+</head>
+<body>
+<div id="dpad" class="pad" data-b="pad" role="group" aria-label="Direction buttons"></div>
+<main id="frame"><div id="screen">
+  <canvas id="canvas" tabindex="-1"></canvas>
+  <div id="start"><button id="go" class="plate small"><b class="px" id="word">Play</b><i></i></button></div>
+  <div id="say" role="status"></div>
+</div></main>
+<aside id="side">
+  <dl aria-label="Controls">
+    <dt><b class="px">Arrows</b></dt><dd><span class="px thin">Move</span></dd>
+    <dt><b class="px">X</b></dt><dd><span class="px thin">B: Select</span></dd>
+    <dt><b class="px">Z</b></dt><dd><span class="px thin">A: Back</span></dd>
+  </dl>
+</aside>
+<div id="ab" class="pad"><div class="key" data-b="b" role="button" aria-label="B, select"><b class="px">B</b></div><div class="key" data-b="a" role="button" aria-label="A, back"><b class="px">A</b></div></div>
+<script>
+const $ = q => document.querySelector(q), body = document.body;
+
+// Words in the game's own font (font.png: cells of 10 x 10, 16 a row, 9 high, the bold letters 96 further on)
+const font = new Image(); font.src = 'font.png'; font.onload = () => document.querySelectorAll('.px').forEach(el => letters(el));
+let ink;
+function letters(el, t = el.dataset.t || el.textContent) {
+  el.dataset.t = t;
+  if (!font.complete || !font.naturalWidth) { el.textContent = t; return; }   // plain letters until the font is there
+  if (!ink) { const c = document.createElement('canvas'); c.width = 160; c.height = font.height; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(font, 0, 0); ink = x.getImageData(0, 0, 160, font.height).data; }
+  const thin = el.classList.contains('thin'), cells = [...t].map(ch => {
+    const n = ch.charCodeAt(0) + (thin ? 0 : 96), x0 = n % 16 * 10, y0 = (n >> 4) * 10; let w = ch === ' ' ? 2 : 1;
+    for (let y = 0; y < 9; y++) for (let x = 0; x < 10; x++) if (ink[((y0 + y) * 160 + x0 + x) * 4 + 3] > 127) w = Math.max(w, x + 1);
+    return [x0, y0, w + 1];
+  });
+  const sheet = () => { const c = document.createElement('canvas'); c.width = cells.reduce((a, k) => a + k[2], -1); c.height = 10; return [c, c.getContext('2d', { willReadFrequently: true })]; };
+  const [c, g] = sheet();
+  for (const [color, down] of [['#000', 1], [thin ? '#ffffee' : '#ffd478', 0]]) {   // the shadow one pixel lower, then the word
+    const [c1, g1] = sheet(); let x = 0;
+    for (const [x0, y0, w] of cells) { g1.drawImage(font, x0, y0, w - 1, 9, x, 0, w - 1, 9); x += w; }
+    g1.globalCompositeOperation = 'source-in'; g1.fillStyle = color; g1.fillRect(0, 0, c.width, 10); g.drawImage(c1, 0, down);
+  }
+  const im = new Image(); im.style.cssText = `width:calc(${c.width} * var(--u));height:calc(10 * var(--u))`; im.src = c.toDataURL(); im.alt = '';   // a picture: a canvas goes empty when the graphics card starts anew
+  const sr = document.createElement('span'); sr.className = 'sr'; sr.textContent = t; el.replaceChildren(sr, im);
+}
+
+const go = $('#go'), word = $('#word'), say = t => { go.classList.toggle('small', t === 'Play'); letters(word, t); };
+const Game = {
+  size: 133882368, raw: 12798267, load: 6831471, piece: 250000, first: 418170, code: [191326,1073466,43032], mark: '121c2001',
+  button(percent, text, again) {   // again: the line stands still, the button then calls it
+    go.disabled = !again; const t = again ? 'Go on' : 'Loading'; if (word.dataset.t !== t) say(t);
+    go.onclick = again; go.style.setProperty('--p', percent / 100); $('#say').textContent = text;
+  },
+  wrong(text) { go.disabled = false; say('Try again'); go.style.setProperty('--p', 0); go.onclick = () => location.reload(); Game.note(text); },
+  lost() {
+    go.disabled = false; $('#start').classList.remove('off'); say('Try again'); go.style.setProperty('--p', 0); go.onclick = () => location.reload();
+    Game.note('The graphics card stopped. Your match is saved up to the start of the last turn.');
+  },
+  shown() { $('#start').classList.add('off'); },
+  note(t) { $('#say').textContent = t; if (go.disabled) setTimeout(() => $('#say').textContent = '', 9000); },
+  open: () => !$('#start').classList.contains('off'),
+};
+
+// The biggest picture that fits. Whole screen pixels for each pixel of the game where that loses little.
+function fit() {
+  const w = innerWidth, h = innerHeight, t = body.classList.contains('touch'), tall = h > w, alone = !t && w < h * 1.15;
+  body.classList.toggle('tall', t && tall); body.classList.toggle('wide', t && !tall); body.classList.toggle('alone', alone);
+  let u = t ? tall ? Math.min(w / 130, (h - 180) / 170) : Math.min(h / 130, (w - 6 * 54 - 16) / 130) : Math.min(h / 170, w / (alone ? 156 : 239));
+  const d = devicePixelRatio || 1, whole = Math.floor(u * d + .001) / d;
+  if (whole > u * .87) u = whole;
+  document.documentElement.style.setProperty('--u', Math.max(1, u) + 'px');
+}
+if (matchMedia('(hover: none) and (pointer: coarse)').matches) body.classList.add('touch');
+addEventListener('touchstart', () => { if (!body.classList.contains('touch')) { body.classList.add('touch'); fit(); dispatchEvent(new Event('resize')); } }, { passive: true });
+addEventListener('resize', fit); fit();
+new ResizeObserver(fit).observe(document.documentElement);   // a frame may get its size after the page has started, without a resize event
+</script>
+<script src="player.js"></script>
+<script>go.onclick = play;</script>
+</body>
+</html>
