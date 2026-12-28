@@ -487,14 +487,14 @@ static __attribute__((noinline)) uint32_t listThings(int col, int s0) {
       if (!n && match.goal[0] == GoalEscort) addSmall(key, SmallMarks + 2, x + 6, y - 11, sum);   // a story mission: the escort's star over its head
       if (cursorSum == c + r && c == cursorC && !aimOn && !lift) addSmall(key, SmallMarks + 4, x + 8, y - 8, sum);   // it hides the cursor: a still arrow over its head. Not over a plane, that flies above the cursor
     }
-  int under = 0;   // the cursor's pictures: a building on its tile hides some of its back half
+  int under = 0, up = 0;   // the cursor's pictures: a building on its tile hides some of its back half, and on a hill or mountain it lies as high as the building
   for (int i = 0; i < buildingCount; i++) {
     const AWBld &m = mapBlds[i];
-    if (m.c + m.r == cursorSum && m.c == cursorC) under = SmallUnder + (m.kind >> 4) * 2;
-    if (const int owner = ownerOf(i)) if (!isFog(m.c, m.r)) addSmall((m.c + m.r) * 4 + 1, SmallMarks + owner - 1, tileX(m.c, m.r) + 32, tileY(m.c, m.r) + 7, 99);   // the flag at its top right
+    if (m.c + m.r == cursorSum && m.c == cursorC) under = SmallUnder + (m.kind >> 4) * 2, up = liftAt(m.c, m.r);
+    if (const int owner = ownerOf(i)) if (!isFog(m.c, m.r)) addSmall((m.c + m.r) * 4 + 1, SmallMarks + owner - 1, tileX(m.c, m.r) + 32, tileY(m.c, m.r) + 7 - liftAt(m.c, m.r), 99);   // the flag at its top right
   }
   if (cursorSum >= 0) for (int i = 0; i < 2; i++)   // in halves. Black and white swap every 10 to 11 pictures
-    addSmall(arrowOn ? 0 : cursorSum * 4 + 2, under + i, tileX(cursorC, cursorR), tileY(cursorC, cursorR) + 16, 99, pictureCount * 3 >> 5 & 1 ? HowSwap : 0);
+    addSmall(arrowOn ? 0 : cursorSum * 4 + 2, under + i, tileX(cursorC, cursorR), tileY(cursorC, cursorR) + 16 - up, 99, pictureCount * 3 >> 5 & 1 ? HowSwap : 0);
   if (arrowOn) drawArrow();
   return moving;
 }
@@ -559,7 +559,7 @@ static void drawMap() {
   // A building under capture: a bar under its tile's unit, 1 pixel per point left
   for (int i = 0; i < buildingCount; i++) {
     const AWBld &m = mapBlds[i];
-    const int points = match.buildings[i].capture, x = tileX(m.c, m.r) - camX, y = tileY(m.c, m.r) - camY;
+    const int points = match.buildings[i].capture, x = tileX(m.c, m.r) - camX, y = tileY(m.c, m.r) - liftAt(m.c, m.r) - camY;
     if (points >= fullCapture(m.kind & 15) || isFog(m.c, m.r) || !inClip(x + 13, y + 35, x + 35, y + 39)) continue;
     fillRect(x + 13, y + 35, points + 2, 4, Black);
     fillRect(x + 14, y + 36, points, 2, spot ? Light : White);

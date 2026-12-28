@@ -1018,6 +1018,7 @@ const iso = $('iso'), ictx = iso.getContext('2d');
 const smallView = () => { const z = (zoom || fitZoom()) * devicePixelRatio; return z < 2 && z !== 1; };   // the clouds' dots would turn into stripes: they are drawn smooth
 let cloudsSmooth = null;   // how the last picture has them, null without clouds
 function isoPos(m, c, r) { return [(c - r) * 24 + (m.h - 1) * 24, (c + r) * 12 + PAD]; }
+function standPos(m, c, r) { const [x, y] = isoPos(m, c, r); return [x, y - ({ '^': 4, M: 9 }[at(rows(m), c, r)] || 0)]; }   // where a building or unit stands: higher on a hill or mountain (liftAt in the game's MapView.h, loadMap in tools/mapconv.py)
 function flag(ctx, x, y, color) { // a small pennant at the left of the tile: who owns the building
   ctx.fillStyle = '#000'; ctx.fillRect(x + 7, y + 19, 3, 16);
   ctx.fillStyle = '#fff'; ctx.fillRect(x + 8, y + 20, 1, 14);
@@ -1047,7 +1048,7 @@ function drawIso() {
   const stand = draw => { draw(ictx); if (lay) { lctx.globalCompositeOperation = 'destination-out'; draw(lctx); lctx.globalCompositeOperation = 'source-over'; } };
   const goalRing = (x, y) => { ictx.strokeStyle = goal; ictx.lineWidth = 2; ictx.beginPath(); ictx.moveTo(x + 24, y + 15); ictx.lineTo(x + 48, y + 27); ictx.lineTo(x + 24, y + 39); ictx.lineTo(x, y + 27); ictx.closePath(); ictx.stroke(); };
   function drawStart(u) {   // a start unit with its marks
-    const [k, own, c, r, esc, day, , hold] = u, [x, y] = isoPos(m, c, r), [ucol, uflip] = unitSrc(u);
+    const [k, own, c, r, esc, day, , hold] = u, [x, y] = standPos(m, c, r), [ucol, uflip] = unitSrc(u);
       if (esc) { ictx.strokeStyle = goal; ictx.lineWidth = 2; ictx.beginPath(); ictx.ellipse(x + 24, y + 30, 14, 7, 0, 0, 7); ictx.stroke(); }
       drawUnit(ictx, UNITS.indexOf(k), uflip, x + 12, y + 10, 24, ucol, own); unitFlag(ictx, x + 10, y + 12, own === 1 ? p1 : p2);
       if (hold && own === 2) {   // hold position: a red HOLD tag at the unit's top left
@@ -1072,7 +1073,7 @@ function drawIso() {
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && g[r][c] === 'b') { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, jointSlot(g, c, r) ? jointSlot(g, c, r) - 40 : bridgeTile(g, c, r), x, y - 16)); } }
     for (let c = 0; c < m.w; c++) { const r = s - c; if (r >= 0 && r < m.h && landBridge(g, c, r)) { const [x, y] = isoPos(m, c, r); stand(k => drawBuilding(k, landBridge(g, c, r) === 7 ? 59 : 60, x, y - 16)); } }
     for (const [k, own, c, r, isGoal, look] of m.buildings) if (c + r === s) {
-      const [x, y] = isoPos(m, c, r);
+      const [x, y] = standPos(m, c, r);
       if (isGoal && m.goal?.type !== 'ESCORT') goalRing(x, y);
       const yard = k === 'SHIPYARD' && shipyardPlace(m, c, r, tiles);
       if (yard) stand(q => { q.save(); if (yard[2]) { q.translate(2 * (x + yard[0]) + 48, 0); q.scale(-1, 1); } drawBuilding(q, 4, x + yard[0], y - 16 + yard[1]); q.restore(); });
@@ -1086,7 +1087,7 @@ function drawIso() {
   const over = m.scenery.filter(p => p[3] && !CLOUD(p[0])).sort((a, b) => a[1] + a[2] - b[1] - b[2]);   // custom sprites painted on top
   for (const p of over) drawPiece(ictx, p[0], ...pieceXY(m, p));
   const own = m.scenery.filter(p => CUSTOM(p[0]) && !CLOUD(p[0]));
-  for (const u of m.units) { const [x, y] = isoPos(m, u[2], u[3]); if (own.some(p => { const [px, py] = pieceXY(m, p), [w, h] = sizeOf(m, p); return px < x + 36 && px + w > x + 10 && py < y + 34 && py + h > y + 7; })) drawStart(u); }   // in the game the units stay above them
+  for (const u of m.units) { const [x, y] = standPos(m, u[2], u[3]); if (own.some(p => { const [px, py] = pieceXY(m, p), [w, h] = sizeOf(m, p); return px < x + 36 && px + w > x + 10 && py < y + 34 && py + h > y + 7; })) drawStart(u); }   // in the game the units stay above them
   const clouds = m.scenery.filter(p => CLOUD(p[0]) && pieceArt(p[0], p[4]).data).sort((a, b) => a[1] + a[2] - b[1] - b[2]);   // above everything, units too
   cloudsSmooth = clouds.length ? smallView() : null;
   if (clouds.length) {
@@ -1204,7 +1205,7 @@ function apply(c, r, first, right, pi) {
   if (tool.kind === 'building') {
     if (tool.v === 'SHIPYARD' && !shipyardPlace(cur, c, r)) { say('A shipyard stands on the coast: a water tile with land on one side.'); return false; }
     if (tool.v !== 'SHIPYARD' && WET(at(rows(cur), c, r))) { say('Buildings cannot stand on water. Paint plains first.'); return false; }
-    if (tool.v !== 'SHIPYARD' && ['t', 'f', '^', 'M', 'T'].includes(at(rows(cur), c, r))) setCell(c, r, '.'); // a building clears trees, hills and mountains under it
+    if (tool.v !== 'SHIPYARD' && ['t', 'f', 'T'].includes(at(rows(cur), c, r))) setCell(c, r, '.'); // a building clears trees under it, on a hill or mountain it stands higher
     if (tool.v === 'HQ' && owner) cur.buildings = cur.buildings.filter(b => !(b[0] === 'HQ' && b[1] === owner));
     const i = cur.buildings.findIndex(b => b[2] === c && b[3] === r);
     const nb = [tool.v, owner, c, r, i >= 0 && cur.buildings[i][4] ? 1 : 0, ...(tool.v === 'HQ' && toolBunker ? [1] : [])];   // the inspector's HQ picture
@@ -1265,12 +1266,12 @@ function objectAt(e) {
   }
   for (const u of cur.units) {
     const [k, , c, r] = u, [ucol, uflip] = unitSrc(u);
-    const [x, y] = isoPos(cur, c, r), ux = Math.floor(px - x - 12), uy = Math.floor(py - y - 10);
+    const [x, y] = standPos(cur, c, r), ux = Math.floor(px - x - 12), uy = Math.floor(py - y - 10);
     if (ux >= 0 && ux < 24 && uy >= 0 && uy < 24 && solid(unitArt(u[1]), ucol * 26 + 1 + (uflip ? 23 - ux : ux), UNITS.indexOf(k) * 26 + 1 + uy)) hits.push([c + r + .5, c, r]);
   }
   for (const [k, own, c, r, , look] of cur.buildings) {
     const yard = k === 'SHIPYARD' && shipyardPlace(cur, c, r), [dx, dy] = yard || [0, 0];
-    const [x, y] = isoPos(cur, c, r); let bx = Math.floor(px - x - dx), by = Math.floor(py - y + 16 - dy);
+    const [x, y] = standPos(cur, c, r); let bx = Math.floor(px - x - dx), by = Math.floor(py - y + 16 - dy);
     if (yard && yard[2]) bx = 47 - bx;
     const t = bpic(k, own, look);
     if (bx >= 0 && bx < 48 && by >= 0 && by < 64 && solid('tiles', slot(40 + t)[0] + bx, slot(40 + t)[1] + by)) hits.push([c + r, c, r]);
@@ -1486,7 +1487,7 @@ let pcell = null;   // the tile under the pointer: where the preview of the tool
 function drawPreview(x) {
   if (!pcell || !art.tiles || !['terrain', 'dirt', 'building', 'unit'].includes(tool.kind)) return;
   const [c, r] = pcell; if (c < 0 || r < 0 || c >= cur.w || r >= cur.h) return;
-  const [px, py] = isoPos(cur, c, r), here = at(rows(cur), c, r);
+  const [px, py] = (['building', 'unit'].includes(tool.kind) ? standPos : isoPos)(cur, c, r), here = at(rows(cur), c, r);
   x.save(); x.imageSmoothingEnabled = false; x.globalAlpha = .6;
   if (tool.kind === 'terrain') {
     const t = tool.v === '~' ? 59 : (TERRAIN.find(q => q[0] === tool.v) || [])[2];   // water: the lone water tile (slot 59), what one water tile on land looks like

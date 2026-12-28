@@ -326,6 +326,7 @@ def loadMap(tmx, terrain, buildings):
         # picture top left on the map picture: Tiled draws a tile object with its bottom middle at the point,
         # moved by the tileset's tile offset (0, 8). Map picture y = Tiled y + 16 (tile pictures are 48 tall).
         px, py = round(ox - oy + h * 24 - 24), round((ox + oy) / 2 - 24)
+        py -= {2: 9, 6: 4}.get(terrainKind(tiles[r * w + c]), 0)   # on a mountain or a hill as high as a unit there: liftAt in MapView.h
         m = 2 if newHQ else 0   # 2: the second HQ picture, 1: the mirrored shipyard
         if k == 4:   # a shipyard: on the coast only (user, 2026-11-29)
             place = shipyardPlace(sheetPath, tiles[r * w + c])
