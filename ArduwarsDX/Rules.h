@@ -178,7 +178,7 @@ uint8_t pathDir[MaxPath], pathLength;
 static int wayAt(int c, int r) { return unsigned(c - rangeC) < RangeSize && unsigned(r - rangeR) < RangeSize ? (r - rangeR) * RangeSize + c - rangeC : -1; }
 static __attribute__((noinline)) bool inRange(uint8_t c, uint8_t r) { int i = wayAt(c, r); return i >= 0 && way[i] >> 4; }
 // The strike zone: the range shown is an enemy's. The tiles it can hit in its next turn: around each tile it reaches, a far shooter around where it stands.
-static bool zoneOn() { return StrikeZone && rangeOn && selSide != match.side; }
+static bool zoneOn() { return rangeOn && selSide != match.side; }
 static __attribute__((noinline)) bool inZone(int c, int r) {
   const AWUnit &u = selected();
   const int reach = unitReach(u.kind());
@@ -235,7 +235,7 @@ static void fillWindow() {
     for (int i = 0; i < match.unitCount[side]; i++) {
       AWUnit &o = unitOf(side, i);
       const int t = wayAt(o.c, o.r);
-      if (t >= 0 && (side == selSide ? canBoard(i) && (!StrikeZone || side == match.side || !isFog(o.c, o.r)) : !hidden(i))) way[t] = side == selSide ? Dock : 15;
+      if (t >= 0 && (side == selSide ? canBoard(i) && (side == match.side || !isFog(o.c, o.r)) : !hidden(i))) way[t] = side == selSide ? Dock : 15;
     }
 }
 
@@ -262,7 +262,7 @@ static void floodRange() {
   rangeR = int8_t(u.r) - RangeHalf;
   fillWindow();
   int moves = unitMove[u.kind()] + 1;
-  const bool fast = skillOn(match.side) == Wicket && (!StrikeZone || selSide == match.side);   // ZOOMIES: twice as far, 8 tiles at most, the window's limit
+  const bool fast = skillOn(match.side) == Wicket && selSide == match.side;   // ZOOMIES: twice as far, 8 tiles at most, the window's limit
   if (fast) moves += moves - 1;
   if (way[RangeTiles / 2] == 5) moves++;   // starting on a road gives one more, not to a plane
   if (fast) moves = min(moves, RangeHalf + 1);

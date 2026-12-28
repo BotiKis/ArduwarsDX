@@ -1215,7 +1215,7 @@ static __attribute__((noinline)) void updateTurn() {
       arrowOn = false;
       return;
     }
-    if (StrikeZone && (i = unitAt(side ^ 1, cursorC, cursorR)) != 255 && !isFog(cursorC, cursorR) && unitReach(unitOf(side ^ 1, i).kind())) {   // the strike zone of an enemy, until B or A (above). AIRLIFT and LANDER can not attack
+    if ((i = unitAt(side ^ 1, cursorC, cursorR)) != 255 && !isFog(cursorC, cursorR) && unitReach(unitOf(side ^ 1, i).kind())) {   // the strike zone of an enemy, until B or A (above). AIRLIFT and LANDER can not attack
       playSound(SoundConfirm);
       selSide = side ^ 1;
       selUnit = i;

@@ -55,7 +55,7 @@ static __attribute__((noinline)) void rangeRow(uint32_t *line, int dy) {
     const int r = view.kind[i];
     int u = view.at[i] + (r & 4 ? 2 * dy - 2 : 22 - 2 * dy);
     uint32_t set = view.march, n = 0xFFFF;
-    if (StrikeZone && r >> 4) {   // dots on the part of the 24 pixels that lies in it
+    if (r >> 4) {   // dots on the part of the 24 pixels that lies in it
       uint32_t *o = line + (view.at[i] >> 3), *const end = view.at[i] < 168 ? o + 3 : o + 1;   // the last column has 8 pixels
       if (r & 8) { do *o = (*o & ~dots) | ink; while (++o < end); continue; }
       for (int left = u + 2 - view.at[i]; o < end; o++, left -= 8) {
