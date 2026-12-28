@@ -58,6 +58,8 @@ static AWUnit &enemy(int i) { return unitOf(selSide ^ 1, i); }
 static __attribute__((noinline)) uint8_t ownerOf(int i) { return match.buildings[i].owner; }
 static __attribute__((noinline)) uint8_t enemyCount() { return match.unitCount[selSide ^ 1]; }
 static bool inRange(uint8_t c, uint8_t r);
+static bool zoneOn();
+static bool inZone(int c, int r);
 static void drawArrow();
 
 uint8_t spot;                      // a card is open (openCard): the map is dark but for this unit + 1, NoUnit for none, 0 no card

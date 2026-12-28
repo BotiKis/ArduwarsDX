@@ -1183,6 +1183,7 @@ static __attribute__((noinline)) void updateTurn() {
   if (turn == AWTurn::Selected && (cursorC != lastC || cursorR != lastR)) {
     newPath();
   }
+  if (zoneOn()) { if (closed()) { rangeOn = false; selSide = match.side; } return; }
   if (unloading && backed()) { unitMenu(false); return; }   // A: the unit stays inside
   if (!justPressed(B_BUTTON)) return;
   if (turn == AWTurn::Selected) {
@@ -1212,6 +1213,13 @@ static __attribute__((noinline)) void updateTurn() {
       floodRange();
       turn = AWTurn::Selected;
       arrowOn = false;
+      return;
+    }
+    if (StrikeZone && (i = unitAt(side ^ 1, cursorC, cursorR)) != 255 && !isFog(cursorC, cursorR) && unitReach(unitOf(side ^ 1, i).kind())) {   // the strike zone of an enemy, until B or A (above). AIRLIFT and LANDER can not attack
+      playSound(SoundConfirm);
+      selSide = side ^ 1;
+      selUnit = i;
+      floodRange();
       return;
     }
     if (!unitOn(cursorC, cursorR)) {

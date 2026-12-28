@@ -48,6 +48,30 @@ ROOM(map, wide) static uint32_t wide(uint32_t m) {   // 8 bits, each becomes 4
   return (m << 4) - m;
 }
 static inline __attribute__((always_inline)) uint32_t dark(uint32_t v) { return (v & 0x77777777) | (v >> 3 & v >> 1 & ~(v | v >> 2) & 0x11111111); }   // the colors of the fog. Number 10 turns into 3
+// The range in a row. It lies in the program, not in the room: that is full, and only a map with a range needs it.
+static __attribute__((noinline)) void rangeRow(uint32_t *line, int dy) {
+  const uint32_t dots = 0x000F000F << (dy & 1) * 8, ink = (view.march | view.march >> 16 | view.march << 16) & dots;   // of the strike zone
+  for (int i = 0; i < view.lines; i++) {   // the outline is 4 pixels wide in a row, the dots between two tiles 1
+    const int r = view.kind[i];
+    int u = view.at[i] + (r & 4 ? 2 * dy - 2 : 22 - 2 * dy);
+    uint32_t set = view.march, n = 0xFFFF;
+    if (StrikeZone && r >> 4) {   // dots on the part of the 24 pixels that lies in it
+      uint32_t *o = line + (view.at[i] >> 3), *const end = view.at[i] < 168 ? o + 3 : o + 1;   // the last column has 8 pixels
+      if (r & 8) { do *o = (*o & ~dots) | ink; while (++o < end); continue; }
+      for (int left = u + 2 - view.at[i]; o < end; o++, left -= 8) {
+        uint32_t m = left <= 0 ? 0 : left > 7 ? ~0u : (1u << 4 * left) - 1;   // left of the line
+        if (r & 32) m = ~m;
+        *o ^= (*o ^ ink) & dots & m;
+      }
+    }
+    if (r & 8) { u += r & 4 ? 1 : 2; set = 0xEEEEEEEE; n = 15; }
+    if (u < 0) continue;
+    uint32_t *at = line + (u >> 3);
+    const int s = (u & 7) * 4;
+    *at ^= (*at ^ set) & n << s;
+    if (s > 16 && at < line + 21) at[1] ^= (at[1] ^ set) & n >> (32 - s);
+  }
+}
 // The ground of a row in the slab: the fog, a black checker over dark colors, where clouds are dark clouds in place of the black, and the lines of the range.
 static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int dy, uint32_t checker) {
   const uint32_t low = (1u << 2 * dy) - 1, high = 0xFFFFFF & ~(0xFFFFFFu >> 2 * dy);
@@ -83,17 +107,7 @@ static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int 
       *o ^= (*o ^ (dark(*o) & (checker | o[Cover] | ~black))) & all;
     }
   }
-  for (int i = 0; i < view.lines; i++) {   // the outline is 4 pixels wide in a row, the dots between two tiles 1
-    const int r = view.kind[i];
-    int u = view.at[i] + (r & 4 ? 2 * dy - 2 : 22 - 2 * dy);
-    uint32_t set = view.march, n = 0xFFFF;
-    if (r & 8) { u += r & 4 ? 1 : 2; set = 0xEEEEEEEE; n = 15; }
-    if (u < 0) continue;
-    uint32_t *at = line + (u >> 3);
-    const int s = (u & 7) * 4;
-    *at ^= (*at ^ set) & n << s;
-    if (s > 16 && at < line + 21) at[1] ^= (at[1] ^ set) & n >> (32 - s);
-  }
+  if (view.lines) rangeRow(line, dy);
 }
 // The things of a row into a row of `size` bytes. Their bytes (packed in tools/dxcard.py) are read as a stream of words, moved to where the row's words begin.
 ROOM(map, rowThings) static void rowThings(uint32_t *line, int size, int y, int band, int count) {
@@ -358,7 +372,11 @@ static __attribute__((noinline)) void bandOf(int band) {
       if (runs && view.run[runs * 2 - 1] == i * 3) view.run[runs * 2 - 1] = end;
       else { view.run[runs * 2] = i * 3; view.run[runs * 2 + 1] = end; runs++; }
     } else if (f || to != had) { fades[mixed] = to - had; view.col[mixed] = i; view.fog[mixed++] = f; }
-    if (r) { view.at[lines] = i * 24; view.kind[lines++] = ((i & 1) ^ view.right) << 2 | (r == 3) << 3; }
+    if (r) {
+      const int down = (i & 1) ^ view.right;
+      view.at[lines] = i * 24;
+      view.kind[lines++] = down << 2 | (r == 3) << 3 | (zoneOn() ? (down ? r >> 1 | (r & 1) << 1 : r) << 4 : 0);   // 16, 32: left and right of the line lies in the strike zone
+    }
   }
   view.runs = runs; view.mixed = mixed; view.lines = lines;
 }
@@ -457,7 +475,7 @@ static __attribute__((noinline)) void viewBits(int col, int s0) {
       const uint32_t bit = 1u << n, low = bit >> 2;
       if (isFog(c, r)) { fogAround[k + 2] |= bit; if (k < 9) fogAround[k + 3] |= bit; }
       if (unsigned(k + 1) > 8) continue;
-      if (rangeOn && inRange(c, r)) { if (k >= 0) rangeOf[k] |= low; if (k < 7) rangeOf[k + 1] |= low; }
+      if (rangeOn && (zoneOn() ? inZone(c, r) : inRange(c, r))) { if (k >= 0) rangeOf[k] |= low; if (k < 7) rangeOf[k + 1] |= low; }
     }
   }
 }
@@ -526,6 +544,7 @@ static void drawMap() {
   barDrawn = view.bar;
   const int turn = (pictureCount >> 1 & 7) * 4;
   view.march = 0x99990000u >> turn | 0x99990000u << (-turn & 31);
+  if (zoneOn()) view.march = view.march / 9 * (selSide ? 15 : 2);   // the light color of the enemy's character
   viewBits(col, s0);
   uint32_t moving = listThings(col, s0);
   gfx_wait();   // from here on the card
