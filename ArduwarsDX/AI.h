@@ -234,7 +234,7 @@ ROOM(score, aiWalls) static void aiWalls() {
   if (isPlane(u.kind()) || !(Heavy >> u.kind() & 1)) return;
   for (int i = 0; i < mapHdr.cracks; i++) {
     const int c = crackAt(i)[0], r = crackAt(i)[1] & 31;
-    if (kept.broken >> i & 1 || dist(u.c, u.r, c, r) > strikeSteps(u.kind())) continue;
+    if (kept.broken >> i & 1 || dist(u.c, u.r, c, r) > unitMove[u.kind()] + unitReach(u.kind())) continue;
     const int at = nearness(c, r), here = nearness(u.c, u.r);
     bool way = work.ai.goalB == 255 && here < at;
     for (int d = 0; d < 4 && here <= at - 10; d++) {
@@ -317,7 +317,11 @@ ROOM(score, aiScoreTile) static void aiScoreTile(int c, int r) {
   uint8_t wall = 255;
   if (!hit && !take) for (int i = 0; i < mapHdr.cracks; i++) {   // a cracked wall in its way: as good as a building to take. A unit that can not break it leaves the place beside it free
     const int d = dist(c, r, crackAt(i)[0], crackAt(i)[1] & 31);
-    if (work.ai.cracks >> i & 1 && d <= shot) { score += 200; wall = i; break; }
+    if (work.ai.cracks >> i & 1 && d <= reach) {
+      score += 200;
+      if (d <= shot) { wall = i; if (staysToShoot(u.kind())) score += 16 * mind(DSlip); }   // a gun in its place shoots at every level. Out of it, it goes to a tile to shoot from next turn
+      break;
+    }
     if (d == 1 && !(Heavy >> u.kind() & 1) && !(kept.broken >> i & 1)) score -= 250;
   }
   // a random 0-3 on top only decides between tiles that tie
