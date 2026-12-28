@@ -12,7 +12,7 @@ What is new against Arduwars FX 1.0.1.
 * Each character has an ultimate. You use them in the story too.
 * A new order, Signal, charges the ultimate.
 * The characters say a line now and then during a battle against the computer.
-* Two new units: the Ram ignores armor and cover, the Mortar is a foot unit that fires from afar.
+* Two new units: the Ram ignores armor and cover, the Mortar is a foot unit that fires from afar and can move first.
 * New balance: every unit has its strengths and weaknesses against the others.
 * Long range units and big ships hit less hard. Hurt units stay strong for longer.
 * Cover protects less, and the first hit breaks the sandbags. Buildings heal 1 health a turn instead of 2.

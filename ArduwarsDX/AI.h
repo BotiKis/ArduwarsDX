@@ -92,8 +92,7 @@ static __attribute__((noinline)) int dangerAt(const AWUnit &u, int gone) {
   for (int i = 0; i < enemyCount(); i++) {
     if (hidden(i) || i == gone) continue;
     const AWUnit &e = enemy(i);
-    const int reach = unitReach(e.kind());
-    if (distance(u, e) <= (reach > 1 ? reach : unitMove[e.kind()] + 1)) sum += damage(e, u, true);
+    if (distance(u, e) <= strikeSteps(e.kind())) sum += damage(e, u, true);
   }
   if (!sum) return 0;
   sum = 8 * cash(u, sum);
@@ -238,10 +237,10 @@ ROOM(score, aiScoreTile) static void aiScoreTile(int c, int r) {
   there.r = r;
   if (c != startC || r != startR) there.fortified = 0;
   if (take && c == startC && r == startR) score += 200;
-  // attack (units with reach over 1 only without moving), and how close the nearest enemy it knows is
+  // attack (guns only without moving), and how close the nearest enemy it knows is
   int tileTarget = 255, hit = 0, near = 255;
   bool kills = false;
-  int shot = !unloading && (reach == 1 || (c == startC && r == startR)) ? reach : 0;   // how far it hits from this tile
+  int shot = !unloading && (!staysToShoot(u.kind()) || (c == startC && r == startR)) ? reach : 0;   // how far it hits from this tile
   for (uint8_t i = 0; i < enemyCount(); i++) {
     AWUnit &e = enemy(i);
     if (hidden(i)) continue;
@@ -460,7 +459,7 @@ ROOM(skill, aiStrike) static int aiStrike() {
     int most = 0;
     for (int k = 0; k < enemyCount(); k++) {
       const AWUnit &e = enemy(k);
-      if (hidden(k) || distance(u, e) > (reach > 1 ? reach : steps + 1)) continue;
+      if (hidden(k) || distance(u, e) > (staysToShoot(u.kind()) ? reach : steps + reach)) continue;
       const int hit = damage(u, e);
       most = max(most, cash(e, hit) + (skill == Pip && hit >= e.health ? cash(u, min(FullHealth - u.health, 3)) : 0));
     }
@@ -498,9 +497,8 @@ static bool aiSkillIn(bool last) {
     AWUnit &u = unitOf(selSide, i);
     hurt += FullHealth - u.health;
     take += toTake(u) != 255;
-    const int reach = unitReach(u.kind());
     if (u.health < 8) for (int k = 0; k < enemyCount(); k++)   // as the crow flies. A gun that shoots far stays where it is
-      parts += !hidden(k) && damage(u, enemy(k)) >= enemy(k).health && distance(u, enemy(k)) <= (reach > 1 ? reach : unitMove[u.kind()] + 1);
+      parts += !hidden(k) && damage(u, enemy(k)) >= enemy(k).health && distance(u, enemy(k)) <= strikeSteps(u.kind());
   }
   for (int i = 0; i < enemyCount(); i++) foes += !hidden(i);
   return who == Twins || (who == Vree ? take > 0 : who == Tomas ? hurt > 5 : who == Pip ? parts > 0 : foes > 1 && (who != Mira || hurt > 5));

@@ -146,7 +146,7 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 * **Cruiser:** strong against ships and Helis. Can not hit Fighters and Bombers.
 * **Battleship:** huge guns that reach far.
 
-Mortar, Artillery, Rocket, Missiles and Battleship can not move and attack in the same turn.
+Artillery, Rocket, Missiles and Battleship can not move and attack in the same turn. The Mortar can.
 
 <p align="center"><img src="Assets/ReadmeAssets/report-6.png" width="828" alt="Report 06, Aldren, last night. Pip, radio log: The treaty ends at midnight. All quiet. Wait. Engines? In our valley? Commander! Wake up!"></p>
 

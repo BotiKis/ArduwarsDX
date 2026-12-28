@@ -22,7 +22,7 @@ const uint8_t classTerrain[4] = { 0b11100111, 0b11100011, 0b11111111, 0b10011000
 static uint8_t terrainBits(uint8_t kind) { return classTerrain[moveClass(kind)]; }
 
 // Price per kind in hundreds, and sight in tiles, from Arduwars 1.1.
-const uint8_t unitPrice[KindCount] = { 10, 30, 60, 30, 40,  40, 50, 50, 60, 120, 60, 60, 150,  90, 150, 220, 80,  120, 180, 100, 90 };
+const uint8_t unitPrice[KindCount] = { 10, 30, 60, 30, 30,  40, 50, 50, 60, 120, 60, 60, 150,  90, 150, 220, 80,  120, 180, 100, 90 };
 const uint8_t unitSight[KindCount] = { 2, 1, 3, 2, 2,  4, 2, 2, 2, 2, 2, 3, 3,  4, 5, 4, 4,  4, 5, 2, 3 };
 
 // Building i on the SD card: its tile and kind.
@@ -60,6 +60,8 @@ const uint8_t unitStats[KindCount][3] = {
 };
 static __attribute__((noinline)) uint8_t unitStat(uint8_t kind, uint8_t i) { return unitStats[kind][i]; }
 static uint8_t unitReach(uint8_t kind) { return unitStat(kind, 1); }
+static bool staysToShoot(uint8_t kind) { return unitReach(kind) > 1 && kind != Mortar; }   // a gun can not move and attack in the same turn, the MORTAR can
+static uint8_t strikeSteps(uint8_t kind) { return unitReach(kind) + (staysToShoot(kind) ? 0 : unitMove[kind]); }   // how far it hits in one turn, as the crow flies
 
 // How hard each kind hits each other kind, in quarters of its own attack: 4 as its attack says, 6 is 1.5 times, 0 can not attack it.
 // A row per attacker, a column per defender, both in the order of the kinds (no column for the MORTAR). ROW packs two numbers into a byte (15 at most).
@@ -177,14 +179,14 @@ uint8_t pathDir[MaxPath], pathLength;
 
 static int wayAt(int c, int r) { return unsigned(c - rangeC) < RangeSize && unsigned(r - rangeR) < RangeSize ? (r - rangeR) * RangeSize + c - rangeC : -1; }
 static __attribute__((noinline)) bool inRange(uint8_t c, uint8_t r) { int i = wayAt(c, r); return i >= 0 && way[i] >> 4; }
-// The strike zone: the range shown is an enemy's. The tiles it can hit in its next turn: around each tile it reaches, a far shooter around where it stands.
+// The strike zone: the range shown is an enemy's. The tiles it can hit in its next turn: around each tile it reaches, a gun (staysToShoot) around where it stands.
 static bool zoneOn() { return rangeOn && selSide != match.side; }
 static __attribute__((noinline)) bool inZone(int c, int r) {
   const AWUnit &u = selected();
   const int reach = unitReach(u.kind());
-  if (reach > 1) return abs(c - u.c) + abs(r - u.r) <= reach;
-  for (int d = 0; d < 4; d++) if (inRange(c + dirCR[d][0], r + dirCR[d][1])) return true;
-  return inRange(c, r);
+  if (staysToShoot(u.kind())) return abs(c - u.c) + abs(r - u.r) <= reach;
+  for (int y = -reach; y <= reach; y++) for (int x = abs(y) - reach; x <= reach - abs(y); x++) if (inRange(c + x, r + y)) return true;
+  return false;
 }
 
 // The unit of a side on a grid tile: its index, 255 for none.
@@ -313,10 +315,9 @@ static uint8_t hitBack(const AWUnit &d, const AWUnit &a) {
 }
 
 // The selected unit has a target.
-// A unit with reach over 1 can not move and attack in the same turn.
 static bool hasTarget() {
   AWUnit &u = selected();
-  if (unitReach(u.kind()) > 1 && (u.c != startC || u.r != startR)) return 0;
+  if (staysToShoot(u.kind()) && (u.c != startC || u.r != startR)) return 0;
   for (int i = 0; i < enemyCount(); i++) if (isTarget(i)) return 1;
   return 0;
 }
