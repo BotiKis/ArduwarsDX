@@ -1,6 +1,6 @@
 #pragma once
 // Fog of war, as the side whose turn it is sees it (hot seat). 1 bit per tile, 1 = fogged.
-// A fogged tile and what stands on it show in their dark colors, every other pixel black (rowGround in MapDraw.h).
+// A fogged tile and what stands on it show in their dark colors, every other pixel black. A seen tile beside it fades (rowGround and fadesOf in MapDraw.h, tools/fogedge.py).
 // Who sees what: computeFog in Rules.h.
 
 uint8_t *fogBits;   // bit r*32 + c, in the pool behind the map (loadMap)

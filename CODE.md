@@ -108,6 +108,12 @@ reaches over the next tile.
 changes one bit. In the fog every second pixel is dark and the others are black. The fog is one bit per tile, for the
 player whose turn it is. Against the computer it is always yours.
 
+**The fog's edge.** It has round corners and fades over two thirds of the last tile you see: first the colors get dark,
+then the black dots come. A tile in the fog stays all fog, so a light spot always means that you see that tile. The fade
+of each side and corner of a tile lies ready as dots in [FogEdge.h](ArduwarsDX/FogEdge.h), made by
+[fogedge.py](tools/fogedge.py). The game looks at the tiles around (`fadesOf()`) and lays the right ones over each other. A tile with
+trees, a mountain or a building fades only a little, at its two front sides, so nothing tall is ever cut.
+
 **The clouds.** Some maps have clouds that drift over everything. They cover only some of the pixels, so you see what is
 under them. Your own units push them aside: around each one the clouds have a hole.
 
@@ -243,7 +249,7 @@ parts of the program.
 ## How we made it fit
 
 The CHGame has 50,944 bytes for the program and 18,416 bytes of working memory (RAM), plus 2,048 for the calls between
-functions. The game uses nearly all of the working memory and about 36,250 bytes for the program. Here are the biggest tricks.
+functions. The game uses nearly all of the working memory and about 43,000 bytes for the program. Here are the biggest tricks.
 A number shows how many bytes a trick saved when we measured it.
 
 1. **Big things live on the SD card.** Pictures, maps, words, story and music are there. The program memory is
@@ -263,5 +269,5 @@ A number shows how many bytes a trick saved when we measured it.
    computer player follows. The CHGame only looks them up.
 8. **One place for many jobs.** The menu, the fight and the story map never show together, so they use the same
    bytes. The rows on their way to the screen and the blocks from the card use the same buffer.
-9. **Use every free byte as cache.** A block of 4,612 bytes holds the map in play, and right behind it the pictures at
+9. **Use every free byte as cache.** A block of 4,400 bytes holds the map in play, and right behind it the pictures at
    hand. A small map leaves more room for pictures.

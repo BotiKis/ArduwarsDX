@@ -64,7 +64,7 @@ static __attribute__((noinline)) void drawContinent(int end) {
   view.dim = view.bar = false;
   openRows(ContinentLists + slab * 25 + (isWon(FogMission) ? 0 : cloudCopy() + 1), camY);
   thingCount = 0;
-  memset(fogOf, 0, sizeof fogOf);
+  memset(fogAround, 0, sizeof fogAround);
   memset(rangeOf, 0, sizeof rangeOf);
   litGone();
   { InRoom<Room_map> in; while (!drawRows(camY, camY + end)) readBlock(0); }

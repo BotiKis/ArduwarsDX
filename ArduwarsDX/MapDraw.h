@@ -30,7 +30,14 @@ static struct {
   uint8_t run[8], col[8], fog[8], at[8], kind[8];   // this band: words that lie in the fog from, to. The columns with some fog, and which diagonals. The columns with the range's lines
   struct Place { uint8_t x, y; } *clearEnd, clearing[MaxUnits];   // the clouds leave the units of the side that is shown free: where their pictures begin, x in the slab + 40, y on the map picture, its low 8 bits
 } view;
-static uint32_t fogOf[8], rangeOf[8];               // of each column of the slab: a bit for each diagonal, from the view's first one on
+// Of each column of the slab: a bit for each diagonal, from the view's first one on. fogAround begins 2 columns to the left and 2 diagonals above: a tile's fade looks at the tiles around it.
+static uint32_t rangeOf[8], fogAround[12];
+static int16_t firstCol, firstSum;                  // which column and diagonal of the map these begin with
+#include "FogEdge.h"
+// This band's fades: how many edges each column with some fog has, then which ones, one column after the other: where in fogEdge, in steps of 48, * 2 + 1 for the right half of the tile.
+// They lie on the stack while the rows are drawn (drawRows).
+constexpr int MaxFades = 8 + 56;
+static uint8_t *fades;
 
 #pragma GCC push_options
 #pragma GCC optimize ("Os", "move-loop-invariants", "tree-loop-im", "tree-loop-optimize", "caller-saves")
@@ -49,12 +56,17 @@ static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int 
   const uint32_t tall = view.tall = line[33] >> 16 | line[33] << 16;
   for (const uint8_t *r = view.run, *end = r + view.runs * 2; r != end; r += 2)
     for (uint32_t *o = line + r[0], *last = line + r[1]; o != last; o++) *o = dark(*o) & (checker | o[Cover]);
+  const uint8_t *fade = fades + 8;
   for (int i = 0; i < view.mixed; i++) {
     const int col = view.col[i];
     uint32_t f = view.fog[i], m = view.edge[col & 1];
+    uint32_t soft = 0, dots = 0;   // the fade of the seen tiles beside the fog: the dark pixels, the black ones
+    for (int n = fades[i]; n; n--) { const int e = *fade++; const uint32_t *p = fogEdge[0][0][e & 1] + (e >> 1) * 48 + dy * 4; soft |= p[0]; dots |= p[1]; }
     if (tall >> col & 1) {   // the fog of the tile that the pixel belongs to
       const uint16_t *k = (const uint16_t *)(line + 22) + col * 3;
       const uint32_t e = m, h1 = k[1], b0 = k[0] | (h1 & 255) << 16, b1 = h1 >> 8 | k[2] << 8;
+      soft &= ~(b0 | b1);   // what stands up is light as a whole
+      dots &= ~(b0 | b1);
       m = 0;
       for (int j = 0; j < 2; j++, f >>= 1) {
         const uint32_t a = ((-(f & 1) & ~b0) | (-(f >> 1 & 1) & b0)) & ~b1 | ((-(f >> 2 & 1) & ~b0) | (-(f >> 3 & 1) & b0)) & b1;
@@ -62,11 +74,14 @@ static inline __attribute__((always_inline)) void rowGround(uint32_t *line, int 
       }
     } else {
       f &= 3;
-      if (!f) continue;
-      if (f == 3) m = ~0u; else if (f == 1) m = ~m;
+      if (!f) m = 0; else if (f == 3) m = ~0u; else if (f == 1) m = ~m;
     }
-    m &= col == 7 ? 255 : 0xFFFFFF;   // the last column has 8 pixels
-    for (uint32_t *o = line + col * 3; m; o++, m >>= 8) if (m & 255) *o ^= (*o ^ (dark(*o) & (checker | o[Cover]))) & wide(m & 255);
+    dots |= m;
+    m = (m | soft) & (col == 7 ? 255 : 0xFFFFFF);   // the last column has 8 pixels
+    for (uint32_t *o = line + col * 3; m; o++, m >>= 8, dots >>= 8) if (const uint32_t here = m & 255) {
+      const uint32_t all = wide(here), black = (dots & 255) == here ? all : wide(dots & 255);
+      *o ^= (*o ^ (dark(*o) & (checker | o[Cover] | ~black))) & all;
+    }
   }
   for (int i = 0; i < view.lines; i++) {   // the outline is 4 pixels wide in a row, the dots between two tiles 1
     const int r = view.kind[i];
@@ -302,17 +317,47 @@ static int bringThings(int y, int end) {
 }
 static void slotPlaces(int sign) { for (int i = 0; i < thingCount; i++) { AWThing &t = thing(i); if (t.slot != NoSlot && t.rows) t.p += sign * slotAt[t.slot]; } }   // p: from the pool's start on, or from the slot's
 
+// The edges of tile j of column i in this band that fade: j 0 is the one the band ends in, 1 the one it begins in. Its neighbours lie in the same column and the ones beside it:
+// the one above shares a side, the one two above only a corner. Sides and corners count around the tile from its upper left on. Returns the end of the list.
+static __attribute__((noinline)) uint8_t *fadesOf(uint8_t *to, int i, int j, int band) {
+  const int n = band + j, left = (view.right ^ (i & 1)) != j;   // the column is the tile's left half
+  const uint32_t *const o = fogAround + 2 + i;   // from here on bit n + 2 is the tile
+  if (o[0] >> (n + 2) & 1) return to;   // all of it is fog
+  const uint32_t here = o[0] >> n, there = o[left ? 1 : -1] >> n, a = left ? here : there, b = left ? there : here;   // its left half's column, its right half's
+  const uint32_t side = (a >> 1 & 1) | (b & 2) | (b >> 1 & 4) | (a & 8);
+  const uint32_t corner = (here & 1) | (o[left ? 2 : 1] >> (n + 2) & 1) << 1 | (here >> 2 & 4) | (o[left ? -1 : -2] >> (n + 2) & 1) << 3;
+  if (!(side | corner)) return to;
+  const int from = !left + (j ? 0 : 2);   // the band's rows are the tile's lower half
+  auto add = [&](int k) { *to++ = k * 4 + from; };
+  const int s = firstSum + n, d = firstCol + i - !left, c = (s + d) >> 1, y = (s - d) >> 1;
+  const int ground = unsigned(c) < mapW && unsigned(y) < mapH ? gridAt(c, y) & 23 : 0;
+  if (ground > 15 || ground == 1 || ground == 2) {   // a building, a forest, a mountain: only a little, at the two front sides
+    if ((side & 12) == 12) add(14);
+    else if (side & 12) add(side & 4 ? 12 : 13);
+    else if (corner & 4) add(15);
+  } else for (int k = 0; k < 4; k++) {   // side k, the next one and the corner between them
+    const int me = side >> k & 1, next = side >> (k + 1 & 3) & 1;
+    if (me && next) add(4 + k);
+    else if (me) { if (!(side >> (k + 3 & 3) & 1)) add(k); }
+    else if (!next && corner >> k & 1) add(8 + k);
+  }
+  return to;
+}
 // What the rows between two diagonals have in common.
 static __attribute__((noinline)) void bandOf(int band) {
   view.right = ~(band + view.odd) & 1;
   int runs = 0, mixed = 0, lines = 0;
+  uint8_t *to = fades + 8;
   for (int i = view.shift / 24; i <= (view.shift + WIDTH - 1) / 24; i++) {
-    const int f = fogOf[i] >> band & 31, r = rangeOf[i] >> band & 3;
+    const int f = fogAround[i + 2] >> (band + 2) & 31, r = rangeOf[i] >> band & 3;
+    uint8_t *const had = to;
+    const uint32_t *const o = fogAround + i;
+    if (f != 31 && (o[0] | o[1] | o[2] | o[3] | o[4]) >> band & 63) to = fadesOf(fadesOf(to, i, 0, band), i, 1, band);
     if (f == 31) {
-      const int to = min(i * 3 + 3, 22);
-      if (runs && view.run[runs * 2 - 1] == i * 3) view.run[runs * 2 - 1] = to;
-      else { view.run[runs * 2] = i * 3; view.run[runs * 2 + 1] = to; runs++; }
-    } else if (f) { view.col[mixed] = i; view.fog[mixed++] = f; }
+      const int end = min(i * 3 + 3, 22);
+      if (runs && view.run[runs * 2 - 1] == i * 3) view.run[runs * 2 - 1] = end;
+      else { view.run[runs * 2] = i * 3; view.run[runs * 2 + 1] = end; runs++; }
+    } else if (f || to != had) { fades[mixed] = to - had; view.col[mixed] = i; view.fog[mixed++] = f; }
     if (r) { view.at[lines] = i * 24; view.kind[lines++] = ((i & 1) ^ view.right) << 2 | (r == 3) << 3; }
   }
   view.runs = runs; view.mixed = mixed; view.lines = lines;
@@ -332,7 +377,8 @@ static uint32_t rowPlace(int row) { return rowPlaces.from + rowPlaces.at[(row >>
 // Rows y up to `end` of the map picture. False: the card stopped.
 static __attribute__((noinline)) bool drawRows(int y, int end) {
   int row = y + TopRows;
-  uint8_t *b = scratch();
+  uint8_t *b = scratch(), edges[MaxFades];
+  fades = edges;
   slotPlaces(1);
   for (int i = 0; i < thingCount; i++) {   // nearly in order already
     const uint8_t me = thing(i).order;
@@ -400,15 +446,18 @@ static __attribute__((noinline)) void unitPic(int unit, int step, int x, int y, 
 
 // The fog and the range of the view, a bit a tile.
 static __attribute__((noinline)) void viewBits(int col, int s0) {
-  memset(fogOf, 0, sizeof fogOf);
+  memset(fogAround, 0, sizeof fogAround);
+  firstCol = col; firstSum = s0;
   memset(rangeOf, 0, sizeof rangeOf);
-  for (int i = 0; i < 16; i++) {   // the tiles of every other diagonal, one below the other: each step is a column and a row more
-    const int k = i >> 1, first = i & 1, s = s0 + first, d = col + k - ((s - col - k) & 1);
-    int c = (s + d) >> 1, r = (s - d) >> 1;
-    for (int n = first; n < 16; n += 2, c++, r++) {
+  for (int k = -2; k < 10; k++) {   // the tiles one below the other: each step is a column and a row more. Each lies in two columns
+    const int d = col + k, first = (s0 + d) & 1;
+    int c = (s0 - 2 + first + d) >> 1, r = c - d;
+    for (int n = first; n < 21; n += 2, c++, r++) {
       if (unsigned(c) >= mapW || unsigned(r) >= mapH) continue;
-      if (isFog(c, r)) fogOf[k] |= 1 << n;
-      if (rangeOn && inRange(c, r)) rangeOf[k] |= 1 << n;
+      const uint32_t bit = 1u << n, low = bit >> 2;
+      if (isFog(c, r)) { fogAround[k + 2] |= bit; if (k < 9) fogAround[k + 3] |= bit; }
+      if (unsigned(k + 1) > 8) continue;
+      if (rangeOn && inRange(c, r)) { if (k >= 0) rangeOf[k] |= low; if (k < 7) rangeOf[k + 1] |= low; }
     }
   }
 }

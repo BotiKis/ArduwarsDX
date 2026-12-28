@@ -106,7 +106,7 @@ static __attribute__((noinline)) uint8_t cargoAt(uint8_t side, uint8_t c, uint8_
 // A unit of a side is inside the carrier on (c, r).
 static __attribute__((noinline)) bool loadOf(uint8_t side, uint8_t c, uint8_t r) { return cargoAt(side, c, r, 0) != 255; }
 
-// The map's byte of tile (c, r): terrain in the low 3 bits, 8 for a bridge.
+// The map's byte of tile (c, r): terrain in the low 3 bits, 8 for a bridge, 16 for a building (loadMap).
 static __attribute__((noinline)) int gridAt(int c, int r) { return pool[r * mapW + c]; }
 // A unit on a bridge stands on its deck, 5 pixels up (user, 2026-11-29). On a hill 4 up, on a mountain 9 (user, 2026-12-01).
 static __attribute__((noinline)) int liftAt(int c, int r) {
@@ -179,6 +179,7 @@ static void loadMap(uint8_t index) {
   cardBytes(pool, bytes);
   memset(fogBits, 0, bits);
   mapBlds = (const AWBld *)(pool + mapW * mapH);
+  for (int i = 0; i < buildingCount; i++) pool[mapBlds[i].r * mapW + mapBlds[i].c] |= 16;
   originX = (mapH - 1) * 24;
   barDrawn = false;
   drawAll = true;
