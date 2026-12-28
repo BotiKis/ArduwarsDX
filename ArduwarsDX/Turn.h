@@ -186,7 +186,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
     s.add(!list[i] ? skill + (locked ? int(LockedLabel) - int(SkillLabel) : 0) : scene > AWScene::Story ? MenuAnswers + i * LabelSize : label(list[i]) + (number && !i ? number * LabelSize : 0));   // N LEFT: a picture for each number
   }
   s.x = scene == AWScene::Story && !title ? StoryX : 57;
-  const int y = (skill ? 67 : scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
+  const int y = skill ? 107 - s.height() : (scene == AWScene::Map ? 70 : scene == AWScene::Story ? 54 : 66) - s.height() / 2;
   boxColor(true);
   if (skill) explainColors();
   int8_t pick = -1;
@@ -1133,6 +1133,7 @@ static void startMatch(int map) {
   else if (vsAI) map &= ~VsAI;
   else if (map >= StoryMission) { mission = map - StoryMission + 1; map = missionByte(mission - 1, MisMap); }
   memset(&match, 0, sizeof(match));
+  undone = 0;
   match.aiSide = NoAI;
   if (mission || vsAI) match.aiSide = 1;
   match.mission = mission;
@@ -1152,15 +1153,17 @@ static void startMatch(int map) {
   if (!saved && !match.mission && match.goal[0]) dialog(match.goalLine);   // a map's own win condition, over the map as the match starts
 }
 
-// End Turn box: "N LEFT" (0 LEFT when no unit can act, it stays chosen and does nothing), END TURN, BACK, GIVE UP (asks GIVE UP BATTLE?, in story GIVE UP MISSION?). A works as BACK.
+// End Turn box: "N LEFT" (0 LEFT when no unit can act, it stays chosen and does nothing), END TURN, UNDO TURN (the save of the turn's start, against the computer:
+// on Easy always, on Normal once a match, on Hard never. LOCA_start: its strip lies there, dxcard.py), BACK, GIVE UP (asks GIVE UP BATTLE?, in story GIVE UP MISSION?). A works as BACK.
 static void endTurnMenu() {
-  static const AWText options[] = { TX(LOCA_unitsLeft), 0, TX(LOCA_endTurn), TX(LOCA_back), TX(LOCA_giveUp) };
+  static const AWText options[] = { TX(LOCA_unitsLeft), 0, TX(LOCA_endTurn), TX(LOCA_start), TX(LOCA_back), TX(LOCA_giveUp) };
   uint8_t ready = readyUnits(match.side);
   const int side = match.side;
-  int8_t chosen = showBox(0, options, 29 | !!leads.who[side] << 1, ready, leads.who[side] ? SkillLabel + side * LabelSize : 0);   // BACK (3) and A (-1) close it
+  int8_t chosen = showBox(0, options, 53 | !!leads.who[side] << 1 | (match.aiSide != NoAI && aiLevel + undone < 2) << 3, ready, leads.who[side] ? SkillLabel + side * LabelSize : 0);   // BACK (4) and A (-1) close it
   if (chosen == 1) useSkill();
   if (chosen == 2) endTurn();
-  if (chosen == 4 && isYes(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle))) winner = Quit;
+  if (chosen == 3 && isYes(TX(LOCA_undoAsk))) { loadMatch(); undone = 1; startTurn(); }   // it saves again, so Continue does not bring the undo back
+  if (chosen == 5 && isYes(match.mission ? TX(LOCA_giveUpMission) : TX(LOCA_giveUpBattle))) winner = Quit;
   if (chosen == 0) {   // the first unit that can still act
     AWUnit *o = &unitOf(match.side, 0);
     while (o->moved) o++;

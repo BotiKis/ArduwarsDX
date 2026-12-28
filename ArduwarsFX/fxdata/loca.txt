@@ -124,6 +124,7 @@ string 'MrBlinky'
 LOCA_giveUp      = string '{no}Give up'
 LOCA_giveUpBattle  = string 'Give up battle?'
 LOCA_giveUpMission = string 'Give up mission?'
+LOCA_undoAsk     = string 'Undo this turn?'
 
 // Box titles in the match
 LOCA_command     = string 'Command'

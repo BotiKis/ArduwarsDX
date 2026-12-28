@@ -16,7 +16,7 @@
 #   U: one block per tile, the 26 x 39 pixels a unit on it can cover. C: two blocks per tile, the 48 x 24 of the cursor.
 # - the nets of the screens made of finished pictures (nets.py), in the data part: where each button leads.
 # - the songs (block MusicBlock on), made by songs.py from Assets/Music/tunes.txt, 16 pieces of 32 bytes a block.
-import glob, multiprocessing, os, re, struct, subprocess, sys, tempfile
+import glob, lzma, multiprocessing, os, re, struct, subprocess, sys, tempfile
 from PIL import Image, ImageChops, ImageOps
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -457,6 +457,9 @@ def main(names):
         zero[6 * 48 + 11:6 * 48 + 13] = zero[5 * 48 + 11:5 * 48 + 13]   # the resting strip, 10 rows of 48 bytes a block
         for t in range(2, L, 3): row = (t + 1) * 512 + 9; zero[row + 48:row + 51] = zero[row:row + 3]   # the 64 of the chosen one: row 11 as row 10
         strip[(bake + n) * 512:(bake + n + L) * 512] = zero.translate(gray)
+    # "Undo turn" for the match menu, only player 1 has it (spikes/undo/bake.py of the workspace). It goes where "Start mission" stands in the armies' looks, which only the story shows: the strip in army 1's, the question in army 2's
+    n = menu['texts']['LOCA_start'] + num['LabelStamp']; undo = lzma.decompress(open(os.path.join(ROOT, 'tools/standin/undo.xz'), 'rb').read()); menu['texts']['LOCA_undoAsk'] = n + num['LabelLook']
+    for to, part in ((n, undo[:L * 512]), (n + num['LabelLook'], undo[L * 512:])): strip[(bake + to) * 512:(bake + to) * 512 + len(part)] = part
     usual = [menu['texts'].get('LOCA_' + n, 0) for n in 'load attack capture unload fortify skipTurn moveOrder'.split()] + [None, menu['texts']['LOCA_return']]
     const('OrderLabel', len(strip) // 512 - bake)
     for a in (0, 1):
