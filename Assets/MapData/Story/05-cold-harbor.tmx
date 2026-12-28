@@ -44,19 +44,19 @@
  </layer>
  <objectgroup id="2" name="Buildings">
   <object id="1" gid="43" type="player1" x="168" y="360" width="48" height="64"/>
-  <object id="2" gid="42" type="player1" x="192" y="336" width="48" height="64"/>
+  <object id="2" gid="810" type="player1" x="192" y="336" width="48" height="64"/>
   <object id="3" gid="45" type="player2" x="48" y="48" width="48" height="64"/>
-  <object id="4" gid="42" type="player2" x="168" y="96" width="48" height="64"/>
-  <object id="5" gid="42" type="player2" x="96" y="72" width="48" height="64"/>
-  <object id="6" gid="42" type="player2" x="144" y="24" width="48" height="64"/>
+  <object id="4" gid="809" type="player2" x="168" y="96" width="48" height="64"/>
+  <object id="5" gid="810" type="player2" x="96" y="72" width="48" height="64"/>
+  <object id="6" gid="809" type="player2" x="144" y="24" width="48" height="64"/>
   <object id="7" gid="42" type="player2" x="168" y="168" width="48" height="64"/>
-  <object id="8" gid="42" type="" x="48" y="360" width="48" height="64"/>
+  <object id="8" gid="810" type="" x="48" y="360" width="48" height="64"/>
   <object id="9" gid="42" type="player1" x="72" y="312" width="48" height="64"/>
   <object id="10" gid="42" type="" x="168" y="624" width="48" height="64"/>
   <object id="11" gid="43" type="" x="144" y="576" width="48" height="64"/>
   <object id="12" gid="43" type="player2" x="120" y="144" width="48" height="64"/>
   <object id="13" gid="47" type="player2" x="168" y="24" width="48" height="64"/>
-  <object id="14" gid="42" type="" x="72" y="600" width="48" height="64"/>
+  <object id="14" gid="809" type="" x="72" y="600" width="48" height="64"/>
   <object id="15" gid="49" x="96" y="240" width="48" height="64"/>
   <object id="16" gid="49" x="168" y="240" width="48" height="64"/>
   <object id="17" gid="49" x="96" y="264" width="48" height="64"/>

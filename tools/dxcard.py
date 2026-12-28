@@ -275,7 +275,7 @@ def mapArt(mapsDir):   # the terrain's gray sheet and pictures, the buildings'
     terrain = [colored[i].crop((0, 16, 48, 64)) for i in slots]
     terrain += [colored[i].crop((0, 16, 48, 64)) for i in (*S.HillArt, *S.WallArms)]   # after the tiles: bake() lays them on the plains and their ground textures
     sheet = [colored[i] for i in (*range(S.TerrainTiles, S.TerrainTiles + 10), *S.NewHQSlots)]
-    buildings = sheet[:S.SheetHQ2] + [sheet[S.SheetLab], sheet[S.SheetHQ2], ImageOps.mirror(sheet[4])]
+    buildings = sheet[:S.SheetHQ2] + [sheet[S.SheetLab], sheet[S.SheetHQ2], ImageOps.mirror(sheet[4])] + [colored[i] for i in S.CitySlots]
     return gray, terrain, buildings + [Image.new('RGBA', (48, 64))] * (S.NewHQ1 - len(buildings)) + sheet[-2:]
 
 def texts():   # loca.txt: (name or None, text)

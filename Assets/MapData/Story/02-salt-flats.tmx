@@ -28,10 +28,10 @@
   <object id="2" gid="457" type="player2" x="48" y="96" width="48" height="64"/>
   <object id="3" gid="43" type="player1" x="264" y="48" width="48" height="64"/>
   <object id="4" gid="43" type="player2" x="72" y="168" width="48" height="64"/>
-  <object id="5" gid="42" type="player1" x="336" y="144" width="48" height="64"/>
-  <object id="6" gid="42" type="player2" x="24" y="72" width="48" height="64"/>
+  <object id="5" gid="810" type="player1" x="336" y="144" width="48" height="64"/>
+  <object id="6" gid="809" type="player2" x="24" y="72" width="48" height="64"/>
   <object id="7" gid="42" type="" x="144" y="72" width="48" height="64"/>
-  <object id="8" gid="42" type="" x="168" y="144" width="48" height="64"/>
+  <object id="8" gid="809" type="" x="168" y="144" width="48" height="64"/>
  </objectgroup>
  <objectgroup id="4" name="Scenery">
   <object id="9" gid="95" x="345" y="109" width="48" height="64"/>

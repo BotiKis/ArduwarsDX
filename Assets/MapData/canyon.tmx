@@ -40,9 +40,9 @@
   <object id="1" gid="41" type="player1" x="96" y="24" width="48" height="64"/>
   <object id="2" gid="43" type="player1" x="48" y="48" width="48" height="64"/>
   <object id="3" gid="43" type="player1" x="144" y="48" width="48" height="64"/>
-  <object id="4" gid="42" type="player1" x="72" y="96" width="48" height="64"/>
-  <object id="5" gid="42" type="player1" x="120" y="96" width="48" height="64"/>
-  <object id="6" gid="42" type="" x="48" y="192" width="48" height="64"/>
+  <object id="4" gid="810" type="player1" x="72" y="96" width="48" height="64"/>
+  <object id="5" gid="809" type="player1" x="120" y="96" width="48" height="64"/>
+  <object id="6" gid="810" type="" x="48" y="192" width="48" height="64"/>
   <object id="7" gid="42" type="" x="144" y="192" width="48" height="64"/>
   <object id="8" gid="43" type="" x="144" y="264" width="48" height="64"/>
   <object id="9" gid="42" type="" x="72" y="264" width="48" height="64"/>
@@ -50,9 +50,9 @@
   <object id="11" gid="43" type="player2" x="144" y="504" width="48" height="64"/>
   <object id="12" gid="43" type="player2" x="48" y="504" width="48" height="64"/>
   <object id="13" gid="42" type="player2" x="120" y="456" width="48" height="64"/>
-  <object id="14" gid="42" type="player2" x="72" y="456" width="48" height="64"/>
-  <object id="15" gid="42" type="" x="144" y="360" width="48" height="64"/>
-  <object id="16" gid="42" type="" x="48" y="360" width="48" height="64"/>
+  <object id="14" gid="809" type="player2" x="72" y="456" width="48" height="64"/>
+  <object id="15" gid="810" type="" x="144" y="360" width="48" height="64"/>
+  <object id="16" gid="809" type="" x="48" y="360" width="48" height="64"/>
   <object id="17" gid="43" type="" x="48" y="288" width="48" height="64"/>
   <object id="18" gid="42" type="" x="120" y="288" width="48" height="64"/>
  </objectgroup>

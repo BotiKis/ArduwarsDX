@@ -34,14 +34,14 @@
   <object id="4" gid="42" type="player1" x="144" y="96" width="48" height="64"/>
   <object id="5" gid="42" type="" x="216" y="48" width="48" height="64"/>
   <object id="6" gid="42" type="" x="48" y="216" width="48" height="64"/>
-  <object id="7" gid="42" type="" x="168" y="144" width="48" height="64"/>
+  <object id="7" gid="809" type="" x="168" y="144" width="48" height="64"/>
   <object id="8" gid="46" type="player2" x="288" y="288" width="48" height="64"/>
   <object id="9" gid="43" type="player2" x="240" y="288" width="48" height="64"/>
   <object id="10" gid="43" type="player2" x="288" y="240" width="48" height="64"/>
-  <object id="11" gid="42" type="player2" x="192" y="240" width="48" height="64"/>
-  <object id="12" gid="42" type="" x="120" y="288" width="48" height="64"/>
-  <object id="13" gid="42" type="" x="288" y="120" width="48" height="64"/>
-  <object id="14" gid="42" type="" x="168" y="192" width="48" height="64"/>
+  <object id="11" gid="809" type="player2" x="192" y="240" width="48" height="64"/>
+  <object id="12" gid="810" type="" x="120" y="288" width="48" height="64"/>
+  <object id="13" gid="809" type="" x="288" y="120" width="48" height="64"/>
+  <object id="14" gid="810" type="" x="168" y="192" width="48" height="64"/>
  </objectgroup>
  <objectgroup id="4" name="Scenery">
   <object id="15" gid="118" x="96" y="48" width="48" height="64"/>

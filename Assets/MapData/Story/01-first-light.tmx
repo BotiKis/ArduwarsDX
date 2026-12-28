@@ -25,8 +25,8 @@
  <objectgroup id="2" name="Buildings">
   <object id="1" gid="41" type="player1" x="24" y="120" width="48" height="64"/>
   <object id="2" gid="43" type="player1" x="48" y="168" width="48" height="64"/>
-  <object id="3" gid="42" type="player1" x="48" y="48" width="48" height="64"/>
-  <object id="4" gid="42" type="" x="168" y="48" width="48" height="64"/>
+  <object id="3" gid="809" type="player1" x="48" y="48" width="48" height="64"/>
+  <object id="4" gid="810" type="" x="168" y="48" width="48" height="64"/>
   <object id="5" gid="42" type="" x="96" y="168" width="48" height="64"/>
  </objectgroup>
  <objectgroup id="4" name="Scenery">

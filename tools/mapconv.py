@@ -102,7 +102,9 @@ FlatRoads = (*range(21, 36), *(ExtraId[s] for s in RoadEnds))   # road tiles wit
 FlatSlots = (97, 98, 131, 132, 133, 134)   # low wide pieces (farm fields, tall grass): stamped over the terrain of the next diagonal too, see bake()
 NewHQSlots = (455, 456)   # the second HQ pictures (user, 2026-12-03): player 1, player 2. Either makes an HQ, the picture follows the owner
 NewHQ1, NewHQ2 = 14, 15   # their picture numbers: the last two tops, after the terrain tops (the game holds 16 tops, 0-15)
-def picture(k, o, m=0): return (NewHQ2 if o == 2 else NewHQ1) if m == 2 else HQ2 if k == 0 and o == 2 else YardMirror if m else k   # a building's picture and top
+CitySlots = (808, 809)   # DX: the second and third look of a City (user, 2026-12-28), looks only
+City2 = 8   # their picture numbers: 8 and 9
+def picture(k, o, m=0): return (NewHQ2 if o == 2 else NewHQ1) if m == 2 else City2 + m - 3 if m > 2 else HQ2 if k == 0 and o == 2 else YardMirror if m else k   # a building's picture and top
 LandBridge = (99, 100)   # slots of the bridge on land: along the columns, along the rows
 BridgeJoints = tuple(range(101, 110))   # bridge pieces over water for corners, T junctions and the crossing: the road tiles raised (same script)
 Road, Bridge = 5, 8   # Bridge: bit 3 of a tile's byte, the game lifts units there
@@ -321,7 +323,8 @@ def loadMap(tmx, terrain, buildings):
             decks.append((c, r, k - SheetBridge))
             continue
         newHQ = k + TerrainTiles in NewHQSlots
-        k = 0 if newHQ else {SheetHQ2: 0, SheetLab: 5}.get(k, k if k < SheetHQ2 else -1)   # player 2's HQ picture: an HQ
+        city = CitySlots.index(k + TerrainTiles) + 1 if k + TerrainTiles in CitySlots else 0
+        k = 0 if newHQ else 1 if city else {SheetHQ2: 0, SheetLab: 5}.get(k, k if k < SheetHQ2 else -1)   # player 2's HQ picture: an HQ
         if not 0 <= k < len(BuildingKinds): fail(f'object {obj.get("id")} is not a building from tiles.tsx (or is flipped)')
         owner = obj.get('type', obj.get('class', ''))
         if owner not in Owners: fail(f'building {obj.get("id")}: Class must be player1, player2 or empty, not "{owner}"')
@@ -332,7 +335,7 @@ def loadMap(tmx, terrain, buildings):
         # moved by the tileset's tile offset (0, 8). Map picture y = Tiled y + 16 (tile pictures are 48 tall).
         px, py = round(ox - oy + h * 24 - 24), round((ox + oy) / 2 - 24)
         py -= {2: 9, 6: 4}.get(terrainKind(tiles[r * w + c]), 0)   # on a mountain or a hill as high as a unit there: liftAt in MapView.h
-        m = 2 if newHQ else 0   # 2: the second HQ picture, 1: the mirrored shipyard
+        m = 2 if newHQ else 2 + city if city else 0   # 2: the second HQ picture, 1: the mirrored shipyard, 3 and 4: the other looks of a City
         if k == 4:   # a shipyard: on the coast only (user, 2026-11-29)
             place = shipyardPlace(sheetPath, tiles[r * w + c])
             if not place: fail(f'shipyard {obj.get("id")} at {c},{r} must stand on a coast tile (half land, half water)')
