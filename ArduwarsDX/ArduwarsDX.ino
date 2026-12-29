@@ -66,14 +66,18 @@ void loop() {
     updateTurn();
 #ifdef CHSIM
     if (turnOver) { turnOver = false; endTurn(); }
-    if (powerOff) { powerOff = next = false; scene = AWScene::Black; storyWon = wicket = 0; memset(&match, 0xAA, sizeof match); memset(quiet, 0, sizeof quiet); aiLevel = 1; return; }
+    if (powerOff) { powerOff = next = false; scene = AWScene::Black; storyWon = wicket = kept.medals[0] = kept.medals[1] = 0; memset(&match, 0xAA, sizeof match); memset(quiet, 0, sizeof quiet); aiLevel = 1; return; }
 #endif
   }
   enter(AWScene::Black);
   if (winner != Quit) playTheme(winner < 3 && (match.aiSide == NoAI || winner == 1) ? ThemeWin : ThemeLose);   // the end tune
   if (match.mission) {
     const bool was = ormLocked();
-    if (winner == 1) storyWon |= 1 << (match.mission - 1);
+    if (winner == 1) {
+      const int bit = 1 << (match.mission - 1);
+      storyWon |= bit;
+      for (int i = 0; i < kept.easiest; i++) kept.medals[i] |= bit;
+    }
     ormNew = was && !ormLocked();
   }
   else if (winner != Quit) results();

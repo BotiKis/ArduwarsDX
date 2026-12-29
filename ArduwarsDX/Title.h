@@ -55,9 +55,11 @@ constexpr uint16_t Leave = 0x8000, Beep = 1;
 constexpr int8_t Came = -1, Pressed = -2;
 struct AWPlace { uint32_t run; uint16_t next, to[5]; uint8_t rows, colors, flags; };
 ROOM(menu, netAt) static const uint8_t *netAt(int a) { return cached(DataTag | (Nets + a) / WindowSize) + a % WindowSize; }
+static int shown;   // the picture on screen, from BakeBlock on
 ROOM(menu, walk) static uint8_t walk(int at, void (*more)(int, int)) {
   AWPlace place;
-  int t = 0, read = -1, colors = -1, shown = -1;
+  int t = 0, read = -1, colors = -1;
+  shown = -1;
   while (true) {
     if (at != read) memcpy(&place, netAt((read = at) * 4), sizeof place);
     const int own = at * 4 + sizeof place + t * 8;
@@ -97,10 +99,18 @@ ROOM(menu, walk) static uint8_t walk(int at, void (*more)(int, int)) {
 // Films: for every entry 64 pictures round and round, 2 it goes with (DOWN), 2 (UP), 7 it comes with (DOWN), 7 (UP). The names are in them.
 // HANDBOOK, the rules as a list of topics with a page each, is only pictures and net (tools/nets.py, spikes/handbook of the workspace), it never leaves tileMenu.
 enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileOptions };
+// All missions are won: the lowest of their medals stands beside STORY. MedalRows (tools/medals.py): for every film its row at rest, then in the 18 pictures of the ways.
+ROOM(menu, tileMedal) static void tileMedal(int, int rows) {
+  constexpr int All = (1 << MissionCount) - 1;
+  const unsigned n = (shown - int(MenuFilm)) / 16;
+  if (rows <= 0 || storyWon != All || n >= 12 * 82) return;
+  const int film = n / 82, at = n % 82;
+  drawPiece(MedalPieces + film % 6 * 3 + (kept.medals[0] == All) + (kept.medals[1] == All), 111, int8_t(cardPeek(MedalRows + film * 19 + max(at - 63, 0))), 0);
+}
 DOOR(menu, uint8_t, tileMenu, (int chosen, bool saved), (chosen, saved))
 static uint8_t tileMenuIn(int chosen, bool saved) {   // the chosen entry on B, 255 on A
   menuBegin(AWScene::Tiles);
-  return walk(chosen * MenuEach + saved * MenuSaved, [](int, int) {});
+  return walk(chosen * MenuEach + saved * MenuSaved, tileMedal);
 }
 
 // The options, a screen of its own that pushes the main menu out to the left: one list on a tilted panel, a section's header stays at the top until the next
@@ -122,7 +132,7 @@ ROOM(menu, optionLevels) static void optionLevels(int a, int rows) {
   if (rows == Came) {
     if (row == OptionDelete) {
       match.day = 0;
-      storyWon = 0;   // Wicket stays
+      storyWon = kept.medals[0] = kept.medals[1] = 0;   // Wicket stays
       saveMatch();
       playSound(SoundDestroyed);
     }
@@ -172,6 +182,7 @@ static bool optionsIn(bool saved) {   // -> if a battle is still saved
   codeStep = 0;
   walk(OptionNet + saved * OptionSaved, optionLevels);
   if (codeStep == 10) { wicket = 1; unlocked(Wicket); }
+  if (aiLevel < kept.easiest) kept.easiest = aiLevel;   // for the saved match
   saveMatch();
   return match.day;
 }

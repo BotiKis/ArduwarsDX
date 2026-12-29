@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mapconv, mapfog, unitsheet, arrowart
 import standin_colors as color
-import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, shophead, pickmaps, pickslide, features, nets, talk
+import story, songs, screens, boxfont, continentwater, menupics, charpics, prompts, shophead, pickmaps, pickslide, features, nets, talk, medals
 
 ROOT = os.path.dirname(HERE)
 MAPS, ART = os.path.join(ROOT, 'Assets/MapData'), os.path.join(ROOT, 'Assets/Gamesprites')
@@ -317,7 +317,12 @@ def main(names):
         print(f'{name}: {len(ps)} pictures of {room} pieces')
     grid = lambda s, w, h: [(x, y, x + w, y + h) for y in range(0, s.height, h) for x in range(0, s.width, w)]
     C = lambda f: Image.open(os.path.join(ROOT, 'Assets/GamespritesColor/story', f)).convert('RGBA')
-    for name, f, w in (('Face', 'portraits_56x80.png', (56, 80)), ('Flag', 'storyFlag_32x32.png', (32, 32)), ('Badge', 'victoryBadge_32x32.png', (32, 32))): cells(name, C(f), grid(C(f), *w), done=True)
+    for name, f, w in (('Face', 'portraits_56x80.png', (56, 80)), ('Flag', 'storyFlag_32x32.png', (32, 32))): cells(name, C(f), grid(C(f), *w), done=True)
+    def looks(name, sheet):   # pictures as rows of color numbers, every one in as many pieces as the biggest
+        ps = [pieces([r[:] for r in rows]) for rows in sheet]; room = max(map(len, ps)); const(name + 'Pieces', len(lines)); const(name + 'Room', room)
+        for p in ps: lines.extend(p[i][:4] + bytes([p[i][4] | len(p) - 1 - i]) + p[i][5:] if i < len(p) else bytes(8) for i in range(room))
+    menu, menuData = menupics.load(); medal = medals.Menu(menu, menuData); menuData = medal.data
+    looks('Badge', medals.bigs()); looks('FlagMedal', medals.flags()); looks('Medal', medal.smalls)   # the story's medals: Easy, Normal, Hard big and small on the continent, and small in the main menu for each entry's colors
     const('FlagFrames', C('storyFlag_32x32.png').width // 32)
     screens.sprites(cells, color, ART, head, dict(texts()))   # battle, menus, dust
     cells('Cursor', color.art('cursor_48x24.png'), [(0, 0, 48, 24)], 'Map', True)   # the overworld's
@@ -461,7 +466,7 @@ def main(names):
     const('EndLoop', len(strip) // 512); const('EndSteps', len(loop) // 48); strip += screens.screen(Image.frombytes('L', (128, len(loop)), bytes(sum(loop, [])))); const('CloudProgram', len(strip) // 512); strip += rowclouds()   # the end picture's rows that move, 6 blocks a step
     const('HackStrip', len(strip) // 512); strip += screens.hack(color, C, dict(texts()))
     strip += screens.strips(len(strip) // 512, const, color, ART)
-    menu, menuData = menupics.load(); menuData = pickmaps.data(menu, menuData, [pickPics[m] for m in listLines[0][1] if m != 255]); menuData, answers = menupics.own(menu, menuData); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
+    menuData = pickmaps.data(menu, menuData, [pickPics[m] for m in listLines[0][1] if m != 255]); menuData, answers = menupics.own(menu, menuData); menuAt = len(strip) // 512; strip += menuData + bytes(menupics.IndexBlocks * 512)   # the last blocks: a text's place among the pictures, below
     chars, charData = charpics.load(); charData = charpics.own(chars, charData); charAt = len(strip) // 512; strip += charData
     const('PromptStamp', len(strip) // 512 - menuAt - menu['bake']); strip += prompts.data(dict(texts()))   # from BakeBlock on, as the menus' pictures
     const('HeadStamp', len(strip) // 512 - menuAt - menu['bake']); strip += shophead.data(dict(texts()))   # the shop's name and the group of units
@@ -555,6 +560,7 @@ def main(names):
     assert len(data) < 65536
     data += bytes(-len(data) % 512)
     const('pairColors', len(data)); data += b''.join(struct.pack('<16H', *s) for s in pairSets); data += bytes(-len(data) % 512)   # 96 bytes a pair: the map, the black screen, the battle
+    const('MedalRows', len(data)); data += medal.rows + bytes(-len(medal.rows) % 512)   # where the small medal stands in the main menu's pictures
     const('Nets', len(data)); data += net.data(); assert len(data) < 1 << 22, 'the game reads the data part up to 4 MB'
     for name, n in netNumbers.items(): const(name, n)
     const('SoundBlock', len(data) // 512); data += effects()

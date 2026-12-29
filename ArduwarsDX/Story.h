@@ -17,6 +17,7 @@ static __attribute__((noinline)) void drawCells(int x, int y, int w, int h, int 
   }
 }
 static bool isWon(uint8_t m) { return storyWon >> m & 1; }
+static int medalOf(uint8_t m) { return (kept.medals[0] >> m & 1) + (kept.medals[1] >> m & 1); }   // of a won mission: 0 Easy, 1 Normal, 2 Hard
 static bool isOpen(uint8_t m) { return story.open >> m & 1; }
 static __attribute__((noinline)) bool isShown(uint8_t m) { return (storyWon | story.open) >> m & 1; }   // won or open: its mark is on the continent
 static __attribute__((noinline)) int boxByte() { return cardPeek(TextBase + story.box - 1); }   // in front of a box: who speaks
@@ -29,7 +30,10 @@ static uint8_t markBeat(uint8_t m) { return story.wave + m * 9; }   // 230 at mo
 static void drawMark(uint8_t m) {
   int x = spotX(m), y = spotY(m);
   if (m == story.shown) drawCells(x - 24, y - 12, 48, 24, CursorPieces, 0);
-  if (isWon(m)) drawCells(x - 7, y - 25, 32, 32, FlagPieces + markBeat(m) / FlagStep % FlagFrames * FlagRoom, 0);
+  if (isWon(m)) {
+    drawCells(x - 7, y - 25, 32, 32, FlagPieces + markBeat(m) / FlagStep % FlagFrames * FlagRoom, 0);
+    drawCells(x + 2, y - 8, 17, 17, FlagMedalPieces + medalOf(m) * FlagMedalRoom, 0);
+  }
   else {
     if (markBeat(m) & 16) { fillRect(x - 5, y - 5, 10, 10, Black); fillRect(x - 4, y - 4, 8, 8, White); }
     fillRect(x - 2, y - 2, 4, 4, Black);
@@ -55,7 +59,7 @@ static void storyLettersIn(uint8_t top, uint8_t from, uint8_t to) {
 // The clouds over the last missions drift 0 to 3 pixels to the right and back, in three beats. They are painted into copies of the continent (tools/dxcard.py).
 uint8_t cloudTime;
 static int cloudCopy() { const int t = cloudTime & 31; return (cloudTime >> 5) * 3 + (t >= 11) + (t >= 22); }
-constexpr uint8_t CardTop = 48, SceneTop = 81, FaceTop = SceneTop - 80, BarTop = 85, BadgeTop = 63;
+constexpr uint8_t CardTop = 48, SceneTop = 81, FaceTop = SceneTop - 80, BarTop = 85, BadgeTop = 54;
 static void storyPrompt() { hint(PromptStamp, isWon(story.shown) ? PromptReplay : PromptStart); }
 // The continent and its marks down to row `end` of the screen.
 static __attribute__((noinline)) void drawContinent(int end) {
@@ -113,11 +117,12 @@ static __attribute__((noinline)) void drawStory() {
   if (fresh) film(BarFilm + story.shown * 5, BarTop, 36);   // the finished bar (tools/prompts.py) is as wide as the screen
   if (story.box) return;
   storyPrompt();   // its lines move
-  if (isWon(story.shown)) drawCells(100, BadgeTop, 32, 32, BadgePieces, 0);
+  if (isWon(story.shown)) drawCells(88, BadgeTop, 40, 40, BadgePieces + medalOf(story.shown) * BadgeRoom, 0);
 }
 
 static void storyBegin() {   // no map from here on: all of the pool is cache
   enter(AWScene::Story);
+  sceneColors();   // back from the continent of storyMap
   clearCache(0);
   drawAll = true;
 }
@@ -198,6 +203,9 @@ skip:
 // The continent until START on an open or won mission (returns it) or QUIT (-1).
 static int storyMap() {
   storyBegin();
+  gfx_pal[4] = 0xBBA6;    // the medals' bronze and gold: only the portraits use these two, and none shows here (tools/medals.py)
+  gfx_pal[14] = 0xFE68;
+  gfx_setPalette(gfx_pal, 16);
   InRoom<Room_map> in;   // for all the pictures
   story.speaker = 255;
   const int count = MissionCount;
