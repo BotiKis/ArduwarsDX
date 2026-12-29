@@ -1,5 +1,4 @@
-ARDUWARS DX 0.0.11-test
-This is a test build, not a release. Game 5318f0a, 2026-12-28.
+ARDUWARS DX 1.0.0
 A turn-based strategy game for the CHGame.
 
 CREDITS

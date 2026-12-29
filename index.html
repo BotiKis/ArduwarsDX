@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Arduwars DX (test build 0.0.11-test)</title>
-<meta name="robots" content="noindex">
+<title>Arduwars DX</title>
 <link rel="icon" href="data:,">
 <style>
 /* --u: one pixel of the page's pictures, the same size as a pixel of the game. --t: the same for the touch buttons */
@@ -106,7 +105,7 @@ function letters(el, t = el.dataset.t || el.textContent) {
 
 const go = $('#go'), word = $('#word'), say = t => { go.classList.toggle('small', t === 'Play'); letters(word, t); };
 const Game = {
-  size: 133882368, raw: 12798267, load: 6831471, piece: 250000, first: 418170, code: [191326,1073466,43032], mark: '121c2001',
+  size: 133882368, raw: 14937359, load: 8070613, piece: 250000, first: 421580, code: [191326,1073466,47176], mark: '3c246a24',
   button(percent, text, again) {   // again: the line stands still, the button then calls it
     go.disabled = !again; const t = again ? 'Go on' : 'Loading'; if (word.dataset.t !== t) say(t);
     go.onclick = again; go.style.setProperty('--p', percent / 100); $('#say').textContent = text;
