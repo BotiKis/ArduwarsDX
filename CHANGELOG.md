@@ -20,6 +20,6 @@ What is new against Arduwars FX 1.0.1.
 * A smarter computer player, with three levels: Easy, Normal and Hard.
 * While you aim, you see how much health the enemy and your unit will lose.
 * The enemy's turn can be sped up or skipped.
-* Pip's Handbook in the main menu: 8 short pages that explain the rules.
+* A Handbook in the main menu: 11 topics to pick from a list, each with a short page that explains the rules.
 * A screen for the options, with separate sound levels.
 * The Map Builder is in color too, with new grounds, scenery and clouds.

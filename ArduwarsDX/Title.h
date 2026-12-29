@@ -95,7 +95,7 @@ ROOM(menu, walk) static uint8_t walk(int at, void (*more)(int, int)) {
 // The main menu: CONTINUE (only with a saved battle), STORY, VS AI, VS PLAYER, HANDBOOK, OPTIONS as slices of their pictures, one under the other.
 // The chosen one is open and in color, the others are gray. Another entry: its slice opens while the old one closes. The names answer at once.
 // Films: for every entry 64 pictures round and round, 2 it goes with (DOWN), 2 (UP), 7 it comes with (DOWN), 7 (UP). The names are in them.
-// HANDBOOK, 8 pages in which Pip explains the rules, is only pictures and net (tools/nets.py, spikes/handbook of the workspace), it never leaves tileMenu.
+// HANDBOOK, the rules as a list of topics with a page each, is only pictures and net (tools/nets.py, spikes/handbook of the workspace), it never leaves tileMenu.
 enum : uint8_t { TileContinue, TileStory, TileAI, TilePlayer, TileOptions };
 DOOR(menu, uint8_t, tileMenu, (int chosen, bool saved), (chosen, saved))
 static uint8_t tileMenuIn(int chosen, bool saved) {   // the chosen entry on B, 255 on A

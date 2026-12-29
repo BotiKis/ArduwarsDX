@@ -139,21 +139,26 @@ def build(menu, pics, back):
             k = min(13, n - t); net.place(name(f'plate{t}'), at, film_ + (N['CreditsIn'] + t) * 16, k, plate, name(f'plate{t + 13}' if t + k < n else 'plateRest'), out, more=none(k)); at += Window
         net.place(name('plateRest'), at, film_ + (N['CreditsIn'] + n - 1) * 16, 1, plate, name('plateRest'), out, more=none(1)); at += Window
         net.place(name('creditsOut'), at, film_ + (N['CreditsIn'] + n) * 16, N['CreditsOut'], wipe, name(f'rest{credit}'), more=none(N['CreditsOut'])); at += Window
-    # Pip's Handbook (spikes/handbook/bakebook.py), in the main menu's net: the menu slides out to page 1, B, DOWN and RIGHT turn to the next page, UP and LEFT back.
-    # A, or B on the last page: the page goes dark, then the menu comes back. No code of its own.
-    book, many, turn = N['BookFilm'], N['BookPages'], N['BookTurn']; paper = net.colors(4 * Block + 3 * Window, rgb(N['ColorsBook'] + 4))
+    # Pip's Handbook (spikes/handbook/bakebook.py), in the main menu's net: the menu slides out to the contents. UP and DOWN go round the topics, B opens
+    # one, its slice becomes the head of its page. There B, DOWN and RIGHT turn to the next page, UP and LEFT back, A closes it: the contents stand at its topic.
+    # A in the contents: they go dark, then the menu comes back. No code of its own.
+    book, many, move, turn = N['BookFilm'], N['BookTopics'], N['BookMove'], N['BookTurn']; paper = net.colors(4 * Block + 3 * Window, rgb(N['ColorsBook'] + 4))
     for saved in (0, 1):
         name = lambda kind, s=saved: f'book{s}{kind}'
-        for k, (kind, next) in enumerate((('in', name('rest0')), ('back', f'menu{saved}R5'))):   # each in the block of its colors
+        for k, (kind, next) in enumerate((('in', name('list0')), ('back', f'menu{saved}R5'))):   # each in the block of its colors
             n = k * 2 + saved; slide = net.colors(n * Block + 3 * Window, rgb(N['ColorsBook'] + n))
             net.place(name(kind), n * Block + 3 * Window + 32, book + n * 8 * 16, 8, slide, next)
-        def ways(p, s=saved): return {A: f'book{s}out{p}', B: f'book{s}next{p}' if p < many - 1 else f'book{s}out{p}', U: f'book{s}prev{p}' if p else 0, D: f'book{s}next{p}' if p < many - 1 else 0, UD: 0}
+        def topics(p, s=saved): return {A: f'book{s}out{p}', B: f'book{s}open{p}', U: f'book{s}up{p}', D: f'book{s}down{p}', UD: 0}
+        def ways(p, s=saved): return {A: f'book{s}close{p}', B: f'book{s}next{p}' if p < many - 1 else f'book{s}close{p}', U: f'book{s}prev{p}' if p else 0, D: f'book{s}next{p}' if p < many - 1 else 0, UD: 0}
         for p in range(many):
-            for kind, picture, count, next, to in (('rest', 32 + p, 1, f'rest{p}', p), ('next', 32 + many + p * 2 * turn, turn, f'rest{p + 1}', p + 1), ('prev', 32 + many + (p * 2 + 1) * turn, turn, f'rest{p - 1}', p - 1),
-                                                   ('out', 32 + many + (many * 2 + p) * turn, turn, 'back', None)):
-                if to in (-1, many): continue   # nothing before the first page and behind the last one
+            down, up, first = (p + 1) % many, (p - 1) % many, 32 + many * 2   # behind the slides, the contents and the pages at rest
+            for kind, picture, count, next, to in (('list', 32 + p, 1, f'list{p}', topics(p)), ('down', first + p * move, move, f'list{down}', topics(down)), ('up', first + (many + p) * move, move, f'list{up}', topics(up)),
+                                                   ('open', first + many * 2 * move + p * turn, turn, f'rest{p}', ways(p)), ('rest', 32 + many + p, 1, f'rest{p}', ways(p)),
+                                                   ('close', first + many * 2 * move + (many + p) * turn, turn, f'list{p}', topics(p)), ('out', first + many * 2 * move + (many * 2 + p) * turn, turn, 'back', None),
+                                                   ('next', first + many * 2 * move + (many * 3 + p) * turn, turn, f'rest{down}', ways(down)), ('prev', first + many * 2 * move + (many * 4 + p) * turn, turn, f'rest{up}', ways(up))):
+                if kind == 'next' and p == many - 1 or kind == 'prev' and not p: continue   # nothing before the first page and behind the last one
                 if (at + 20 - 1) // Window != at // Window: at = -(-at // Window) * Window
-                at = net.place(name(f'{kind}{p}'), at, book + picture * 16, count, paper, name(next), None if to is None else ways(to), sideways=True)
+                at = net.place(name(f'{kind}{p}'), at, book + picture * 16, count, paper, name(next), to, sideways=True)
     consts = dict(MenuEach=Block // 4, MenuSaved=Window // 4, ResultNet=6 * Block // 4, ResultLost=Window // 4, OptionNet=7 * Block // 4, OptionSaved=Block // 4, OptionDelete=Delete, OptionAsking=Asking)
     return net, bytes(extra), consts
 
@@ -188,13 +193,14 @@ def test():
     assert walk(consts['MenuEach'] * 4, [D, D, D] + quiet[:9]) == ('menu0R3', 0), 'a step from an entry that is still coming'
     assert walk(consts['MenuEach'] * 2, [UD, None, None]) == ('menu0CD2', 0)
     assert walk(consts['ResultNet'], quiet[:14]) == ('result0c', 0) and walk(consts['ResultNet'] + consts['ResultLost'], quiet[:5] + [B]) == 0
-    book = consts['MenuEach'] * 5; last = menu['numbers']['BookPages'] - 1; turn = quiet[:menu['numbers']['BookTurn']]
+    book = consts['MenuEach'] * 5; last = menu['numbers']['BookTopics'] - 1; turn, move = quiet[:menu['numbers']['BookTurn']], quiet[:menu['numbers']['BookMove']]
     assert walk(consts['MenuEach'] * 4, [U] + quiet[:9]) == ('menu0R5', 0) and walk(consts['MenuEach'] * 3, [D] + quiet[:9]) == ('menu0R5', 0), 'the Handbook is above the options'
     for s in (0, 1):
-        b = book + s * consts['MenuSaved']; back = turn + quiet[:8]
-        assert walk(b, [B] + quiet[:8]) == (f'book{s}rest0', 0) == walk(b, [B] + quiet[:8] + [U, UD]) == walk(b, [B] + quiet[:8] + [D] + turn + [U] + turn), 'page 1 and back to it'
-        assert walk(b, [B] + quiet[:8] + ([B] + turn) * last) == (f'book{s}rest{last}', 0) == walk(b, [B] + quiet[:8] + ([D] + turn) * (last + 2)), 'to the last page'
-        assert walk(b, [B] + quiet[:8] + [A] + back) == (f'menu{s}R5', 0) == walk(b, [B] + quiet[:8] + ([B] + turn) * last + [B] + back), 'out of the book'
+        b = book + s * consts['MenuSaved']; into = [B] + quiet[:8]
+        assert walk(b, into) == (f'book{s}list0', 0) == walk(b, into + [UD]) == walk(b, into + ([D] + move) * (last + 1)) == walk(b, into + [U] + move + [D] + move), 'round the contents'
+        assert walk(b, into + ([D] + move) * 3 + [B] + turn) == (f'book{s}rest3', 0) == walk(b, into + [B] + turn + ([B] + turn) * 3) and walk(b, into + ([D] + move) * 3 + [B] + turn + [A] + turn) == (f'book{s}list3', 0), 'a topic and back'
+        assert walk(b, into + [B] + turn + ([D] + turn) * (last + 2)) == (f'book{s}rest{last}', 0) and walk(b, into + [B] + turn + ([B] + turn) * (last + 1)) == (f'book{s}list{last}', 0) and walk(b, into + [B] + turn + [U]) == (f'book{s}rest0', 0), 'the ends'
+        assert walk(b, into + [D] + move + [A] + turn + quiet[:8]) == (f'menu{s}R5', 0), 'out of the Handbook'
     o = consts['OptionNet']
     assert walk(o, quiet[:16]) == ('option0rest0', 0) and walk(o, quiet[:17] + [U, UD] + quiet[:7]) == ('option0rest6', 0)
     assert walk(o + consts['OptionSaved'], quiet[:17] + [U] + quiet[:9] + [U, B, D, B, None]) == (f"option0rest{menu['numbers']['OptionCount'] - 2}", 0), 'YES: on without a saved battle'
