@@ -1,6 +1,6 @@
 # Arduwars DX
 
-<p align="center"><img src="Assets/ReadmeAssets/header.png" width="828" alt="Arduwars DX, tactical strategy operations. Commander Mira points the way from the hatch of a leaping tank. Soldiers run on both sides, four fighter planes fly above."></p>
+<p align="center"><img src="Assets/ReadmeAssets/header.png" width="828" alt="Arduwars DX, tactical strategy operations. Commander Mira points the way from the hatch of a tank. Soldiers run on both sides, four fighter planes fly above."></p>
 
 **Arduwars DX** is a turn-based strategy game for the CHGame. It brings [Arduwars FX](https://github.com/BotiKis/ArduwarsFX) to color and adds characters with ultimates, two new units, a smarter computer player and three difficulty levels.
 
@@ -8,16 +8,16 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 
 > **PLACEHOLDER, not final. Download:** link, version and file name follow with the release. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
 
-<p align="center"><img src="Assets/ReadmeAssets/report-1.png" width="828" alt="Report 01, the war, 40 years ago: A great war burns the continent. It ends with a treaty between four countries. It buys 40 years of peace."></p>
+<p align="center"><img src="Assets/ReadmeAssets/chapter-start.png" width="828" alt="Chapter: Start. Mira and Pip look worried."></p>
 
 ## Features
 
-* A story with 15 missions
+* A story with 16 missions
 * 23 maps, against the computer or a friend
 * 21 units and 8 characters
 * A [Map Builder](MapBuilder/README.md) for your own maps
 
-<p align="center"><img src="Assets/ReadmeAssets/report-2.png" width="828" alt="Report 02, the fog, 10 years ago: A gray fog rises in the far north. It never leaves. Boats that sail in come out fast. What hides there?"></p>
+<p align="center"><img src="Assets/ReadmeAssets/report-1.png" width="828" alt="Report 01, the war, 40 years ago: A great war burns the continent. It ends with a treaty between four countries. It buys 40 years of peace."></p>
 
 ## Controls
 
@@ -36,11 +36,11 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 * **Story map:** the D-pad scrolls (faster with A held), B opens the mission box.
 * **Story scenes:** B shows the next box, A skips the scene.
 
-<p align="center"><img src="Assets/ReadmeAssets/report-3.png" width="828" alt="Report 03, Kavosk, last winter: Chancellor Vree orders new tanks. Kavosk asks why. Her answer: the numbers are very clear."></p>
+<p align="center"><img src="Assets/ReadmeAssets/chapter-play.png" width="828" alt="Chapter: How to play. Mira points the way from the hatch of a tank."></p>
 
 ## How a turn works
 
-<p align="center"><img src="Assets/ReadmeAssets/move.gif" width="560" alt="A Tank is selected, an arrow shows the way and the Tank drives there."></p>
+<p align="center"><img src="Assets/ReadmeAssets/move.gif" width="828" alt="A Tank is selected, an arrow shows the way and the Tank drives there."></p>
 
 1. Select one of your units with B. The tiles it can reach light up.
 2. Move the cursor. An arrow shows the way. Press B to move.
@@ -53,14 +53,14 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
    * **Move** or **Skip turn** to end the unit's turn.
 4. When you are done, press B on an empty tile and choose **End turn**.
 
-<p align="center"><img src="Assets/ReadmeAssets/battle.gif" width="560" alt="The battle scene: Bigtanks fire at Rams in a city, one Ram blows up, the others hit back"></p>
+<p align="center"><img src="Assets/ReadmeAssets/battle.gif" width="828" alt="The battle scene: Bigtanks fire at Rams in a city, one Ram blows up, the others hit back"></p>
 
 * **Fights:** a hurt unit hits weaker. Cover from hills, forests, mountains and buildings helps a little, but not aircraft. If the attacker stands in cover too, only the difference counts. Close range units strike back.
 * **Money:** every city you own pays you at the start of your turn. Spend it at your workshop, airport or shipyard.
 * **Healing:** a unit on one of your buildings gets 1 health back each turn. Aircraft need an airport, ships a shipyard.
 * **Fog:** you only see what your units and buildings see. Walk into a hidden enemy and it is an ambush.
 
-<p align="center"><img src="Assets/ReadmeAssets/report-4.png" width="828" alt="Report 04, Varenza, last spring. Nil: We are neutral. Noll: And busy. Our shipyards work day and night. Every buyer is a friend of ours."></p>
+<p align="center"><img src="Assets/ReadmeAssets/report-2.png" width="828" alt="Report 02, the fog, 10 years ago: A gray fog rises in the far north. It never leaves. Boats that sail in come out fast. What hides there?"></p>
 
 ## Characters and ultimates
 
@@ -83,6 +83,16 @@ In the story, the third mission brings the first ultimate. From then on, you hav
 * **The price:** in its next turn, the enemy sees every unit that gave a signal. A bigger army needs more signals.
 * **Use it:** when the bar under your money is full, press B on an empty tile and choose **Ultimate**.
 
+<p align="center"><img src="Assets/ReadmeAssets/report-3.png" width="828" alt="Report 03, Kavosk, last winter: Chancellor Vree orders new tanks. Kavosk asks why. Her answer: the numbers are very clear."></p>
+
+## How to win
+
+Take the enemy headquarters, or destroy every enemy unit. Story missions and your own maps can add a goal for player 1: hold out for some days, capture one building, or bring someone safely to a place.
+
+Everything else is in the [instruction manual](Manual/ArduwarsDX-Manual.pdf) (PDF, 40 pages).
+
+<p align="center"><img src="Assets/ReadmeAssets/chapter-modes.png" width="828" alt="Chapter: Game modes. Mira and Vree shout at each other."></p>
+
 ## Options
 
 * **Difficulty:** Easy, Normal or Hard, for the story and VS AI. It starts at Normal.
@@ -91,13 +101,7 @@ In the story, the third mission brings the first ultimate. From then on, you hav
 * **Credits:** who made the game.
 * **At night:** something barks in here. Pip took notes, see the manual.
 
-## How to win
-
-Take the enemy headquarters, or destroy every enemy unit. Story missions and your own maps can add a goal for player 1: hold out for some days, capture one building, or bring someone safely to a place.
-
-Everything else is in the [instruction manual](Manual/ArduwarsDX-Manual.pdf) (PDF, 40 pages).
-
-<p align="center"><img src="Assets/ReadmeAssets/report-5.png" width="828" alt="Report 05, Aldren, last week: Commander Mira counts her army: a few tanks, some good sailors and one loud radio operator. That will do."></p>
+<p align="center"><img src="Assets/ReadmeAssets/chapter-units.png" width="828" alt="Chapter: Units. A Heli, a Bomber, a Bigtank and a Soldier."></p>
 
 ## Units
 
@@ -105,7 +109,7 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 
 ### On foot
 
-<p align="center"><img src="Assets/ReadmeAssets/units/foot.gif" width="828" alt="Five units on the map: Soldier, Mech, Specops, Bulwark, Mortar. Each one twice, yours on the left, the enemy's on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/foot.gif" width="828" alt="Five units side by side: Soldier, Mech, Specops, Bulwark, Mortar. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Soldier:** cheap. Takes buildings.
 * **Mech:** slow, but made to break Tanks and Bulwarks.
@@ -115,9 +119,9 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 
 ### Vehicles
 
-<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-1.gif" width="828" alt="Four units on the map: Scout, Ram, Assist, Tank. Each one twice, yours on the left, the enemy's on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-1.gif" width="828" alt="Four units side by side: Scout, Ram, Assist, Tank. Each one twice, yours on the left, the enemy's on the right."></p>
 
-<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-2.gif" width="828" alt="Four units on the map: Bigtank, Artillery, Rocket, Missiles. Each one twice, yours on the left, the enemy's on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/vehicles-2.gif" width="828" alt="Four units side by side: Bigtank, Artillery, Rocket, Missiles. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Scout:** a very quick car that sees far.
 * **Ram:** New in DX. Armor and cover do not help against it.
@@ -128,18 +132,22 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 * **Rocket:** long range against everything: land, air and sea.
 * **Missiles:** hits everything the Rocket hits, most of it harder.
 
+<p align="center"><img src="Assets/ReadmeAssets/report-4.png" width="828" alt="Report 04, Varenza, last spring. Nil: We are neutral. Noll: And busy. Our shipyards work day and night. Every buyer is a friend of ours."></p>
+
 ### Aircraft
 
-<p align="center"><img src="Assets/ReadmeAssets/units/aircraft.gif" width="828" alt="Four units on the map: Airlift, Heli, Fighter, Bomber. Each one twice, yours on the left, the enemy's on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/aircraft.gif" width="828" alt="Four units side by side: Airlift, Heli, Fighter, Bomber. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Airlift:** flies 1 foot unit anywhere. No weapons.
 * **Heli:** flies and can hit everything.
 * **Fighter:** rules the sky. Only fights aircraft.
 * **Bomber:** the hardest blow from above.
 
+<p align="center"><img src="Assets/ReadmeAssets/report-5.png" width="828" alt="Report 05, Aldren, last week: Commander Mira counts her army: a few tanks, some good sailors and one loud radio operator. That will do."></p>
+
 ### Ships
 
-<p align="center"><img src="Assets/ReadmeAssets/units/ships.gif" width="828" alt="Four units on the map: Gunboat, Lander, Cruiser, Battleship. Each one twice, yours on the left, the enemy's on the right."></p>
+<p align="center"><img src="Assets/ReadmeAssets/units/ships.gif" width="828" alt="Four units side by side: Gunboat, Lander, Cruiser, Battleship. Each one twice, yours on the left, the enemy's on the right."></p>
 
 * **Gunboat:** a small boat. Hits land units and ships.
 * **Lander:** carries 2 foot units or vehicles over water. No weapons.
@@ -148,7 +156,7 @@ You see each unit twice: yours on the left in light blue, the enemy's on the rig
 
 Artillery, Rocket, Missiles and Battleship can not move and attack in the same turn. The Mortar can.
 
-<p align="center"><img src="Assets/ReadmeAssets/report-6.png" width="828" alt="Report 06, Aldren, last night. Pip, radio log: The treaty ends at midnight. All quiet. Wait. Engines? In our valley? Commander! Wake up!"></p>
+<p align="center"><img src="Assets/ReadmeAssets/chapter-extras.png" width="828" alt="Chapter: Extras. Pip holds his headphones and listens."></p>
 
 ## Put it on your CHGame
 
@@ -165,6 +173,8 @@ Make a map in the [Map Builder](MapBuilder/README.md) and download the `.tmx` fi
 * [Map Builder](MapBuilder/README.md)
 
 > **PLACEHOLDER, not final:** how to build the files for the CHGame itself.
+
+<p align="center"><img src="Assets/ReadmeAssets/report-6.png" width="828" alt="Report 06, Aldren, last night. Pip, radio log: The treaty ends at midnight. All quiet. Wait. Engines? In our valley? Commander! Wake up!"></p>
 
 ## Credits
 
@@ -228,6 +238,6 @@ Anyhow I would appreciate any little donation if you think this game was worth p
 
 ## Gameplay & Screenshots
 
-<p align="center"><img src="Assets/ReadmeAssets/title.gif" width="560" alt="The moving start screen of Arduwars DX"></p>
+<p align="center"><img src="Assets/ReadmeAssets/title.gif" width="828" alt="The moving start screen of Arduwars DX"></p>
 
-<p align="center"><img src="Assets/ReadmeAssets/screens.png" width="648" alt="Twelve game screens: the start screen, the main menu, the map list, the character picker, a story scene, the story map, a match, the orders of a unit, the workshop, the battle scene, an ultimate, the options"></p>
+<p align="center"><img src="Assets/ReadmeAssets/screens.png" width="828" alt="Twelve game screens: the start screen, the main menu, the map list, the character picker, a story scene, the story map, a match, the orders of a unit, the workshop, the battle scene, an ultimate, the options"></p>
