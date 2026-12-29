@@ -59,7 +59,7 @@ static void storyLettersIn(uint8_t top, uint8_t from, uint8_t to) {
 // The clouds over the last missions drift 0 to 3 pixels to the right and back, in three beats. They are painted into copies of the continent (tools/dxcard.py).
 uint8_t cloudTime;
 static int cloudCopy() { const int t = cloudTime & 31; return (cloudTime >> 5) * 3 + (t >= 11) + (t >= 22); }
-constexpr uint8_t CardTop = 48, SceneTop = 81, FaceTop = SceneTop - 80, BarTop = 85, BadgeTop = 54;
+constexpr uint8_t CardTop = 48, SceneTop = 81, FaceTop = SceneTop - 80, BarTop = 85, BadgeTop = 56;
 static void storyPrompt() { hint(PromptStamp, isWon(story.shown) ? PromptReplay : PromptStart); }
 // The continent and its marks down to row `end` of the screen.
 static __attribute__((noinline)) void drawContinent(int end) {
@@ -117,7 +117,7 @@ static __attribute__((noinline)) void drawStory() {
   if (fresh) film(BarFilm + story.shown * 5, BarTop, 36);   // the finished bar (tools/prompts.py) is as wide as the screen
   if (story.box) return;
   storyPrompt();   // its lines move
-  if (isWon(story.shown)) drawCells(88, BadgeTop, 40, 40, BadgePieces + medalOf(story.shown) * BadgeRoom, 0);
+  if (isWon(story.shown)) drawCells(88, BadgeTop - (0x44 >> story.shown & 1) * 7, 40, 40, BadgePieces + medalOf(story.shown) * BadgeRoom, 0);   // Ember Works and Listening Post are long names: higher there
 }
 
 static void storyBegin() {   // no map from here on: all of the pool is cache
