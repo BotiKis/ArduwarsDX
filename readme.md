@@ -6,7 +6,7 @@
 
 Raise an army, hold the cities and take the enemy headquarters. Play the story, fight the computer, or share one CHGame with a friend.
 
-> **PLACEHOLDER, not final. Download:** link, version and file name follow with the release. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
+> **PLACEHOLDER, not final. Download:** version 1.0.0, link and file name follow with the release. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
 
 <p align="center"><img src="Assets/ReadmeAssets/chapter-start.png" width="828" alt="Chapter: Start. Mira and Pip look worried."></p>
 
@@ -29,6 +29,8 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 
 * **Changed your mind about a unit?** Press B on its own tile, then choose **Return**.
 * **Attacking:** with an enemy in range, the sight is on it at once. The D-pad picks another target, B attacks, A opens the other orders.
+* **Enemy unit:** press B on it to see the area it can hit in its next turn.
+* **Undo turn:** press B on an empty tile and choose **Undo turn** to go back to the start of your turn. Always on Easy, once a battle on Normal, never on Hard or against a friend.
 * **Enemy turn:** hold A to speed it up. After a moment, B skips the rest of it. Holding A also speeds up your own battles.
 * **Picking a map or a character:** UP and DOWN turn the dial, B picks. For maps, LEFT and RIGHT slide to the next group.
 * **Shop:** UP and DOWN choose a unit, LEFT and RIGHT slide to the next group, B buys.
@@ -58,6 +60,7 @@ Raise an army, hold the cities and take the enemy headquarters. Play the story, 
 * **Fights:** a hurt unit hits weaker. Cover from hills, forests, mountains and buildings helps a little, but not aircraft. If the attacker stands in cover too, only the difference counts. Close range units strike back.
 * **Money:** every city you own pays you at the start of your turn. Spend it at your workshop, airport or shipyard.
 * **Healing:** a unit on one of your buildings gets 1 health back each turn. Aircraft need an airport, ships a shipyard.
+* **Walls:** only aircraft cross them. Heavy weapons and the Ram break a cracked wall.
 * **Fog:** you only see what your units and buildings see. Walk into a hidden enemy and it is an ambush.
 
 <p align="center"><img src="Assets/ReadmeAssets/report-2.png" width="828" alt="Report 02, the fog, 10 years ago: A gray fog rises in the far north. It never leaves. Boats that sail in come out fast. What hides there?"></p>
