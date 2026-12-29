@@ -208,6 +208,7 @@ static int8_t showBox(AWText title, const AWText *list, uint8_t shown, uint8_t n
   if (skill) { sent(); sceneColors(); }
   else boxColor(false);
   spot = 0;
+  if (y < BarH) barDrawn = false;   // its first strip stood over the top bar
   return pick;
 }
 // The answers of every question, and the orders (unitMenu).
