@@ -6,7 +6,7 @@
 
 Raise an army, hold the cities and take the enemy headquarters. Play the story, fight the computer, or share one CHGame with a friend.
 
-> **PLACEHOLDER, not final. Download:** version 1.0.0, link and file name follow with the release. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
+> **PLACEHOLDER, not final. Download:** version 1.0.0, the link follows with the release. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
 
 <p align="center"><img src="Assets/ReadmeAssets/chapter-start.png" width="828" alt="Chapter: Start. Mira and Pip look worried."></p>
 
@@ -163,7 +163,18 @@ Artillery, Rocket, Missiles and Battleship can not move and attack in the same t
 
 ## Put it on your CHGame
 
-> **PLACEHOLDER, not final.** The steps follow with the release: which file to download, how it gets on the SD card and how to start it.
+You need a CHGame Rev1 or Rev1.5, a microSD card up to 32 GB (FAT32) and a card reader. The game does not run on Rev0.
+
+1. Download `ArduwarsDX-1.0.0-sdcard.zip` and unzip it.
+2. Copy `ARDUWARS.CHG` into the folder `GAMES` on the card. Is there no such folder? Make one. Is there one? Do not replace it, your other games are in it.
+3. Copy `AWDATA.BIN` and `AWSAVE.BIN` onto the card itself, not into a folder.
+4. Put the card into the CHGame, choose ARDUWARS DX in the menu and press A. Leave the card in while you play.
+
+**Update to a newer version:** always copy both `ARDUWARS.CHG` and `AWDATA.BIN`, they belong together. Never copy `AWSAVE.BIN`: the one on your card holds your saved battle, your story progress and your options.
+
+**Only a white sign with an `!`?** The game can not use the files on the card. Copy `ARDUWARS.CHG` and `AWDATA.BIN` again, both from the same download, and look if `AWSAVE.BIN` is on the card. Copy that one only if it is missing.
+
+There is also `ArduwarsDX-1.0.0.chgame` for the [CHGame website](https://play.chgame.website). Use it only for the first install: it can replace your save with an empty one. A card reader is much faster.
 
 ## Add your own maps
 
@@ -171,11 +182,19 @@ Make a map in the [Map Builder](MapBuilder/README.md) and download the `.tmx` fi
 
 ## Build it yourself
 
-* `./play.sh` builds the game and opens it in a window on your computer, in the CHGame simulator. It needs the [CHGame repository](https://github.com/bateske/CHGame) with its tools set up in a folder `CHGame` next to this one, Python 3 with Pillow, and SDL2.
+* `./play.sh` builds the game and opens it in a window on your computer, in the CHGame simulator. It needs the [CHGame repository](https://github.com/bateske/CHGame) with its tools set up in a folder `CHGame` next to this one, Python 3.10 or newer with Pillow, and SDL2.
 * In that window, the arrow keys are the D-pad, X is B and Z is A.
 * [Map Builder](MapBuilder/README.md)
 
-> **PLACEHOLDER, not final:** how to build the files for the CHGame itself.
+To build it for the CHGame itself, you need a Mac, the same `CHGame` folder, `arduino-cli` and the CHGame board package 0.4.1. Run these in this order, because a part of the program goes into the card file:
+
+```sh
+python3 tools/dxcard.py
+python3 tools/board.py
+../CHGame/.venv/bin/chgame --sketch ArduwarsDX --board rev1 export --no-build
+```
+
+The result is `ArduwarsDX/build/ArduwarsDX.chgame`.
 
 <p align="center"><img src="Assets/ReadmeAssets/report-6.png" width="828" alt="Report 06, Aldren, last night. Pip, radio log: The treaty ends at midnight. All quiet. Wait. Engines? In our valley? Commander! Wake up!"></p>
 
