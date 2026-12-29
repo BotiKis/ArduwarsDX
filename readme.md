@@ -6,7 +6,7 @@
 
 Raise an army, hold the cities and take the enemy headquarters. Play the story, fight the computer, or share one CHGame with a friend.
 
-> **PLACEHOLDER, not final. Download:** version 1.0.0, the link follows with the release. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
+> **Download:** [Arduwars DX 1.0.0](https://github.com/BotiKis/ArduwarsDX/releases/latest), released 2026-12-29. The file for the SD card is `ArduwarsDX-1.0.0-sdcard.zip`. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
 
 <p align="center"><img src="Assets/ReadmeAssets/chapter-start.png" width="828" alt="Chapter: Start. Mira and Pip look worried."></p>
 

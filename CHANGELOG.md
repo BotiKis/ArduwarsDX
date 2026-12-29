@@ -1,6 +1,6 @@
 # Changelog
 
-## Arduwars DX 1.0.0, date not decided yet
+## Arduwars DX 1.0.0, 2026-12-29
 
 What is new against Arduwars FX 1.0.1.
 
