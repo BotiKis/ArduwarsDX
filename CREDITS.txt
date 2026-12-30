@@ -1,4 +1,4 @@
-ARDUWARS DX 1.0.0
+ARDUWARS DX 1.0.1
 A turn-based strategy game for the CHGame.
 
 CREDITS
