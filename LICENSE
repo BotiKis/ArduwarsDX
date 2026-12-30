@@ -40,7 +40,7 @@ See "Mapmakers" in readme.md for the original maps and their creators.
 This exception covers the map files Assets/MapData/air block.tmx, alea
 est.tmx, caustic.tmx, contact.tmx, mind trap.tmx, nature.tmx and
 normandie.tmx, and every copy of these map layouts, for example in the card
-file AWDATA.BIN, the FX chip data, the download files, the Map Builder examples
+file AWDATA.BIN, the download files, the Map Builder examples
 and pictures. No right to copy, change or share these maps comes with this
 project. To use one of them elsewhere, ask its creator.
 
@@ -50,11 +50,6 @@ Third-party parts
 
 These parts come from others and keep their own licenses:
 
-* ArduwarsFX/ArduboyG.h and ArduwarsFX/SpritesU.hpp: ArduboyG and SpritesU by
-  Peter Brown, MIT license. The license text is in
-  ArduwarsFX/ArduboyG-LICENSE.txt. Only the Arduwars FX code uses them.
-* tools/fxdata-build.py: Arduboy-Python-Utilities by MrBlinky, version 1.15,
-  CC0.
 * The muzzle flash and impact effects in the battle scene pictures: ported from
   the open pixel art effects library of Sprite Fusion, MIT license, by Hugo
   Duprez.

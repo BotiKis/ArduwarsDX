@@ -79,7 +79,7 @@ constexpr uint32_t TextBase = mapText - 1;
 #define TX(a) AWText((a) - TextBase)
 static __attribute__((noinline)) void seekText(AWText t) { cardSeek(TextBase + t); }
 
-// A text from the SD card (fxdata/loca.txt) at x, y.
+// A text from the SD card (Assets/loca.txt) at x, y.
 static void printAt(uint8_t x, uint8_t y, AWText text) {
   printX = x;
   printY = y;

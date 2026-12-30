@@ -102,7 +102,7 @@ def fill(name, score):   # up to whole pieces: a long wait in two parts lasts as
     return b"".join(out)
 def build():   # [(name, score, tempo in quarter ms)], the scene theme of each mission (0: a match without one)
     src = open(ROOT + "/Assets/Music/tunes.txt").read()
-    pitch, length = tunes.names(open(ROOT + "/ArduwarsFX/AWSounds.cpp").read())
+    pitch, length = tunes.names(open(ROOT + "/Assets/Music/notes.txt").read())
     T = tunes.tunes(src, pitch, length); missions = tunes.themes(src, T)[1]
     out = [(t[0], *song(dict(T), *t)) for t in re.findall(r"^THEME\s+(\w+)\s+(\S+)\s+(\w+)\s+(\d+)", src, re.M)]
     assert all(len(s) % Piece == 0 and len(s) // Piece < 256 for _, s, _ in out)

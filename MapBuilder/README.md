@@ -35,6 +35,6 @@ Put the `.tmx` into `Assets/MapData` and run `./play.sh`. The guide has all step
 ## Files
 
 - `index.html` is the builder, `guide.html` the guide, `guide/` its pictures. No build step.
-- `tiles.png`, `custom/`, `units.png`, `unitsEnemy.png` and `art.js` (the colors) come from the game's color art in `Assets/GamespritesColor/map/`. `./run.sh mapbuilder` in the main folder refreshes them (`tools/builderart.py`). Player 2 shows the old units in red until `unitsEnemy_24x24.png` is there.
+- `tiles.png`, `custom/`, `units.png`, `unitsEnemy.png` and `art.js` (the colors) come from the game's color art in `Assets/GamespritesColor/map/`. `python3 tools/builderart.py` in the main folder refreshes them. Player 2 shows the old units in red until `unitsEnemy_24x24.png` is there.
 - `fonts/` (Silkscreen, IBM Plex) and `vendor/` (JSZip) are third party, their licenses are next to them.
 - `.github/workflows/pages.yml` in the main folder would put this folder online, with the maps of `Assets/MapData` as examples.

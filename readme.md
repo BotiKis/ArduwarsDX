@@ -237,9 +237,6 @@ Arduwars began in 2018 as a hand-written game by Boti Kis, with code by Pharap. 
 
 ### Third-party credits
 
-* **ArduboyG** and **SpritesU** by Peter Brown, MIT license. They belong to the FX code in `ArduwarsFX/` and are not in the DX program. The license text is in `ArduwarsFX/ArduboyG-LICENSE.txt`.
-* **Arduboy2** (Chris J. Martinez, Kevin Bates, Josh Goebel, Scott Allen, Ross O. Shoger) and **ArduboyFX** (MrBlinky) come with MrBlinky's Arduboy board package. Only the FX code uses them. They are not part of this repository.
-* `tools/fxdata-build.py` is MrBlinky's Arduboy-Python-Utilities, version 1.15, CC0.
 * The muzzle flash and impact effects of the battle scene are ported from the open pixel art effects library of [Sprite Fusion](https://www.spritefusion.com/) (MIT, by Hugo Duprez).
 * The donate button shows the PayPal logo.
 * **CHGame** by Kevin Bates (bateske), the libraries MIT or Apache 2.0. Its board package builds on the Arduino core for the CH32 by jobitjoseph and WCH.

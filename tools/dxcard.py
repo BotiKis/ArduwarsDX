@@ -280,7 +280,7 @@ def mapArt(mapsDir):   # the terrain's gray sheet and pictures, the buildings'
 
 def texts():   # loca.txt: (name or None, text)
     out = []
-    for line in open(os.path.join(ROOT, 'ArduwarsFX/fxdata/loca.txt')):
+    for line in open(os.path.join(ROOT, 'Assets/loca.txt')):
         line = line.split("'")
         if len(line) == 3 and 'string' in line[0] and not line[0].startswith('//'):
             out.append((line[0].split('=')[0].strip() if '=' in line[0] else None, ''.join(n.ljust(12, '\0') for n in line[1].split('|')) if '|' in line[1] else boxfont.text(line[1])))

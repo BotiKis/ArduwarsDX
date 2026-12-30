@@ -1,0 +1,12 @@
+// The names of the notes in tunes.txt, read by tools/tunes.py. The order counts: a note is pitch * 8 + length.
+// From e3 up to a5 ("s" is sharp). R is a rest.
+enum : uint8_t {
+  R, e3, f3, fs3, g3, gs3, a3, as3, b3,
+  c4, cs4, d4, ds4, e4, f4, fs4, g4, gs4, a4, as4, b4,
+  c5, cs5, d5, ds5, e5, f5, fs5, g5, gs5, a5,
+  SN // a snare hit, bass voice only
+};
+constexpr uint8_t SD = a5; // a soft, low drum hit, bass voice only
+
+// Lengths in sixteenths: 16th, 8th, dotted 8th, quarter, dotted quarter, half, dotted half, whole.
+enum : uint8_t { L16, L8, L8d, L4, L4d, L2, L2d, L1 };

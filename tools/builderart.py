@@ -1,5 +1,5 @@
 # Copies the game's color art into the Map Builder, through the card tool's own functions, so both show the same.
-# usage: python3 tools/builderart.py   (./run.sh mapbuilder, needs Pillow). Run it after the art changes.
+# usage: python3 tools/builderart.py   (needs Pillow). Run it after the art changes.
 # Writes into MapBuilder/: tiles.png (as it is), custom/ (the maps' own pictures in color, by sprite name),
 # units.png and unitsEnemy.png (cells of 26x26: step 0 with the outline the game adds, a row per kind in the order of units.tsx (MapKinds),
 # columns front-right, back-right, front-left, back-left) and art.js (the colors, which custom pictures there are, and the ones every map offers).

@@ -9,13 +9,11 @@ Start reading in [ArduwarsDX.ino](ArduwarsDX/ArduwarsDX.ino).
 | Folder or file | What is in it |
 |---|---|
 | [ArduwarsDX/](ArduwarsDX) | The game's code. |
-| [Assets/](Assets) | What the game is made from: pictures, maps, the story, the music. |
+| [Assets/](Assets) | What the game is made from: pictures, maps, the story, the music, and the words on screen in [loca.txt](Assets/loca.txt). |
 | [tools/](tools) | Python scripts that turn `Assets/` into the file for the SD card. The main one is [dxcard.py](tools/dxcard.py). [board.py](tools/board.py) builds the program for the CHGame. |
 | [play.sh](play.sh) | Builds the game and opens it in the CHGame simulator. Makes the card file again if something in it changed. |
 | [MapBuilder/](MapBuilder/README.md) | A web page to paint your own maps. |
 | [Manual/](Manual) | The player's manual (PDF). |
-| [ArduwarsFX/](ArduwarsFX) | The code of Arduwars FX. The DX still takes its words on screen from here, [loca.txt](ArduwarsFX/fxdata/loca.txt), but not map names, goals or story. |
-| [run.sh](run.sh), [ArduinoIDE/](ArduinoIDE/README.md) | How to build Arduwars FX. |
 
 ## How the game runs
 
