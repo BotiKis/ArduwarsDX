@@ -1,5 +1,9 @@
 # Changelog
 
+## Arduwars DX 1.0.1
+
+* Fixed: when a unit's path had many bends, pieces of units and other pictures showed at the cursor instead of the tip of the arrow.
+
 ## Arduwars DX 1.0.0, 2026-12-29
 
 What is new against Arduwars FX 1.0.1.
