@@ -124,7 +124,6 @@ static __attribute__((noinline)) void dropSlot(int s) {   // the ones behind it 
   for (int i = 0; i < MaxSlots; i++) if (slotTag[i] != NoTag && slotAt[i] > at) slotAt[i] -= n;
 }
 static int arrowPack(uint8_t *to);   // Rules.h
-constexpr int ArrowRoom = 600;       // the most it takes
 // An empty slot and n bytes of room. The ones used the longest time ago go, but none of time `now`. NoSlot: no room.
 static __attribute__((noinline)) int makeRoom(int n, uint16_t now) {
   while (true) {

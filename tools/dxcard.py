@@ -439,6 +439,8 @@ def main(names):
     small = together(small); const('SmallBlocks', len(strip) // 512); strip += small + bytes(-len(small) % 512)
     arrows = color.art('arrow_48x24.png'); arrow = together(sum((halves(arrowart.slot(arrows, i)) for i in arrowart.SLOTS), []))
     const('ArrowBlocks', len(strip) // 512); const('ArrowParts', 2 * len(arrowart.SLOTS)); strip += arrow + bytes(-len(arrow) % 512)
+    at = struct.unpack_from(f'<{2 * len(arrowart.SLOTS) + 1}H', arrow); size = [at[i + 2] - at[i] for i in range(0, len(at) - 1, 2)]   # of each tile: 4 starts, 2 straights, 4 corners, 4 heads
+    const('ArrowRoom', 4 * len(arrowart.SLOTS) + max(size[:4]) + sum(size[4:10]) + max(size[10:]))   # the most a path needs (arrowPack in Rules.h)
     print(f'over the map: small things {len(small)} bytes, the arrow {len(arrow)}')
 
     # the overworld, as slabs too (768x384, nothing on it stands up). Once without the clouds over the last missions, then for each of the 24 places the clouds drift through (cloudCopy in Story.h)

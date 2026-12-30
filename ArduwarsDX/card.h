@@ -35,6 +35,7 @@ constexpr uint32_t SmallBlast = 66;
 constexpr uint32_t SmallBlocks = 28891;
 constexpr uint32_t ArrowBlocks = 28907;
 constexpr uint32_t ArrowParts = 28;
+constexpr uint32_t ArrowRoom = 853;
 constexpr uint32_t ContinentLists = 9921;
 constexpr uint32_t RollFilm = 31593;
 constexpr uint32_t RollLast = 1677;

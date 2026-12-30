@@ -386,8 +386,11 @@ static int arrowPack(uint8_t *to) {   // the pieces this path needs, two halves 
   memcpy(at, cardBlock(StripBlock + ArrowBlocks), sizeof at);
   int n = 2 * ArrowParts;
   for (int k = 0; k < int(ArrowParts); k++) if (need >> k & 1) {
+#ifdef CHSIM
+    if (n + at[k + 1] - at[k] > int(ArrowRoom)) { fprintf(stderr, "wrong: the arrow has no room\n"); exit(1); }   // else its tip shows what lies behind it: units and other pictures
+#endif
     ((uint16_t *)to)[k] = n;
-    for (int j = at[k]; j < at[k + 1] && n < ArrowRoom; j++) to[n++] = cardBlock(StripBlock + ArrowBlocks + j / 512)[j % 512];
+    for (int j = at[k]; j < at[k + 1]; j++) to[n++] = cardBlock(StripBlock + ArrowBlocks + j / 512)[j % 512];
   }
   return n;
 }
