@@ -6,7 +6,7 @@
 
 Raise an army, hold the cities and take the enemy headquarters. Play the story, fight the computer, or share one CHGame with a friend.
 
-> **Download:** [Arduwars DX 1.0.1](https://github.com/BotiKis/ArduwarsDX/releases/latest), released 2026-12-30. The file for the SD card is `ArduwarsDX-1.0.1-sdcard.zip`. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
+> **Download:** [Arduwars DX 1.0.2](https://github.com/BotiKis/ArduwarsDX/releases/latest), released 2026-12-31. The file for the SD card is `ArduwarsDX-1.0.2-sdcard.zip` for a CHGame Rev1 or Rev 1.5, and `ArduwarsDX-1.0.2-rev0-sdcard.zip` for a Rev0. How to install it: [Put it on your CHGame](#put-it-on-your-chgame).
 
 <p align="center"><img src="Assets/ReadmeAssets/chapter-start.png" width="828" alt="Chapter: Start. Mira and Pip look worried."></p>
 
@@ -163,9 +163,9 @@ Artillery, Rocket, Missiles and Battleship can not move and attack in the same t
 
 ## Put it on your CHGame
 
-You need a CHGame Rev1 or Rev1.5, a microSD card up to 32 GB (FAT32) and a card reader. The game does not run on Rev0.
+You need a CHGame Rev0, Rev1 or Rev 1.5, a microSD card up to 32 GB (FAT32) and a card reader.
 
-1. Download `ArduwarsDX-1.0.1-sdcard.zip` and unzip it.
+1. Download the zip for your CHGame and unzip it: `ArduwarsDX-1.0.2-sdcard.zip` for Rev1 and Rev 1.5, `ArduwarsDX-1.0.2-rev0-sdcard.zip` for Rev0.
 2. Copy `ARDUWARS.CHG` into the folder `GAMES` on the card. Is there no such folder? Make one. Is there one? Do not replace it, your other games are in it.
 3. Copy `AWDATA.BIN` and `AWSAVE.BIN` onto the card itself, not into a folder.
 4. Put the card into the CHGame, choose ARDUWARS DX in the menu and press A. Leave the card in while you play.
@@ -174,7 +174,7 @@ You need a CHGame Rev1 or Rev1.5, a microSD card up to 32 GB (FAT32) and a card 
 
 **Only a white sign with an `!`?** The game can not use the files on the card. Copy `ARDUWARS.CHG` and `AWDATA.BIN` again, both from the same download, and look if `AWSAVE.BIN` is on the card. Copy that one only if it is missing.
 
-There is also `ArduwarsDX-1.0.1.chgame` for the [CHGame website](https://play.chgame.website). Use it only for the first install: it can replace your save with an empty one. A card reader is much faster.
+There is also `ArduwarsDX-1.0.2.chgame`, one file for all three boards, for the [CHGame website](https://play.chgame.website). Use it only for the first install: it can replace your save with an empty one. A card reader is much faster.
 
 ## Add your own maps
 
@@ -191,10 +191,10 @@ To build it for the CHGame itself, you need a Mac, the same `CHGame` folder, `ar
 ```sh
 python3 tools/dxcard.py
 python3 tools/board.py
-../CHGame/.venv/bin/chgame --sketch ArduwarsDX --board rev1 export --no-build
+../CHGame/.venv/bin/chgame --sketch ArduwarsDX export --no-build
 ```
 
-The result is `ArduwarsDX/build/ArduwarsDX.chgame`.
+The result is `ArduwarsDX/build/ArduwarsDX.chgame`, for Rev0, Rev1 and Rev 1.5.
 
 <p align="center"><img src="Assets/ReadmeAssets/report-6.png" width="828" alt="Report 06, Aldren, last night. Pip, radio log: The treaty ends at midnight. All quiet. Wait. Engines? In our valley? Commander! Wake up!"></p>
 

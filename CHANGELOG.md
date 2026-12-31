@@ -1,5 +1,9 @@
 # Changelog
 
+## Arduwars DX 1.0.2, 2026-12-31
+
+* The game runs on the CHGame Rev0 too, with sound. Rev0 has its own file for the SD card.
+
 ## Arduwars DX 1.0.1, 2026-12-30
 
 * Fixed: when a unit's path had many bends, pieces of units and other pictures showed at the cursor instead of the tip of the arrow.
