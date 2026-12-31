@@ -105,7 +105,7 @@ function letters(el, t = el.dataset.t || el.textContent) {
 
 const go = $('#go'), word = $('#word'), say = t => { go.classList.toggle('small', t === 'Play'); letters(word, t); };
 const Game = {
-  size: 133882368, raw: 14940407, load: 8071363, piece: 250000, first: 421564, code: [191326,1073466,47160], mark: 'b5c46cc7',
+  size: 133882368, raw: 14943410, load: 8072903, piece: 250000, first: 421570, code: [191326,1073466,47160], mark: 'e38287fd',
   button(percent, text, again) {   // again: the line stands still, the button then calls it
     go.disabled = !again; const t = again ? 'Go on' : 'Loading'; if (word.dataset.t !== t) say(t);
     go.onclick = again; go.style.setProperty('--p', percent / 100); $('#say').textContent = text;
