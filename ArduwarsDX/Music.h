@@ -1,7 +1,7 @@
 #pragma once
 // Music and sound effects: 4 voices mixed on the one sound pin.
-// The pin (TIM2 channel 2) switches 93,750 times a second, how long it stays on is the sound. TIM1 lets DMA channel 5 hand it a new
-// value 16,000 times a second. The 1 ms interrupt makes 16 values ahead. Silence is 0, so the pin rests low (the buzzer needs that),
+// The pin (TIM2 channel 2, on Rev0 TIM1 channel 2) switches 93,750 times a second, how long it stays on is the sound. The other timer lets DMA
+// channel 5 hand it a new value 16,000 times a second. The 1 ms interrupt makes 16 values ahead. Silence is 0, so the pin rests low (the buzzer needs that),
 // and all voices together stay at 255 of 512: half on at most.
 // This takes the place of the CHGame library audio, which plays one note at a time: do not call audio:: anywhere.
 //
@@ -175,42 +175,64 @@ static void soundPicture() {
   if (f) { fwrite(heard, 1, sizeof heard, f); fflush(f); }
 }
 static void soundBegin() {}
-#elif defined(ARDUINO_CHGAME_REV1)
+#else
+#ifdef ARDUINO_CHGAME_REV1
+#define toneTimer TIM2
+#define paceTimer TIM1
+#define paceInterrupt TIM1_UP_IRQHandler
+#define paceNumber TIM1_UP_IRQn
+#else   // the pin is on the other timer, so the two change places
+#define toneTimer TIM1
+#define paceTimer TIM2
+#define paceInterrupt TIM2_UP_IRQHandler
+#define paceNumber TIM2_UP_IRQn
+#endif
 static uint8_t pinRing[32];   // 2 ms: DMA reads one half while the interrupt fills the other
-#define pinAt TIM1->CH4CVR   // a spare register counts, no working memory. The CHGame Emulator has no DMA for a timer: the count stays at 32. Then TIM1 interrupts and the value goes to the pin by hand
-extern "C" void TIM1_UP_IRQHandler(void) __attribute__((interrupt("WCH-Interrupt-fast")));
-extern "C" void TIM1_UP_IRQHandler(void) { TIM1->INTFR = 0; const uint32_t n = pinAt; TIM2->CH2CVR = pinRing[n & 31]; pinAt = n + 1; }
-extern "C" void osSystickHandler() { mixMs(pinRing + (((TIM1->DMAINTENR & 1) ? 32 - (pinAt & 31) : DMA1_Channel5->CNTR) > 16 ? 16 : 0)); }   // CNTR: values to go. More than 16: the first half plays
+#define pinAt paceTimer->CH4CVR   // a spare register counts, no working memory. The CHGame Emulator has no DMA for a timer: the count stays at 32. Then the timer interrupts and the value goes to the pin by hand
+extern "C" void paceInterrupt(void) __attribute__((interrupt("WCH-Interrupt-fast")));
+extern "C" void paceInterrupt(void) { paceTimer->INTFR = 0; const uint32_t n = pinAt; toneTimer->CH2CVR = pinRing[n & 31]; pinAt = n + 1; }
+extern "C" void osSystickHandler() { mixMs(pinRing + (((paceTimer->DMAINTENR & 1) ? 32 - (pinAt & 31) : DMA1_Channel5->CNTR) > 16 ? 16 : 0)); }   // CNTR: values to go. More than 16: the first half plays
 static void soundBegin() {
   RCC->APB2PCENR |= RCC_APB2Periph_AFIO | RCC_APB2Periph_GPIOA | RCC_APB2Periph_TIM1;
   RCC->APB1PCENR |= RCC_APB1Periph_TIM2;
   RCC->AHBPCENR |= RCC_AHBPeriph_DMA1;
+#ifdef ARDUINO_CHGAME_REV1
   GPIOA->BCR = 1u << 1;                       // PA1 rests low
   AFIO->PCFR1 = AFIO->PCFR1 & ~(7u << 18);    // TIM2 channel 2 on PA1
-  TIM2->PSC = 0;
-  TIM2->ATRLR = 511;
-  TIM2->CH2CVR = 0;
-  TIM2->CHCTLR1 = 0x6800;                     // PWM 1, preloaded
-  TIM2->BDTR = 0x8000;
-  TIM2->CCER = 0x10;                          // channel 2 alone
-  TIM2->SWEVGR = 1;
-  TIM2->CTLR1 = 0x81;
+#else
+  AFIO->PCFR1 = (AFIO->PCFR1 & ~(7u << 15)) | 1u << 15;   // TIM1 channel 2 on PB10
+#endif
+  toneTimer->PSC = 0;
+  toneTimer->ATRLR = 511;
+  toneTimer->CH2CVR = 0;
+  toneTimer->CHCTLR1 = 0x6800;                // PWM 1, preloaded
+  toneTimer->BDTR = 0x8000;
+  toneTimer->CCER = 0x10;                     // channel 2 alone
+  toneTimer->SWEVGR = 1;
+  toneTimer->CTLR1 = 0x81;
+#ifdef ARDUINO_CHGAME_REV1
   GPIOA->CFGLR = (GPIOA->CFGLR & ~(15u << 4)) | (11u << 4);
-  DMA1_Channel5->PADDR = (uint32_t)&TIM2->CH2CVR;
+#else
+  GPIOB->CFGHR = 0x44433B48;                  // the pins as in chipBegin, PB10 to the timer. This register can not be read
+#endif
+  DMA1_Channel5->PADDR = (uint32_t)&toneTimer->CH2CVR;
   DMA1_Channel5->MADDR = (uint32_t)pinRing;
   DMA1_Channel5->CNTR = 32;
   DMA1_Channel5->CFGR = 0x01B1;               // bytes to half words, memory to the pin, round and round
   // The first period is as long as it takes for the halves to change in the middle between two interrupts: a late one then still finds its half.
-  TIM1->PSC = 0;
-  TIM1->CTLR1 = 0x80;
-  TIM1->ATRLR = (72000 - (uint32_t)SysTick->CNT) % 48000 + 100;
-  TIM1->SWEVGR = 1;
-  TIM1->ATRLR = 2999;                         // from the second period on: 16,000 a second
-  TIM1->DMAINTENR = 0x0100;                   // each update asks for the next value
-  TIM1->CTLR1 = 0x81;
-  delay(3);
-  if (DMA1_Channel5->CNTR == 32) { TIM1->DMAINTENR = 1; NVIC_EnableIRQ(TIM1_UP_IRQn); }
-}
+  paceTimer->PSC = 0;
+  paceTimer->CTLR1 = 0x80;
+  paceTimer->ATRLR = (72000 - (uint32_t)SysTick->CNT) % 48000 + 100;
+  paceTimer->SWEVGR = 1;
+  paceTimer->ATRLR = 2999;                    // from the second period on: 16,000 a second
+#ifdef ARDUINO_CHGAME_REV1
+  paceTimer->DMAINTENR = 0x0100;              // each update asks for the next value
 #else
-static void soundBegin() {}   // ponytail: Rev0 stays silent, its sound pin is on TIM1. The port is built for Rev1.
+  paceTimer->CTLR2 = 8;                       // the same, asked by channel 1: TIM2's own request goes to DMA channel 2, the card's
+  paceTimer->DMAINTENR = 0x0200;
+#endif
+  paceTimer->CTLR1 = 0x81;
+  delay(3);
+  if (DMA1_Channel5->CNTR == 32) { paceTimer->DMAINTENR = 1; NVIC_EnableIRQ(paceNumber); }
+}
 #endif

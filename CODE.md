@@ -183,7 +183,8 @@ When another one is needed, it takes that place. That takes about 1.5 ms.
 
 Build the program with `python3 tools/board.py`, not with `chgame build`. It puts the parts into the card file, behind the
 game's data. It also looks at every call in the finished program and stops when one goes into a part that may not be
-there. The program and the card file of one build belong together: with another card file the game shows a card with
+there. It makes two programs, for the CHGame Rev1 (`build/rev1/release`) and Rev0 (`build/rev0/release`). Their pins are not the
+same, so each has its own parts, and the one card file holds both sets. The programs and the card file of one build belong together: with another card file the game shows a card with
 a `!`. The simulator on your computer has room for all, there the parts do nothing.
 
 ## Where the data lives

@@ -8,7 +8,7 @@
 //   InRoom<Room_part> in;   the same for the rest of a block. Whatever draws many pictures of the map one after the other holds the map's part so, else each picture changes it twice.
 // tools/board.py stops when a part's function is called where its part may not be there. The simulator has room for all: there these words do nothing.
 // A new part: its name in the list below, that is all.
-enum Room : uint8_t { Room_none, Room_always, Room_map, Room_start, Room_menu, Room_battle, Room_goal, Room_score, Room_shop, Room_skill, Room_story, Room_turn, Room_hack };
+enum Room : uint8_t { Room_none, Room_always, Room_map, Room_start, Room_menu, Room_battle, Room_goal, Room_score, Room_shop, Room_skill, Room_story, Room_turn, Room_hack, RoomsEnd };
 // always: the fast routines that every screen needs. They come once, at the start.
 #ifdef CHSIM
 #define ROOM(part, name)
@@ -20,10 +20,15 @@ template <int part> struct InRoom { InRoom() {} ~InRoom() {} };
 #define ROOM(part, name) __attribute__((section(".room." #part "." #name), noinline))
 constexpr int RoomBlocks = 8, RoomBytes = 508;   // blocks on the card for each part, bytes of the part in each. The 4 in front of them: ROOMS_ID, and 1 when one more block comes
 extern "C" uint8_t _always[], _room[], _roomEnd[];   // the places in RAM (tools/board.py)
+#ifdef ARDUINO_CHGAME_REV1
+constexpr uint32_t RoomsAt = RoomBlock;
+#else   // each board has its own parts, both sets lie in the one card file (BOARDS in tools/board.py)
+constexpr uint32_t RoomsAt = RoomBlock + (RoomsEnd - 1) * RoomBlocks;
+#endif
 static uint8_t roomHas;
 static __attribute__((noinline)) void roomFrom(int part, uint8_t *to) {
   const uint8_t *b;
-  uint32_t n = RoomBlock + (part - 1) * RoomBlocks;
+  uint32_t n = RoomsAt + (part - 1) * RoomBlocks;
   do {
     while ((*(const uint32_t *)(b = cardBlock(n)) ^ ROOMS_ID) > 1) { cardError(); scratch(); }   // the card file of another build: no part of it would run
     memcpy(to, b + 4, min(int(_roomEnd - to), RoomBytes));

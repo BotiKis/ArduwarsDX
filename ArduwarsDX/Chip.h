@@ -1,9 +1,13 @@
 #pragma once
-// The board under the game, CHGame Rev1: screen, buttons and clock, in place of the library's CHGfx and Input (2,800 bytes of program and
+// The board under the game, CHGame Rev1 or Rev0: screen, buttons and clock, in place of the library's CHGfx and Input (2,800 bytes of program and
 // 1,400 of RAM less). The simulator keeps the library. The names are the library's, Device.h renames them so that both can be there.
 // Checked by spikes/lean/chip.sh in the workspace: it runs this code and the library's on a model of the chip, the panel and the card.
-#ifndef ARDUINO_CHGAME_REV1
-#error "Chip.h knows only the pins of CHGame Rev1"
+#ifdef ARDUINO_CHGAME_REV1
+constexpr uint32_t DataPin = 1 << 4;   // on port B: low for a command to the screen, high for data
+#elif defined(ARDUINO_CHGAME_REV0)
+constexpr uint32_t DataPin = 1 << 0;
+#else
+#error "Chip.h knows only the pins of CHGame Rev0 and Rev1"
 #endif
 alignas(4) AW_LAST static uint8_t gfx_fb[GFX_FB_BYTES];
 static uint16_t gfx_pal[16], sendColors[16];   // sendColors: 4 bits each of red, green, blue
@@ -46,9 +50,9 @@ static __attribute__((noinline)) void spiPut(int v) { spiIdle(); SPI1->DATAR = v
 static __attribute__((noinline)) void screenBytes(const uint8_t *p) {   // command, count of values | 0x80: a wait follows, values, (wait in 5 ms), 0 ends
   GPIOA->BCR = 1 << 4;
   while (int c = *p++) {
-    spiIdle(); GPIOB->BCR = 1 << 4;
+    spiIdle(); GPIOB->BCR = DataPin;
     spiPut(c);
-    spiIdle(); GPIOB->BSHR = 1 << 4;
+    spiIdle(); GPIOB->BSHR = DataPin;
     int n = *p++;
     for (int k = n & 127; k; k--) spiPut(*p++);
     if (n & 128) { spiIdle(); delay(*p++ * 5); }
@@ -104,12 +108,20 @@ static __attribute__((noinline)) void chipBegin() {
   RCC->APB2PCENR |= RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOB | RCC_APB2Periph_GPIOC | RCC_APB2Periph_SPI1;
   RCC->AHBPCENR |= RCC_AHBPeriph_DMA1;
   GPIOA->BSHR = 1 << 4;
-  GPIOB->BSHR = 0x19DB;            // pull-ups of the buttons, card and screen data line high, screen reset high. The light (PB9) stays off
-  GPIOC->BSHR = 9;
+  GPIOB->BSHR = 0x19DB;            // pull-ups of the buttons, card and screen data line high, screen reset high, the same on both boards. Rev1's light (PB9) stays off
   GPIOA->CFGLR = 0xB4B34444;
+#ifdef ARDUINO_CHGAME_REV1
+  GPIOC->BSHR = 9;
   GPIOB->CFGLR = 0x88433488;
   GPIOB->CFGHR = 0x44438438;
   GPIOC->CFGLR = 0x44448448;
+#else
+  GPIOB->BCR = 1 << 10;            // the buzzer rests low. soundBegin gives its pin to the timer
+  GPIOC->BSHR = 0xC000;
+  GPIOB->CFGLR = 0x88488483;
+  GPIOB->CFGHR = 0x44433348;
+  GPIOC->CFGHR = 0x88444444;
+#endif
   SPI1->CTLR1 = 0x0344;            // master, 24 MHz, 8 bits
   SPI1->CTLR2 = 2;                 // DMA sends
   DMA1_Channel3->PADDR = (uint32_t)&SPI1->DATAR;
@@ -121,12 +133,14 @@ static __attribute__((noinline)) void chipBegin() {
   screenBytes(start);
   // The screen's table from 4 to 6 bits a color: 32 red, 64 green, 32 blue. It may hold anything at the start. The colors themselves go out with
   // the picture: a player that knows no such table shows them right too.
-  spiIdle(); GPIOB->BCR = 1 << 4; spiPut(0x2D); spiIdle(); GPIOB->BSHR = 1 << 4;
+  spiIdle(); GPIOB->BCR = DataPin; spiPut(0x2D); spiIdle(); GPIOB->BSHR = DataPin;
   for (int i = 0; i < 128; i++) { const int k = i < 32 ? i : i < 96 ? i - 32 : i - 96; spiPut(k < 16 ? k << 2 | k >> 2 : 0x3F); }
   gfx_flush();
   screenBytes(on);
   spiIdle(); GPIOA->BSHR = 1 << 4;
-  GPIOB->BSHR = 1 << 9;
+#ifdef ARDUINO_CHGAME_REV1
+  GPIOB->BSHR = 1 << 9;            // Rev0's light has no switch
+#endif
 }
 // Smaller than the ones of the C library, which are unrolled (290 bytes).
 extern "C" __attribute__((used, noinline, optimize("no-tree-loop-distribute-patterns"))) void *memcpy(void *to, const void *from, size_t n) {
@@ -144,7 +158,12 @@ extern "C" volatile uint64_t msTick;   // the core counts it up
 static uint32_t now() { return *(volatile uint32_t *)&msTick; }
 static __attribute__((noinline)) uint8_t readButtons() {
   int b = ~GPIOB->INDR, c = ~GPIOC->INDR;
-  return (b >> 11 & 1) | (b >> 5 & 2) | (b & 3) << 2 | (c << 1 & 16) | (c & 1) << 5 | (b >> 2 & 64) | (b & 128);   // A B UP DOWN LEFT RIGHT START SELECT
+  const int same = (b >> 5 & 2) | (b >> 2 & 64) | (b & 128);   // A B UP DOWN LEFT RIGHT START SELECT
+#ifdef ARDUINO_CHGAME_REV1
+  return same | (b >> 11 & 1) | (b & 3) << 2 | (c << 1 & 16) | (c & 1) << 5;
+#else
+  return same | (b >> 1 & 1) | (b >> 2 & 4) | (c >> 11 & 8) | (b << 1 & 16) | (c >> 10 & 32);
+#endif
 }
 #undef gfx_chunkScratch
 uint8_t *gfx_chunkScratch() { return (uint8_t *)rowsOut; }
